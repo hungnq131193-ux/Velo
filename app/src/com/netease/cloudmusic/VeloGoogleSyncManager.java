@@ -204,6 +204,87 @@ public final class VeloGoogleSyncManager {
         }
     }
 
+
+    // ---- Sign-in identity -------------------------------------------------------------------------
+    // Google refuses some embedded browsers ("This browser or app may not be secure"). The sign-in
+    // screen first presents Velo as a normal mobile browser; if Google still refuses, it retries with a
+    // Gecko identity, which Google checks differently, and remembers what worked.
+
+    public static final int SIGNIN_MODE_CHROMIUM = 0;
+    public static final int SIGNIN_MODE_GECKO = 1;
+    private static final String KEY_SIGNIN_MODE = "google_signin_mode";
+
+    public static int getSignInMode(Context ctx) {
+        return ctx != null ? prefs(ctx).getInt(KEY_SIGNIN_MODE, SIGNIN_MODE_CHROMIUM) : SIGNIN_MODE_CHROMIUM;
+    }
+
+    public static void setSignInMode(Context ctx, int mode) {
+        if (ctx != null) {
+            prefs(ctx).edit().putInt(KEY_SIGNIN_MODE, mode).apply();
+        }
+    }
+
+    /** Current Gecko release number, estimated from the 4-week release train (never older than 140). */
+    public static int geckoMajorFor(long nowMs) {
+        long base = 1720483200000L; // 2024-07-09, release 128
+        long weeks4 = 28L * 24L * 3600L * 1000L;
+        int v = 128 + (int) Math.max(0L, (nowMs - base) / weeks4) - 1;
+        return Math.max(140, v);
+    }
+
+    public static String buildGeckoMobileUserAgent(long nowMs) {
+        int v = geckoMajorFor(nowMs);
+        return "Mozilla/5.0 (Android 10; Mobile; rv:" + v + ".0) Gecko/" + v + ".0 Firefox/" + v + ".0";
+    }
+
+    /** Page-side shim matching a Gecko UA: no Chromium-only navigator APIs. */
+    public static String buildGeckoShim() {
+        return "(function(){try{var P=Navigator.prototype;"
+                + "Object.defineProperty(P,'userAgentData',{get:function(){return undefined;},configurable:true});"
+                + "Object.defineProperty(P,'vendor',{get:function(){return '';},configurable:true});"
+                + "Object.defineProperty(P,'productSub',{get:function(){return '20100101';},configurable:true});"
+                + "try{delete window.chrome;}catch(e){}"
+                + "}catch(e){}})()";
+    }
+
+    /** Google's "couldn't sign you in / browser may not be secure" page. */
+    public static boolean isSignInRejectedUrl(String url) {
+        if (url == null || !"accounts.google.com".equals(UrlClassifier.extractHost(url))) {
+            return false;
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        int q = lower.indexOf('?');
+        String path = q >= 0 ? lower.substring(0, q) : lower;
+        return path.contains("rejected") || path.contains("/signin/disallowed")
+                || lower.contains("disallowed_useragent");
+    }
+
+    /** JS returning "1" when the current page is Google's insecure-browser refusal. */
+    public static final String REJECTED_PAGE_PROBE_JS = "(function(){try{var t=(document.body&&document.body.innerText||'')"
+            + ".toLowerCase();return (t.indexOf('may not be secure')>=0||t.indexOf('kh\u00f4ng an to\u00e0n')>=0"
+            + "||t.indexOf('disallowed_useragent')>=0)?'1':'0';}catch(e){return '0';}})()";
+
+    /** JS returning the first e-mail address shown on the page (account page after sign-in). */
+    public static final String PAGE_EMAIL_PROBE_JS = "(function(){try{var h=document.documentElement.textContent||'';var a=document.querySelectorAll('[aria-label],[data-email]');for(var i=0;i<a.length&&i<400;i++){h+=' '+(a[i].getAttribute('data-email')||'')+' '+a[i].getAttribute('aria-label');}"
+            + "var m=h.match(/[A-Za-z0-9._%+-]+@(gmail\\.com|googlemail\\.com|[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,})/);"
+            + "return m?m[0]:'';}catch(e){return '';}})()";
+
+    /** First plausible e-mail in a JS string result ("\"a@b.com\"" or "a@b.com"). */
+    public static String parseEmailFromJsResult(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        java.util.regex.Matcher m = EMAIL_RE.matcher(raw);
+        while (m.find()) {
+            String e = m.group();
+            String lower = e.toLowerCase(Locale.ROOT);
+            if (!lower.endsWith(".png") && !lower.endsWith(".js") && !lower.contains("example.")) {
+                return e;
+            }
+        }
+        return "";
+    }
+
     private static final AtomicBoolean EMAIL_PROBE_BUSY = new AtomicBoolean(false);
     private static volatile long lastEmailProbeMs = 0L;
 
@@ -221,10 +302,17 @@ public final class VeloGoogleSyncManager {
             return;
         }
         long now = System.currentTimeMillis();
-        if (!force && now - lastEmailProbeMs < 60_000L) {
-            return;
-        }
-        if (!EMAIL_PROBE_BUSY.compareAndSet(false, true)) {
+        if ((!force && now - lastEmailProbeMs < 60_000L) || !EMAIL_PROBE_BUSY.compareAndSet(false, true)) {
+            // Skipped: still answer, so a caller waiting for the result (sign-in screen) never hangs.
+            if (cb != null) {
+                final String known = getAccountEmail(ctx);
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(new Runnable() {
+                    @Override
+                    public void run() {
+                        cb.onEmail(known);
+                    }
+                });
+            }
             return;
         }
         lastEmailProbeMs = now;
@@ -489,19 +577,32 @@ public final class VeloGoogleSyncManager {
             return false;
         }
         Uri uri = Uri.parse(uriStr);
-        String remoteJson = "";
+        String remoteJson = null;
         try (InputStream in = ctx.getContentResolver().openInputStream(uri)) {
             if (in != null) {
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 byte[] buf = new byte[8192];
                 int r;
-                while ((r = in.read(buf)) != -1 && baos.size() < 8 * 1024 * 1024) {
+                boolean truncated = false;
+                while ((r = in.read(buf)) != -1) {
+                    if (baos.size() >= 8 * 1024 * 1024) {
+                        truncated = true;
+                        break;
+                    }
                     baos.write(buf, 0, r);
                 }
-                remoteJson = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                if (!truncated) {
+                    remoteJson = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                }
             }
         } catch (IOException | RuntimeException e) {
-            VeloLog.i(TAG, "Cloud Drive initial read empty or unavailable: " + e.getMessage());
+            VeloLog.i(TAG, "Cloud Drive read unavailable: " + e.getMessage());
+        }
+        if (!isSafeToOverwriteCloudFile(remoteJson)) {
+            // Could not read the backup (offline, Drive error) or it is not a Velo backup: writing now would
+            // replace it with this phone's data only. Keep it untouched and try again later.
+            VeloLog.i(TAG, "Cloud Drive sync skipped: backup unreadable or not a Velo sync file");
+            return false;
         }
 
         String mergedJson = mergeTwoWaySyncJson(getAccountEmail(ctx), remoteJson, storage);
@@ -544,6 +645,18 @@ public final class VeloGoogleSyncManager {
      * merges bookmarks and shortcuts without duplicates, updates {@code localStorage},
      * and returns the unified JSON payload ready to write back to Google Drive.
      */
+    /**
+     * The bound Drive file may be rewritten only when it was read completely and is either empty (a new
+     * backup file) or an existing Velo sync file. {@code null} = read failed.
+     */
+    public static boolean isSafeToOverwriteCloudFile(String remoteJson) {
+        if (remoteJson == null) {
+            return false;
+        }
+        String t = remoteJson.trim();
+        return t.isEmpty() || (t.startsWith("{") && t.contains("\"schema\":\"velo_google_sync_"));
+    }
+
     public static String mergeTwoWaySyncJson(String accountEmail, String remoteCloudJson, BrowserStorage localStorage) {
         if (localStorage == null) {
             return "";
@@ -630,7 +743,7 @@ public final class VeloGoogleSyncManager {
 
     public static String exportSyncPayloadJson(String accountEmail, BrowserStorage storage) {
         StringBuilder sb = new StringBuilder(1024);
-        sb.append("{\"schema\":\"velo_google_sync_v2\",\"account\":\"")
+        sb.append("{\"schema\":\"velo_google_sync_v3\",\"account\":\"")
                 .append(jsonEsc(accountEmail != null ? accountEmail : ""))
                 .append("\",\"exportedAtMs\":").append(System.currentTimeMillis());
 
@@ -654,6 +767,16 @@ public final class VeloGoogleSyncManager {
                 sb.append("{\"title\":\"").append(jsonEsc(b.title))
                         .append("\",\"url\":\"").append(jsonEsc(b.url))
                         .append("\",\"added\":").append(b.addedAtMs).append('}');
+            }
+        }
+        sb.append("],\"searches\":[");
+        if (storage != null) {
+            List<BrowserStorage.SearchItem> qList = storage.loadSearches();
+            for (int i = 0; i < qList.size(); i++) {
+                if (i > 0) sb.append(',');
+                BrowserStorage.SearchItem q = qList.get(i);
+                sb.append("{\"title\":\"").append(jsonEsc(q.query))
+                        .append("\",\"ts\":").append(q.timestampMs).append('}');
             }
         }
         sb.append("],\"shortcuts\":[");
@@ -713,6 +836,16 @@ public final class VeloGoogleSyncManager {
             }
         }
         imported += storage.mergeHistoryBatch(remoteHist);
+
+        // 4) Search queries typed in Velo: newest time per query.
+        storage.applySearchTombstones();
+        List<BrowserStorage.SearchItem> remoteSearches = new ArrayList<BrowserStorage.SearchItem>();
+        for (String[] rec : extractArrayObjects(rawJson, "searches")) {
+            if (!rec[0].isEmpty()) {
+                remoteSearches.add(new BrowserStorage.SearchItem(rec[0], parseLongOr(rec[2], 0L)));
+            }
+        }
+        imported += storage.mergeSearchesBatch(remoteSearches);
 
         List<String[]> scItems = extractArrayObjects(rawJson, "shortcuts");
         if (!scItems.isEmpty()) {

@@ -257,6 +257,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         VeloVideoBridge.syncBrowserPipState(this, null, null);
 
         restoreOrInitTabs(getIntent());
+        if (savedInstanceState == null && !isIncognitoMode()) {
+            VeloHomeShortcut.offerOnce(this);
+        }
     }
 
     private static boolean serviceWorkerClientInstalled = false;
@@ -1539,6 +1542,32 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
+    private long lastSignInRefusalMs = 0L;
+
+    /**
+     * Google refused to sign in inside a normal tab ("This browser or app may not be secure"): hand over to
+     * Velo's sign-in screen, which retries with a compatible identity and then reopens the page.
+     */
+    private boolean maybeHandleGoogleSignInRefusal(WebView view, BrowserTab tab, String url) {
+        if (isIncognitoMode() || !VeloGoogleSyncManager.isSignInRejectedUrl(url)) {
+            return false;
+        }
+        view.stopLoading();
+        long now = System.currentTimeMillis();
+        if (now - lastSignInRefusalMs < 5000L) {
+            return true;
+        }
+        lastSignInRefusalMs = now;
+        String back = tab != null && tab.url != null && tab.url.startsWith("https://")
+                && !"accounts.google.com".equals(UrlClassifier.extractHost(tab.url)) ? tab.url : null;
+        Toast.makeText(this, "Mở màn hình đăng nhập Google của Velo...", Toast.LENGTH_SHORT).show();
+        VeloGoogleSyncActivity.launchSignIn(this, back);
+        if (view.canGoBack()) {
+            view.goBack();
+        }
+        return true;
+    }
+
     private void openUserTypedInput(String rawInput) {
         String trimmed = rawInput != null ? rawInput.trim() : "";
         boolean explicitHttps = trimmed.regionMatches(true, 0, "https://", 0, 8);
@@ -1794,6 +1823,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     openUrlInCurrentTab(target);
                     return true;
                 }
+                if (request.isForMainFrame() && maybeHandleGoogleSignInRefusal(view, tab, target)) {
+                    return true;
+                }
                 if (target.startsWith("http://") && !isHostAllowedCleartext(target)) {
                     if (UrlClassifier.shouldFallbackToHttpsNotice(tab.pendingHttpUpgradeHost, target)) {
                         tab.pendingHttpUpgradeHost = null;
@@ -1862,6 +1894,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     VeloVideoBridge.onMainFrameNavigation(view, url);
                 }
                 applyDesktopViewport(view, tab);
+                if (maybeHandleGoogleSignInRefusal(view, tab, url)) {
+                    return;
+                }
                 if (url != null && "accounts.google.com".equals(UrlClassifier.extractHost(url))) {
                     view.evaluateJavascript(VeloGoogleSyncManager.buildUaDataShim(
                             view.getSettings().getUserAgentString()), null);
@@ -1918,6 +1953,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         tab.title = view.getTitle();
                     }
                     storage.recordHistoryAsync(tab.title, url, System.currentTimeMillis(), inc);
+                    String searched = UrlClassifier.extractSearchQuery(url);
+                    if (!searched.isEmpty()) {
+                        storage.recordSearchAsync(searched, System.currentTimeMillis(), inc);
+                    }
                     VeloGoogleSyncManager.onPageLoadedCheckSync(VeloBrowserActivity.this, storage, url, inc);
                     persistNormalTabs();
                     applyDesktopViewport(view, tab);
@@ -3492,6 +3531,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         if (!isInPipCompat()) {
             endPipPresentation();
+            if (!isIncognitoMode() && activeCustomVideoView == null) {
+                VeloUpdateManager.autoCheckForUpdates(this);
+            }
         } else {
             applyPipWebViewScaling();
         }

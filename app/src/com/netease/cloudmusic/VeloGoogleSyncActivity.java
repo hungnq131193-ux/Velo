@@ -50,6 +50,10 @@ public class VeloGoogleSyncActivity extends Activity {
     private static final String GOOGLE_DRIVE_PKG = "com.google.android.apps.docs";
     private static final int REQ_BIND_NEW_DRIVE_SYNC = 5201;
     private static final int REQ_RESTORE_EXISTING_DRIVE_SYNC = 5202;
+    /** Open the sign-in screen right away (e.g. Google refused sign-in inside a normal tab). */
+    public static final String EXTRA_START_SIGNIN = "velo.extra.START_GOOGLE_SIGNIN";
+    /** Page to reopen in the browser once signed in. */
+    public static final String EXTRA_CONTINUE_URL = "velo.extra.SIGNIN_CONTINUE_URL";
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private BrowserStorage storage;
@@ -92,6 +96,27 @@ public class VeloGoogleSyncActivity extends Activity {
         View root = buildLayout();
         setContentView(root);
         WindowInsetsApplier.applyHeaderAndBodyInsets(root, appBarRef, bodyRef);
+        if (savedInstanceState == null && getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_START_SIGNIN, false)) {
+            // Coming from a tab where Google refused the sign-in: go straight to the compatible mode.
+            openEmbeddedGoogleSignIn(false, VeloGoogleSyncManager.SIGNIN_MODE_GECKO, null);
+        }
+    }
+
+    /** Opens the Velo sign-in screen, then returns to {@code continueUrl} in the browser. */
+    public static void launchSignIn(Context ctx, String continueUrl) {
+        if (ctx == null) {
+            return;
+        }
+        Intent i = new Intent(ctx, VeloGoogleSyncActivity.class);
+        i.putExtra(EXTRA_START_SIGNIN, true);
+        if (!TextUtils.isEmpty(continueUrl)) {
+            i.putExtra(EXTRA_CONTINUE_URL, continueUrl);
+        }
+        if (!(ctx instanceof Activity)) {
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        ctx.startActivity(i);
     }
 
     @Override
@@ -231,7 +256,7 @@ public class VeloGoogleSyncActivity extends Activity {
             syncSub = "Đã đồng bộ tìm kiếm Google" + timeTxt
                     + "\nHãy bật \"Tự động đồng bộ Google Drive\" bên dưới để mang lịch sử & dấu trang khi đổi máy.";
         } else {
-            syncSub = "Đăng nhập Google để đồng bộ lịch sử tìm kiếm và liên kết Google Drive chuyển dữ liệu khi đổi máy.";
+            syncSub = "Đăng nhập Google để có gợi ý tìm kiếm theo tài khoản. Sao lưu & khôi phục lịch sử qua Google Drive bên dưới không cần đăng nhập.";
         }
         TextView subTv = VeloTheme.text(this, syncSub, 12.5f, VeloTheme.textSecondary(this, false), false);
         subTv.setPadding(0, dp(4), 0, 0);
@@ -266,13 +291,30 @@ public class VeloGoogleSyncActivity extends Activity {
         bodyRef.addView(hero);
 
         // Cross-device cloud sync cards (clear, honest, 1-tap automatic)
+        TextView backupHead = VeloTheme.text(this, "SAO LƯU & KHÔI PHỤC (KHÔNG CẦN ĐĂNG NHẬP)", 12f,
+                VeloTheme.accent(this, false), true);
+        backupHead.setPadding(dp(4), dp(20), dp(4), dp(6));
+        bodyRef.addView(backupHead);
+
+        if (cloudBound) {
+            bodyRef.addView(makeActionCard(VeloIcons.REFRESH,
+                    "Sao lưu ngay",
+                    "Ghi ngay lịch sử duyệt web, lịch sử tìm kiếm & dấu trang lên tệp sao lưu (và lấy về thay đổi từ máy khác).",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            triggerManualCloudSync();
+                        }
+                    }));
+        }
+
         bodyRef.addView(makeActionCard(VeloIcons.DOWNLOAD,
                 cloudBound
-                        ? "Tự động đồng bộ Google Drive: ĐANG BẬT"
-                        : "Bật tự động đồng bộ lên Google Drive (Khi đổi máy)",
+                        ? "Tự động sao lưu Google Drive: ĐANG BẬT"
+                        : "Sao lưu lên Google Drive",
                 cloudBound
-                        ? "Lịch sử duyệt web, tìm kiếm & dấu trang tự động lưu ngầm vào Google Drive. Chạm để chọn tệp mới."
-                        : "Chọn Google Drive 1 lần duy nhất — mọi trang web & dấu trang mới sẽ tự động lưu lên đám mây Google của bạn.",
+                        ? "Lịch sử duyệt web, lịch sử tìm kiếm & dấu trang tự động lưu vào Google Drive. Chạm để chọn tệp khác."
+                        : "Chọn thư mục Google Drive 1 lần — lịch sử duyệt web, lịch sử tìm kiếm & dấu trang sẽ tự động được sao lưu.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -281,8 +323,8 @@ public class VeloGoogleSyncActivity extends Activity {
                 }));
 
         bodyRef.addView(makeActionCard(VeloIcons.REFRESH,
-                "Khôi phục & Đồng bộ từ máy cũ (Google Drive)",
-                "Khi sang điện thoại mới: chọn tệp velo-google-sync.json trên Google Drive để lấy lại toàn bộ lịch sử, dấu trang & đồng bộ tiếp.",
+                "Khôi phục từ bản sao lưu",
+                "Chọn tệp velo-google-sync.json trên Google Drive để lấy lại lịch sử duyệt web, lịch sử tìm kiếm & dấu trang, rồi đồng bộ tiếp.",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -348,21 +390,22 @@ public class VeloGoogleSyncActivity extends Activity {
     }
 
     private void triggerManualCloudSync() {
-        Toast.makeText(this, "Đang đồng bộ 2 chiều với Google Drive...", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "Đang sao lưu lên Google Drive...", Toast.LENGTH_SHORT).show();
         new Thread(new Runnable() {
             @Override
             public void run() {
                 final boolean cloudOk = VeloGoogleSyncManager.syncNowBlocking(VeloGoogleSyncActivity.this, storage);
                 final int histCount = storage.loadHistory().size();
                 final int bmCount = storage.loadBookmarks().size();
+                final int qCount = storage.loadSearches().size();
                 uiHandler.post(new Runnable() {
                     @Override
                     public void run() {
                         if (isFinishing()) return;
                         rebuildDashboardCards();
                         String msg = cloudOk
-                                ? ("Đã đồng bộ Google Drive (" + histCount + " lịch sử, " + bmCount + " dấu trang)")
-                                : ("Đã lưu bản đồng bộ (" + histCount + " lịch sử, " + bmCount + " dấu trang)");
+                                ? ("Đã sao lưu Google Drive: " + histCount + " trang, " + qCount + " tìm kiếm, " + bmCount + " dấu trang")
+                                : "Không ghi được tệp sao lưu — hãy chọn lại tệp trên Google Drive";
                         Toast.makeText(VeloGoogleSyncActivity.this, msg, Toast.LENGTH_SHORT).show();
                     }
                 });
@@ -372,16 +415,33 @@ public class VeloGoogleSyncActivity extends Activity {
 
     @SuppressLint("SetJavaScriptEnabled")
     private void openEmbeddedGoogleSignIn(final boolean switchAccount) {
+        openEmbeddedGoogleSignIn(switchAccount, VeloGoogleSyncManager.getSignInMode(this), null);
+    }
+
+    /**
+     * @param mode       {@link VeloGoogleSyncManager#SIGNIN_MODE_CHROMIUM} or {@code SIGNIN_MODE_GECKO}
+     * @param startUrl   page to open instead of the default sign-in URL (retry after a refusal)
+     */
+    @SuppressLint("SetJavaScriptEnabled")
+    private void openEmbeddedGoogleSignIn(final boolean switchAccount, final int mode, String startUrl) {
         sawSignInPromptPage = false;
+        signInCompleting = false;
+        final boolean gecko = mode == VeloGoogleSyncManager.SIGNIN_MODE_GECKO;
         appBarTitle.setText(switchAccount ? "Đổi tài khoản Google" : "Đăng nhập Google");
         appBarDoneBtn.setVisibility(View.VISIBLE);
         dashboardScroll.setVisibility(View.GONE);
         loginWebContainer.setVisibility(View.VISIBLE);
+        if (loginWebView != null) {
+            loginWebView.stopLoading();
+            loginWebContainer.removeAllViews();
+            loginWebView.destroy();
+            loginWebView = null;
+        }
         loginWebContainer.removeAllViews();
 
         WebView wv = new WebView(this);
         loginWebView = wv;
-        if (switchAccount) {
+        if (switchAccount || gecko) {
             wv.clearCache(true);
             wv.clearHistory();
         }
@@ -389,17 +449,22 @@ public class VeloGoogleSyncActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setUserAgentString(UrlClassifier.buildCleanMobileUserAgent(s.getUserAgentString()));
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setUserAgentString(gecko
+                ? VeloGoogleSyncManager.buildGeckoMobileUserAgent(System.currentTimeMillis())
+                : UrlClassifier.buildCleanMobileUserAgent(s.getUserAgentString()));
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
         cm.setAcceptThirdPartyCookies(wv, true);
 
         final String ua = s.getUserAgentString();
-        final String uaShim = VeloGoogleSyncManager.buildUaDataShim(ua);
-        VeloWebViewCompat.prepareForGoogleSignIn(wv, ua);
+        final String uaShim = gecko ? VeloGoogleSyncManager.buildGeckoShim()
+                : VeloGoogleSyncManager.buildUaDataShim(ua);
+        VeloWebViewCompat.prepareForGoogleSignIn(wv, ua, gecko);
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             s.setAlgorithmicDarkeningAllowed(false);
         }
+        VeloLog.i(TAG, "Google sign-in mode=" + mode);
         wv.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
@@ -418,12 +483,24 @@ public class VeloGoogleSyncActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String u = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+                if (request != null && request.isForMainFrame() && VeloGoogleSyncManager.isSignInRejectedUrl(u)) {
+                    onGoogleRefusedSignIn(switchAccount, mode);
+                    return true;
+                }
                 // Only web pages load inside the sign-in screen (no intent:// or app-store jumps).
                 return !(u.startsWith("https://") || u.startsWith("http://"));
             }
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (view != loginWebView) {
+                    return;
+                }
+                if (VeloGoogleSyncManager.isSignInRejectedUrl(url)) {
+                    view.stopLoading();
+                    onGoogleRefusedSignIn(switchAccount, mode);
+                    return;
+                }
                 loginProgress.setVisibility(View.VISIBLE);
                 view.evaluateJavascript(uaShim, null);
                 if (url != null && (url.contains("ServiceLogin") || url.contains("signin")
@@ -439,6 +516,9 @@ public class VeloGoogleSyncActivity extends Activity {
 
             @Override
             public void onPageFinished(final WebView view, final String url) {
+                if (view != loginWebView) {
+                    return;
+                }
                 CookieManager.getInstance().flush();
                 view.evaluateJavascript(uaShim, null);
                 String host = UrlClassifier.extractHost(url);
@@ -449,6 +529,15 @@ public class VeloGoogleSyncActivity extends Activity {
                             || url.contains("AddSession") || url.contains("Logout")) {
                         sawSignInPromptPage = true;
                     }
+                    // The refusal is sometimes rendered on a normal sign-in URL: check the page text too.
+                    view.evaluateJavascript(VeloGoogleSyncManager.REJECTED_PAGE_PROBE_JS, new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String v) {
+                            if (view == loginWebView && "1".equals(cleanJsString(v))) {
+                                onGoogleRefusedSignIn(switchAccount, mode);
+                            }
+                        }
+                    });
                     return;
                 }
                 if (!VeloGoogleSyncManager.hasGoogleAuthCookies(VeloGoogleSyncManager.readGoogleCookieHeader())) {
@@ -457,7 +546,7 @@ public class VeloGoogleSyncActivity extends Activity {
                 if (switchAccount && !sawSignInPromptPage) {
                     return;
                 }
-                completeSignInIfReady(ua);
+                completeSignInIfReady(ua, view, mode);
             }
         });
 
@@ -465,15 +554,53 @@ public class VeloGoogleSyncActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         loginWebContainer.addView(loginProgress, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.TOP));
-        wv.loadUrl(switchAccount
-                ? VeloGoogleSyncManager.GOOGLE_SWITCH_ACCOUNT_URL
+        String target = !TextUtils.isEmpty(startUrl) ? startUrl
+                : (switchAccount ? VeloGoogleSyncManager.GOOGLE_SWITCH_ACCOUNT_URL
                 : VeloGoogleSyncManager.GOOGLE_SIGNIN_URL);
+        wv.loadUrl(target);
+    }
+
+    private boolean refusalHandled = false;
+
+    /** Google showed "This browser or app may not be secure": retry once with the other identity. */
+    private void onGoogleRefusedSignIn(final boolean switchAccount, int mode) {
+        if (refusalHandled) {
+            return;
+        }
+        refusalHandled = true;
+        VeloLog.i(TAG, "Google refused sign-in in mode " + mode);
+        if (mode == VeloGoogleSyncManager.SIGNIN_MODE_CHROMIUM) {
+            Toast.makeText(this, "Google từ chối cách đăng nhập này — đang thử lại bằng chế độ tương thích...",
+                    Toast.LENGTH_LONG).show();
+            uiHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (isFinishing()) return;
+                    refusalHandled = false;
+                    openEmbeddedGoogleSignIn(switchAccount, VeloGoogleSyncManager.SIGNIN_MODE_GECKO,
+                            VeloGoogleSyncManager.GOOGLE_SIGNIN_URL);
+                }
+            });
+            return;
+        }
+        // Both identities refused: go back to the default for next time and explain what still works.
+        VeloGoogleSyncManager.setSignInMode(this, VeloGoogleSyncManager.SIGNIN_MODE_CHROMIUM);
+        closeEmbeddedSignIn();
+        refusalHandled = false;
+        new AlertDialog.Builder(this)
+                .setTitle("Google chưa cho đăng nhập")
+                .setMessage("Google đã chặn đăng nhập trong trình duyệt này ở cả hai chế độ.\n\n"
+                        + "Sao lưu & khôi phục lịch sử duyệt web, tìm kiếm và dấu trang KHÔNG cần đăng nhập: "
+                        + "dùng mục \"Sao lưu lên Google Drive\" bên dưới (Drive dùng sẵn tài khoản Google trên điện thoại).\n\n"
+                        + "Hãy gửi ảnh chụp màn hình lỗi để Velo được sửa tiếp.")
+                .setPositiveButton("Đã hiểu", null)
+                .show();
     }
 
     private boolean signInCompleting = false;
 
     /** Confirms the session with Google (account e-mail) and closes the sign-in screen. */
-    private void completeSignInIfReady(String ua) {
+    private void completeSignInIfReady(final String ua, final WebView page, final int mode) {
         if (signInCompleting) {
             return;
         }
@@ -481,24 +608,52 @@ public class VeloGoogleSyncActivity extends Activity {
         VeloGoogleSyncManager.refreshAccountEmailAsync(this, ua, true, new VeloGoogleSyncManager.EmailCallback() {
             @Override
             public void onEmail(String email) {
-                signInCompleting = false;
                 if (isFinishing() || loginWebView == null) {
+                    signInCompleting = false;
                     return;
                 }
-                if (TextUtils.isEmpty(email)) {
-                    // Cookies exist but Google does not list an account yet (e.g. 2-step page pending).
+                if (!TextUtils.isEmpty(email)) {
+                    finishSignIn(email, mode);
                     return;
                 }
-                VeloGoogleSyncManager.markFreshGoogleSignIn(VeloGoogleSyncActivity.this, email);
-                VeloGoogleSyncManager.restoreLocalAccountSnapshotIfAvailable(VeloGoogleSyncActivity.this, storage);
-                VeloGoogleSyncManager.syncCloudDriveAsync(VeloGoogleSyncActivity.this, storage);
-                Toast.makeText(VeloGoogleSyncActivity.this, "Đã đăng nhập " + email, Toast.LENGTH_LONG).show();
-                closeEmbeddedSignIn();
-                if (!VeloGoogleSyncManager.hasBoundCloudDriveUri(VeloGoogleSyncActivity.this)) {
-                    offerDriveSyncSetup();
+                // Account lookup failed (network, endpoint change): read the e-mail from the account page.
+                if (page == loginWebView && "myaccount.google.com".equals(UrlClassifier.extractHost(page.getUrl()))) {
+                    page.evaluateJavascript(VeloGoogleSyncManager.PAGE_EMAIL_PROBE_JS, new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String v) {
+                            if (isFinishing() || loginWebView == null) {
+                                signInCompleting = false;
+                                return;
+                            }
+                            finishSignIn(VeloGoogleSyncManager.parseEmailFromJsResult(cleanJsString(v)), mode);
+                        }
+                    });
+                    return;
                 }
+                // Cookies exist but Google does not list an account yet (e.g. 2-step page pending).
+                signInCompleting = false;
             }
         });
+    }
+
+    private void finishSignIn(String email, int mode) {
+        signInCompleting = false;
+        VeloGoogleSyncManager.setSignInMode(this, mode);
+        VeloGoogleSyncManager.markFreshGoogleSignIn(VeloGoogleSyncActivity.this, email);
+        VeloGoogleSyncManager.restoreLocalAccountSnapshotIfAvailable(VeloGoogleSyncActivity.this, storage);
+        VeloGoogleSyncManager.syncCloudDriveAsync(VeloGoogleSyncActivity.this, storage);
+        Toast.makeText(VeloGoogleSyncActivity.this,
+                TextUtils.isEmpty(email) ? "Đã đăng nhập Google" : ("Đã đăng nhập " + email),
+                Toast.LENGTH_LONG).show();
+        closeEmbeddedSignIn();
+        String cont = getIntent() != null ? getIntent().getStringExtra(EXTRA_CONTINUE_URL) : null;
+        if (!TextUtils.isEmpty(cont)) {
+            openUrlInMainBrowser(cont);
+            return;
+        }
+        if (!VeloGoogleSyncManager.hasBoundCloudDriveUri(VeloGoogleSyncActivity.this)) {
+            offerDriveSyncSetup();
+        }
     }
 
     private void offerDriveSyncSetup() {
@@ -655,6 +810,7 @@ public class VeloGoogleSyncActivity extends Activity {
                     final boolean ok = VeloGoogleSyncManager.syncNowBlocking(VeloGoogleSyncActivity.this, storage);
                     final int histCount = storage.loadHistory().size();
                     final int bmCount = storage.loadBookmarks().size();
+                    final int qCount = storage.loadSearches().size();
                     uiHandler.post(new Runnable() {
                         @Override
                         public void run() {
@@ -662,8 +818,8 @@ public class VeloGoogleSyncActivity extends Activity {
                             rebuildDashboardCards();
                             if (ok) {
                                 String msg = isRestore
-                                        ? ("Đã khôi phục & bật tự động đồng bộ (" + histCount + " lịch sử, " + bmCount + " dấu trang)")
-                                        : ("Đã bật tự động đồng bộ lên Google Drive (" + histCount + " lịch sử, " + bmCount + " dấu trang)");
+                                        ? ("Đã khôi phục: " + histCount + " trang, " + qCount + " tìm kiếm, " + bmCount + " dấu trang")
+                                        : ("Đã sao lưu lên Google Drive: " + histCount + " trang, " + qCount + " tìm kiếm, " + bmCount + " dấu trang");
                                 Toast.makeText(VeloGoogleSyncActivity.this, msg, Toast.LENGTH_LONG).show();
                             } else {
                                 Toast.makeText(VeloGoogleSyncActivity.this,

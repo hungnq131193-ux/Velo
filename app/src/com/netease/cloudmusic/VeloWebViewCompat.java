@@ -113,6 +113,14 @@ public final class VeloWebViewCompat {
      * installs the Google sign-in compatibility script. Safe to call on any WebView version.
      */
     public static void applyBrowserIdentity(WebView wv, String userAgent, boolean desktop) {
+        applyBrowserIdentity(wv, userAgent, desktop, true);
+    }
+
+    /**
+     * @param chromiumHints false for a non-Chromium UA (Gecko sign-in mode): keeps the default client hints
+     *                      instead of claiming Chrome brands that would contradict the UA string.
+     */
+    public static void applyBrowserIdentity(WebView wv, String userAgent, boolean desktop, boolean chromiumHints) {
         if (wv == null) {
             return;
         }
@@ -136,7 +144,7 @@ public final class VeloWebViewCompat {
                 VeloLog.w(TAG, "X-Requested-With allow-list failed", t instanceof Exception ? (Exception) t : new Exception(t));
             }
         }
-        if (s != null && features.contains(FEATURE_UA_METADATA)) {
+        if (chromiumHints && s != null && features.contains(FEATURE_UA_METADATA)) {
             try {
                 Map<String, Object> md = buildUaMetadata(UrlClassifier.chromeMajor(userAgent),
                         Build.VERSION.RELEASE + ".0.0");
@@ -172,8 +180,14 @@ public final class VeloWebViewCompat {
 
     /** Full sign-in compatibility setup for a WebView that may open Google account pages. */
     public static void prepareForGoogleSignIn(WebView wv, String userAgent) {
-        applyBrowserIdentity(wv, userAgent, false);
-        addDocumentStartScript(wv, VeloGoogleSyncManager.buildUaDataShim(userAgent),
-                new String[]{"https://accounts.google.com"});
+        prepareForGoogleSignIn(wv, userAgent, false);
+    }
+
+    /** Same, for the Gecko identity used when Google refuses the Chromium one. */
+    public static void prepareForGoogleSignIn(WebView wv, String userAgent, boolean gecko) {
+        applyBrowserIdentity(wv, userAgent, false, !gecko);
+        addDocumentStartScript(wv, gecko ? VeloGoogleSyncManager.buildGeckoShim()
+                        : VeloGoogleSyncManager.buildUaDataShim(userAgent),
+                new String[]{"https://accounts.google.com", "https://myaccount.google.com"});
     }
 }
