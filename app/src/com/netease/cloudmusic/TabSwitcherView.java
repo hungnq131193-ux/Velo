@@ -19,19 +19,44 @@ import java.util.List;
 public final class TabSwitcherView extends LinearLayout {
 
     public static final class TabCardModel {
+        public final String id;
         public final int index;
         public final String title;
         public final String url;
         public final Bitmap thumbnail;
+        /** Bumped whenever the thumbnail pixels change (the Bitmap object is reused). */
+        public final long thumbVersion;
         public final boolean selected;
 
         public TabCardModel(int index, String title, String url, Bitmap thumbnail, boolean selected) {
+            this(String.valueOf(index), index, title, url, thumbnail, 0L, selected);
+        }
+
+        public TabCardModel(String id, int index, String title, String url, Bitmap thumbnail,
+                            long thumbVersion, boolean selected) {
+            this.id = id != null ? id : String.valueOf(index);
             this.index = index;
             this.title = title != null ? title : "";
             this.url = url != null ? url : "";
             this.thumbnail = thumbnail;
+            this.thumbVersion = thumbVersion;
             this.selected = selected;
         }
+    }
+
+    /** Pure diff helper (unit-tested): ids to remove from the current card set. */
+    public static java.util.Set<String> staleIds(java.util.Collection<String> current, List<TabCardModel> next) {
+        java.util.Set<String> keep = new java.util.HashSet<String>();
+        for (TabCardModel m : next) {
+            keep.add(m.id);
+        }
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>();
+        for (String id : current) {
+            if (!keep.contains(id)) {
+                out.add(id);
+            }
+        }
+        return out;
     }
 
     public interface Listener {
@@ -53,7 +78,11 @@ public final class TabSwitcherView extends LinearLayout {
     private final ImageView closeAllBtn;
     private final ImageView doneBtn;
     private final View dividerLine;
-    private final LinearLayout gridRowsContainer;
+    private final CardGrid grid;
+    private final ScrollView scroll;
+    /** Cards kept between openings, keyed by tab id; only changed parts are updated. */
+    private final java.util.Map<String, CardHolder> cards = new java.util.HashMap<String, CardHolder>();
+    private int lastThemeKey = Integer.MIN_VALUE;
     private final TextView normalSegment;
     private final TextView incognitoSegment;
 
@@ -178,13 +207,20 @@ public final class TabSwitcherView extends LinearLayout {
         dividerLine.setBackgroundColor(VeloTheme.divider(ctx, incognito));
         addView(dividerLine, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-        ScrollView scroll = new ScrollView(ctx);
+        scroll = new ScrollView(ctx);
         scroll.setFillViewport(true);
-        gridRowsContainer = new LinearLayout(ctx);
-        gridRowsContainer.setOrientation(VERTICAL);
+        grid = new CardGrid(ctx);
         int gp = VeloTheme.dp(ctx, 10);
-        gridRowsContainer.setPadding(gp, gp, gp, VeloTheme.dp(ctx, 24));
-        scroll.addView(gridRowsContainer);
+        grid.setPadding(gp, gp, gp, VeloTheme.dp(ctx, 24));
+        android.animation.LayoutTransition lt = new android.animation.LayoutTransition();
+        lt.enableTransitionType(android.animation.LayoutTransition.CHANGING);
+        lt.setDuration(VeloMotion.LARGE_MS);
+        lt.setInterpolator(android.animation.LayoutTransition.CHANGE_DISAPPEARING, VeloMotion.EMPHASIZED);
+        lt.setInterpolator(android.animation.LayoutTransition.CHANGING, VeloMotion.EMPHASIZED);
+        lt.setAnimator(android.animation.LayoutTransition.APPEARING, null);
+        lt.setAnimator(android.animation.LayoutTransition.DISAPPEARING, null);
+        grid.setLayoutTransition(lt);
+        scroll.addView(grid);
         addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
     }
 
@@ -208,123 +244,333 @@ public final class TabSwitcherView extends LinearLayout {
     }
 
     public void renderTabs(List<TabCardModel> tabs) {
-        applyTheme();
         Context ctx = getContext();
-        gridRowsContainer.removeAllViews();
-        if (tabs == null || tabs.isEmpty()) {
-            return;
+        int themeKey = (VeloTheme.isDark(ctx, incognito) ? 1 : 0);
+        if (themeKey != lastThemeKey) {
+            applyTheme();
+            for (CardHolder h : cards.values()) {
+                grid.removeView(h.card);
+            }
+            cards.clear();
+            lastThemeKey = themeKey;
+        }
+        if (tabs == null) {
+            tabs = new java.util.ArrayList<TabCardModel>();
         }
         if (!incognito) {
             normalSegment.setText("Thường (" + tabs.size() + ")");
         } else {
             incognitoSegment.setText("Ẩn danh (" + tabs.size() + ")");
         }
-
-        LinearLayout currentRow = null;
-        for (int i = 0; i < tabs.size(); i++) {
-            if (i % 2 == 0) {
-                currentRow = new LinearLayout(ctx);
-                currentRow.setOrientation(HORIZONTAL);
-                LayoutParams rlp = new LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                if (i > 0) {
-                    rlp.topMargin = VeloTheme.dp(ctx, 10);
-                }
-                gridRowsContainer.addView(currentRow, rlp);
+        for (String id : staleIds(cards.keySet(), tabs)) {
+            CardHolder h = cards.remove(id);
+            if (h != null) {
+                grid.removeView(h.card);
             }
-            View card = buildTabCard(ctx, tabs.get(i));
-            LayoutParams clp = new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i % 2 == 0) {
-                clp.rightMargin = VeloTheme.dp(ctx, 5);
-            } else {
-                clp.leftMargin = VeloTheme.dp(ctx, 5);
-            }
-            currentRow.addView(card, clp);
         }
-        if (tabs.size() % 2 == 1 && currentRow != null) {
-            View placeholder = new View(ctx);
-            LayoutParams plp = new LayoutParams(0, 1, 1f);
-            plp.leftMargin = VeloTheme.dp(ctx, 5);
-            currentRow.addView(placeholder, plp);
+        for (int i = 0; i < tabs.size(); i++) {
+            TabCardModel m = tabs.get(i);
+            CardHolder h = cards.get(m.id);
+            if (h == null) {
+                h = new CardHolder(ctx);
+                cards.put(m.id, h);
+            }
+            h.bind(ctx, m);
+            if (grid.getChildAt(i) != h.card) {
+                if (h.card.getParent() == grid) {
+                    grid.removeView(h.card);
+                }
+                grid.addView(h.card, Math.min(i, grid.getChildCount()));
+            }
         }
     }
 
-    private View buildTabCard(Context ctx, final TabCardModel model) {
-        int strokeW = model.selected ? VeloTheme.dp(ctx, 2) : 1;
-        int strokeC = model.selected
-                ? VeloTheme.accent(ctx, incognito)
-                : VeloTheme.divider(ctx, incognito);
+    /** Updates one card's preview after an asynchronous capture; no other card is touched. */
+    public void updateThumbnail(String tabId, Bitmap bmp, long version) {
+        CardHolder h = cards.get(tabId);
+        if (h != null && h.model != null) {
+            h.bind(getContext(), new TabCardModel(h.model.id, h.model.index, h.model.title, h.model.url,
+                    bmp, version, h.model.selected));
+        }
+    }
 
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(VERTICAL);
-        card.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito), 14f, strokeW, strokeC));
-        card.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 2),
-                VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 6));
+    /** Screen rectangle + preview of a card (for the zoom-into-tab transition). */
+    public View findCardPreview(String tabId) {
+        CardHolder h = cards.get(tabId);
+        return h != null ? h.thumbFrame : null;
+    }
 
-        // Card header: [Globe/Incognito] [Title] [x]
-        LinearLayout head = new LinearLayout(ctx);
-        head.setOrientation(HORIZONTAL);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setMinimumHeight(VeloTheme.dp(ctx, 34));
-        head.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 2), 0);
-
-        ImageView fav = new ImageView(ctx);
-        fav.setImageDrawable(VeloIcons.stroke(ctx,
-                incognito ? VeloIcons.INCOGNITO : VeloIcons.GLOBE, 15,
-                VeloTheme.textSecondary(ctx, incognito)));
-        head.addView(fav, new LayoutParams(VeloTheme.dp(ctx, 15), VeloTheme.dp(ctx, 15)));
-
-        String displayTitle = !TextUtils.isEmpty(model.title) ? model.title
-                : (model.url.startsWith("velo://") ? "Tab mới" : UrlClassifier.formatDisplayHost(model.url));
-        TextView titleTv = VeloTheme.text(ctx, displayTitle, 12.5f,
-                VeloTheme.textPrimary(ctx, incognito), true);
-        titleTv.setSingleLine(true);
-        titleTv.setEllipsize(TextUtils.TruncateAt.END);
-        titleTv.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 4), 0);
-        head.addView(titleTv, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        ImageView closeBtn = new ImageView(ctx);
-        closeBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 15,
-                VeloTheme.textSecondary(ctx, incognito)));
-        int cp = VeloTheme.dp(ctx, 7);
-        closeBtn.setPadding(cp, cp, cp, cp);
-        closeBtn.setContentDescription("Đóng tab " + displayTitle);
-        closeBtn.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (listener != null) listener.onCloseTab(model.index);
+    /** Scrolls so the selected tab is visible when the switcher opens. */
+    public void revealSelected() {
+        for (CardHolder h : cards.values()) {
+            if (h.model != null && h.model.selected) {
+                final View c = h.card;
+                scroll.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        int top = c.getTop() - VeloTheme.dp(getContext(), 10);
+                        if (top < scroll.getScrollY() || c.getBottom() > scroll.getScrollY() + scroll.getHeight()) {
+                            scroll.scrollTo(0, Math.max(0, top));
+                        }
+                    }
+                });
+                return;
             }
-        });
-        head.addView(closeBtn, new LayoutParams(VeloTheme.dp(ctx, 30), VeloTheme.dp(ctx, 30)));
-        card.addView(head);
+        }
+    }
 
-        // Card thumbnail preview
-        int thumbH = VeloTheme.dp(ctx, 154);
-        if (model.thumbnail != null && !model.thumbnail.isRecycled()) {
-            ImageView preview = new ImageView(ctx);
-            preview.setImageBitmap(model.thumbnail);
+    private final class CardHolder {
+        final LinearLayout card;
+        final ImageView fav;
+        final TextView titleTv;
+        final ImageView closeBtn;
+        final android.widget.FrameLayout thumbFrame;
+        final ImageView preview;
+        final TextView hostLbl;
+        TabCardModel model;
+        Bitmap boundBmp;
+        long boundVersion = -1;
+        boolean boundSelected;
+        boolean first = true;
+
+        CardHolder(final Context ctx) {
+            card = new LinearLayout(ctx);
+            card.setOrientation(VERTICAL);
+            card.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 2), VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 6));
+            LinearLayout head = new LinearLayout(ctx);
+            head.setOrientation(HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setMinimumHeight(VeloTheme.dp(ctx, 34));
+            head.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 2), 0);
+            fav = new ImageView(ctx);
+            fav.setImageDrawable(VeloIcons.stroke(ctx, incognito ? VeloIcons.INCOGNITO : VeloIcons.GLOBE, 15,
+                    VeloTheme.textSecondary(ctx, incognito)));
+            head.addView(fav, new LayoutParams(VeloTheme.dp(ctx, 15), VeloTheme.dp(ctx, 15)));
+            titleTv = VeloTheme.text(ctx, "", 12.5f, VeloTheme.textPrimary(ctx, incognito), true);
+            titleTv.setSingleLine(true);
+            titleTv.setEllipsize(TextUtils.TruncateAt.END);
+            titleTv.setPadding(VeloTheme.dp(ctx, 6), 0, VeloTheme.dp(ctx, 4), 0);
+            head.addView(titleTv, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            closeBtn = new ImageView(ctx);
+            closeBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 15, VeloTheme.textSecondary(ctx, incognito)));
+            int cp = VeloTheme.dp(ctx, 7);
+            closeBtn.setPadding(cp, cp, cp, cp);
+            closeBtn.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dismissCard(false);
+                }
+            });
+            head.addView(closeBtn, new LayoutParams(VeloTheme.dp(ctx, 30), VeloTheme.dp(ctx, 30)));
+            card.addView(head);
+
+            thumbFrame = new android.widget.FrameLayout(ctx);
+            thumbFrame.setBackground(VeloTheme.rounded(ctx, VeloTheme.bg(ctx, incognito), 10f, 0, 0));
+            thumbFrame.setClipToOutline(true);
+            preview = new ImageView(ctx);
             preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            preview.setBackground(VeloTheme.rounded(ctx, VeloTheme.bg(ctx, incognito), 10f, 0, 0));
-            preview.setClipToOutline(true);
-            card.addView(preview, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, thumbH));
-        } else {
-            LinearLayout fallback = new LinearLayout(ctx);
-            fallback.setOrientation(VERTICAL);
-            fallback.setGravity(Gravity.CENTER);
-            fallback.setBackground(VeloTheme.rounded(ctx, VeloTheme.bg(ctx, incognito), 10f, 0, 0));
-            TextView hostLbl = VeloTheme.text(ctx,
-                    model.url.startsWith("velo://") ? "Velo" : UrlClassifier.formatDisplayHost(model.url),
-                    15f, VeloTheme.textSecondary(ctx, incognito), true);
-            fallback.addView(hostLbl);
-            card.addView(fallback, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, thumbH));
+            thumbFrame.addView(preview, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            hostLbl = VeloTheme.text(ctx, "", 15f, VeloTheme.textSecondary(ctx, incognito), true);
+            hostLbl.setGravity(Gravity.CENTER);
+            thumbFrame.addView(hostLbl, new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            card.addView(thumbFrame, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, VeloTheme.dp(ctx, 154)));
+
+            card.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (listener != null && model != null) listener.onSelectTab(model.index);
+                }
+            });
+            card.setOnTouchListener(new SwipeToClose());
         }
 
-        card.setOnClickListener(new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (listener != null) listener.onSelectTab(model.index);
+        void bind(Context ctx, TabCardModel m) {
+            boolean firstBind = first;
+            first = false;
+            TabCardModel old = model;
+            model = m;
+            String displayTitle = !TextUtils.isEmpty(m.title) ? m.title
+                    : (m.url.startsWith("velo://") ? "Tab mới" : UrlClassifier.formatDisplayHost(m.url));
+            if (old == null || !displayTitle.contentEquals(titleTv.getText())) {
+                titleTv.setText(displayTitle);
+                closeBtn.setContentDescription("Đóng tab " + displayTitle);
             }
-        });
-        return card;
+            if (firstBind || boundSelected != m.selected) {
+                boundSelected = m.selected;
+                int strokeW = m.selected ? VeloTheme.dp(ctx, 2) : 1;
+                int strokeC = m.selected ? VeloTheme.accent(ctx, incognito) : VeloTheme.divider(ctx, incognito);
+                card.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito), 14f, strokeW, strokeC));
+                card.setElevation(m.selected ? VeloTheme.dp(ctx, 6) : 0f);
+            }
+            boolean hasBmp = m.thumbnail != null && !m.thumbnail.isRecycled();
+            if (hasBmp) {
+                if (boundBmp != m.thumbnail || boundVersion != m.thumbVersion) {
+                    if (boundBmp != m.thumbnail) {
+                        preview.setImageBitmap(m.thumbnail);
+                    } else {
+                        preview.invalidate();
+                    }
+                    boundBmp = m.thumbnail;
+                    boundVersion = m.thumbVersion;
+                }
+                preview.setVisibility(VISIBLE);
+                hostLbl.setVisibility(GONE);
+            } else {
+                if (boundBmp != null) {
+                    preview.setImageDrawable(null);
+                    boundBmp = null;
+                }
+                preview.setVisibility(GONE);
+                hostLbl.setVisibility(VISIBLE);
+                hostLbl.setText(m.url.startsWith("velo://") ? "Velo" : UrlClassifier.formatDisplayHost(m.url));
+            }
+        }
+
+        /** Slides the card out (swipe or the close button), then tells the activity to close the tab. */
+        void dismissCard(boolean toRight) {
+            if (model == null) {
+                return;
+            }
+            final int index = model.index;
+            long d = VeloMotion.duration(getContext(), VeloMotion.LARGE_MS, true);
+            if (d <= 0) {
+                if (listener != null) listener.onCloseTab(index);
+                return;
+            }
+            float target = (toRight ? 1 : -1) * Math.max(card.getWidth(), VeloTheme.dp(getContext(), 120));
+            if (!toRight && card.getTranslationX() == 0f) {
+                target = 0f;
+            }
+            card.animate().cancel();
+            card.animate().translationX(target).alpha(0f)
+                    .scaleX(target == 0f ? 0.9f : 1f).scaleY(target == 0f ? 0.9f : 1f)
+                    .setDuration(d).setInterpolator(VeloMotion.ACCELERATE)
+                    .withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            VeloMotion.resetTransforms(card);
+                            card.setVisibility(INVISIBLE);
+                            if (listener != null) listener.onCloseTab(index);
+                            card.setVisibility(VISIBLE);
+                        }
+                    }).start();
+        }
+
+        /** Horizontal drag follows the finger and fades; past 35 % of the width (or a fling) closes. */
+        private final class SwipeToClose implements OnTouchListener {
+            private float downX;
+            private float downY;
+            private boolean dragging;
+            private android.view.VelocityTracker vt;
+
+            @Override
+            public boolean onTouch(View v, android.view.MotionEvent e) {
+                int slop = android.view.ViewConfiguration.get(v.getContext()).getScaledTouchSlop();
+                switch (e.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        dragging = false;
+                        if (vt != null) vt.recycle();
+                        vt = android.view.VelocityTracker.obtain();
+                        vt.addMovement(e);
+                        return false;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        if (vt != null) vt.addMovement(e);
+                        float dx = e.getRawX() - downX;
+                        float dy = e.getRawY() - downY;
+                        if (!dragging && Math.abs(dx) > slop * 1.5f && Math.abs(dx) > Math.abs(dy) * 1.4f) {
+                            dragging = true;
+                            v.setPressed(false);
+                            v.getParent().requestDisallowInterceptTouchEvent(true);
+                            v.cancelLongPress();
+                        }
+                        if (dragging) {
+                            card.setTranslationX(dx);
+                            card.setAlpha(Math.max(0.15f, 1f - Math.abs(dx) / Math.max(1f, card.getWidth())));
+                            return true;
+                        }
+                        return false;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL: {
+                        boolean was = dragging;
+                        dragging = false;
+                        float vx = 0f;
+                        if (vt != null) {
+                            vt.addMovement(e);
+                            vt.computeCurrentVelocity(1000);
+                            vx = vt.getXVelocity();
+                            vt.recycle();
+                            vt = null;
+                        }
+                        if (!was) {
+                            return false;
+                        }
+                        float dx = card.getTranslationX();
+                        boolean fling = Math.abs(vx) > VeloTheme.dp(v.getContext(), 800) && Math.signum(vx) == Math.signum(dx);
+                        if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP
+                                && (Math.abs(dx) > card.getWidth() * 0.35f || fling)) {
+                            dismissCard(dx > 0);
+                        } else {
+                            card.animate().translationX(0f).alpha(1f).setDuration(VeloMotion.SMALL_MS)
+                                    .setInterpolator(VeloMotion.EMPHASIZED).start();
+                        }
+                        return true;
+                    }
+                    default:
+                        return dragging;
+                }
+            }
+        }
+    }
+
+    /** Two-column grid: children are laid out in order, row height = taller card of the row. */
+    private static final class CardGrid extends ViewGroup {
+        CardGrid(Context ctx) {
+            super(ctx);
+            setClipChildren(false);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int w = MeasureSpec.getSize(widthSpec);
+            int gap = VeloTheme.dp(getContext(), 10);
+            int colW = Math.max(0, (w - getPaddingLeft() - getPaddingRight() - gap) / 2);
+            int cs = MeasureSpec.makeMeasureSpec(colW, MeasureSpec.EXACTLY);
+            int h = getPaddingTop();
+            int n = getChildCount();
+            for (int i = 0; i < n; i += 2) {
+                int rowH = 0;
+                for (int j = i; j < Math.min(n, i + 2); j++) {
+                    View c = getChildAt(j);
+                    c.measure(cs, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    rowH = Math.max(rowH, c.getMeasuredHeight());
+                }
+                h += rowH + (i + 2 < n ? gap : 0);
+            }
+            h += getPaddingBottom();
+            setMeasuredDimension(w, resolveSize(h, heightSpec));
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int gap = VeloTheme.dp(getContext(), 10);
+            int colW = Math.max(0, (r - l - getPaddingLeft() - getPaddingRight() - gap) / 2);
+            int y = getPaddingTop();
+            int n = getChildCount();
+            for (int i = 0; i < n; i += 2) {
+                int rowH = 0;
+                for (int j = i; j < Math.min(n, i + 2); j++) {
+                    View c = getChildAt(j);
+                    int x = getPaddingLeft() + (j - i) * (colW + gap);
+                    c.layout(x, y, x + colW, y + c.getMeasuredHeight());
+                    rowH = Math.max(rowH, c.getMeasuredHeight());
+                }
+                y += rowH + gap;
+            }
+        }
     }
 }

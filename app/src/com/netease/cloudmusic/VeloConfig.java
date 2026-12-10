@@ -134,6 +134,31 @@ public final class VeloConfig {
         VeloTheme.setThemeMode(mode);
     }
 
+    public static final String[] MOTION_LABELS = {"Đầy đủ", "Giảm", "Tắt"};
+
+    /** 0 = full, 1 = reduced (fades only, shorter), 2 = off. */
+    public static int getMotionMode(Context ctx) {
+        int m = prefs(ctx).getInt("velo_motion_mode", 0);
+        return m >= 0 && m <= 2 ? m : 0;
+    }
+
+    public static void setMotionMode(Context ctx, int mode) {
+        prefs(ctx).edit().putInt("velo_motion_mode", mode >= 0 && mode <= 2 ? mode : 0).apply();
+    }
+
+    /** Origins (scheme://host[:port]) where the user chose "never save passwords". */
+    public static boolean isPasswordSaveBlocked(Context ctx, String origin) {
+        return origin != null && prefs(ctx).getStringSet("velo_pw_never", java.util.Collections.<String>emptySet())
+                .contains(origin);
+    }
+
+    public static void blockPasswordSave(Context ctx, String origin) {
+        java.util.Set<String> cur = new java.util.HashSet<String>(
+                prefs(ctx).getStringSet("velo_pw_never", java.util.Collections.<String>emptySet()));
+        cur.add(origin);
+        prefs(ctx).edit().putStringSet("velo_pw_never", cur).apply();
+    }
+
     public static boolean isDesktopDefault(Context ctx) {
         return prefs(ctx).getBoolean(KEY_DESKTOP_DEFAULT, false);
     }

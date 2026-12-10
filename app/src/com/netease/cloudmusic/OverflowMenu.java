@@ -109,7 +109,7 @@ public final class OverflowMenu {
         card.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 8));
 
         int width = VeloTheme.dp(ctx, 284);
-        final PopupWindow popup = new PopupWindow(card, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        final PopupWindow popup = new AnimatedPopup(card, width);
         // The popup background carries the rounded shape so the elevation shadow follows it.
         popup.setBackgroundDrawable(card.getBackground());
         card.setBackground(null);
@@ -117,7 +117,8 @@ public final class OverflowMenu {
         if (android.os.Build.VERSION.SDK_INT >= 23) {
             popup.setEnterTransition(null);
         }
-        popup.setAnimationStyle(android.R.style.Animation_Dialog);
+        // The window itself does not animate; the content grows from the menu button's corner instead.
+        popup.setAnimationStyle(0);
         popup.setOutsideTouchable(true);
 
         // 1. Top 5-icon Quick Action Bar 
@@ -181,7 +182,8 @@ public final class OverflowMenu {
         int[] loc = new int[2];
         anchor.getLocationOnScreen(loc);
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
-        if (shouldAnchorPopupUpward(loc[1], screenH)) {
+        boolean upward = shouldAnchorPopupUpward(loc[1], screenH);
+        if (upward) {
             int bottomOffset = Math.max(VeloTheme.dp(ctx, 8),
                     (screenH - loc[1]) + VeloTheme.dp(ctx, 4));
             popup.showAtLocation(anchor, Gravity.BOTTOM | Gravity.END,
@@ -189,6 +191,69 @@ public final class OverflowMenu {
         } else {
             popup.showAsDropDown(anchor, -width + anchor.getWidth() - VeloTheme.dp(ctx, 6),
                     -anchor.getHeight() + VeloTheme.dp(ctx, 6));
+        }
+        ((AnimatedPopup) popup).animateIn(upward);
+    }
+
+    /**
+     * Popup whose content scales from 0.92 to 1 and fades in from the menu button's corner (160 ms); a
+     * dismiss runs the reverse (70 % of the time) before the window is removed.
+     */
+    private static final class AnimatedPopup extends PopupWindow {
+        private boolean closing = false;
+
+        AnimatedPopup(View content, int width) {
+            super(content, width, ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        }
+
+        private View frame() {
+            View c = getContentView();
+            View root = c != null ? c.getRootView() : null;
+            return root != null ? root : c;
+        }
+
+        void animateIn(final boolean upward) {
+            final View f = frame();
+            if (f == null || !VeloMotion.enabled(f.getContext())) {
+                return;
+            }
+            f.setAlpha(0f);
+            f.post(new Runnable() {
+                @Override
+                public void run() {
+                    f.setPivotX(f.getWidth());
+                    f.setPivotY(upward ? f.getHeight() : 0f);
+                    VeloMotion.show(f, VeloMotion.SMALL_MS, 0.92f, 0f, null);
+                }
+            });
+        }
+
+        @Override
+        public void dismiss() {
+            final View f = frame();
+            if (closing || f == null || !isShowing() || !VeloMotion.enabled(f.getContext())) {
+                superDismiss();
+                return;
+            }
+            closing = true;
+            f.animate().cancel();
+            f.animate().alpha(0f).scaleX(0.96f).scaleY(0.96f)
+                    .setDuration(VeloMotion.duration(f.getContext(), VeloMotion.SMALL_MS, true))
+                    .setInterpolator(VeloMotion.ACCELERATE)
+                    .withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            superDismiss();
+                        }
+                    }).start();
+        }
+
+        private void superDismiss() {
+            try {
+                super.dismiss();
+            } catch (RuntimeException e) {
+                VeloLog.w("OverflowMenu", "popup already gone", e);
+            }
         }
     }
 

@@ -65,8 +65,40 @@ public final class NewTabPageView extends ScrollView {
         rebuild();
     }
 
+    private String builtSignature = null;
+    private TextView blockedValueTv;
+
+    /**
+     * What the page shows, cheaply: sign-in state, theme, shortcut/bookmark changes and DNS label. The
+     * blocked-ads counter is excluded; it is updated in place by {@link #refreshIfStale()}.
+     */
+    private String signature() {
+        Context ctx = getContext();
+        return VeloTheme.isDark(ctx, incognito) + "|" + VeloGoogleSyncManager.isGoogleSignedIn(ctx)
+                + "|" + VeloGoogleSyncManager.getAccountEmail(ctx)
+                + "|" + BrowserStorage.generation("velo_shortcuts.tsv")
+                + "|" + VeloDnsVpnService.getSecureDnsSubtitle(ctx)
+                + "|" + getResources().getConfiguration().screenWidthDp;
+    }
+
+    /** Rebuilds only when something shown on the page changed; otherwise just refreshes the counter. */
+    public void refreshIfStale() {
+        if (builtSignature == null || !builtSignature.equals(signature())) {
+            rebuild();
+            return;
+        }
+        if (blockedValueTv != null) {
+            String v = formatCount(ShieldsEngine.getTotalBlockedCount());
+            if (!v.contentEquals(blockedValueTv.getText())) {
+                blockedValueTv.setText(v);
+            }
+        }
+    }
+
     public void rebuild() {
         Context ctx = getContext();
+        builtSignature = signature();
+        blockedValueTv = null;
         boolean dark = VeloTheme.isDark(ctx, incognito);
         setBackgroundColor(VeloTheme.bg(ctx, incognito));
         container.removeAllViews();
@@ -124,6 +156,7 @@ public final class NewTabPageView extends ScrollView {
                 VeloGoogleSyncActivity.launch(ctx);
             }
         });
+        VeloMotion.pressFeedback(gChip);
         topAccountRow.addView(gChip);
         container.addView(topAccountRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -202,6 +235,7 @@ public final class NewTabPageView extends ScrollView {
                     }
                 });
         shieldCard.setTag("ntp_shields_card");
+        blockedValueTv = (TextView) shieldCard.getTag(STATUS_VALUE_TAG);
         statusRow.addView(shieldCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         View gap = new View(ctx);
         statusRow.addView(gap, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 10), 1));
@@ -247,6 +281,7 @@ public final class NewTabPageView extends ScrollView {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(VeloTheme.dp(ctx, 10), 0, 0, 0);
         TextView v = VeloTheme.text(ctx, value, 14.5f, VeloTheme.textPrimary(ctx, false), true);
+        card.setTag(STATUS_VALUE_TAG, v);
         v.setSingleLine(true);
         v.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(v);
@@ -257,8 +292,11 @@ public final class NewTabPageView extends ScrollView {
         col.addView(l);
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         card.setOnClickListener(click);
+        VeloMotion.pressFeedback(card);
         return card;
     }
+
+    private static final int STATUS_VALUE_TAG = 0x7f0b1002;
 
     private void buildIncognitoBody(Context ctx, boolean dark) {
         ImageView hat = new ImageView(ctx);
@@ -382,6 +420,7 @@ public final class NewTabPageView extends ScrollView {
         };
         col.setOnClickListener(openClick);
         badge.setOnClickListener(openClick);
+        VeloMotion.pressFeedback(col);
         col.setOnLongClickListener(editLong);
         badge.setOnLongClickListener(editLong);
         return col;
@@ -417,6 +456,7 @@ public final class NewTabPageView extends ScrollView {
         };
         col.setOnClickListener(addClick);
         plus.setOnClickListener(addClick);
+        VeloMotion.pressFeedback(col);
         return col;
     }
 

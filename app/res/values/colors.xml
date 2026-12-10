@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Window background = VeloTheme.LIGHT_BG / DARK_BG, so a cold start never flashes another colour. -->
+    <color name="velo_window_bg">#FFFFFFFF</color>
+</resources>

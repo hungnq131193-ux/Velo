@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Closing screen slides 8% to the right and fades out (70% of 250 ms). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@android:interpolator/accelerate_quad" android:shareInterpolator="true">
+    <translate android:fromXDelta="0" android:toXDelta="8%p" android:duration="175"/>
+    <alpha android:fromAlpha="1" android:toAlpha="0" android:duration="175"/>
+</set>

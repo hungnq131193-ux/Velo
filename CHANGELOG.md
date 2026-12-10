@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.0.3 (2026-12-11)
+
+Mượt hơn:
+- Chuyển tab và mở trình chuyển tab không còn vẽ lại cả trang để chụp ảnh: ảnh xem trước được chụp khi trang tải xong và máy rảnh (Android 8+ sao chép thẳng từ màn hình), mỗi tab dùng lại một ảnh.
+- Trình chuyển tab chỉ cập nhật thẻ thay đổi thay vì dựng lại toàn bộ; vuốt ngang để đóng thẻ, các thẻ sau tự dồn lên.
+- Trang chủ chỉ dựng lại khi lối tắt, giao diện hoặc tài khoản thay đổi; số quảng cáo đã chặn cập nhật riêng.
+- Ô địa chỉ mở ngay: dấu trang, lịch sử, tìm kiếm được nạp sẵn ở nền, không chờ khi đang đồng bộ; lọc gợi ý chạy nền khi dữ liệu lớn.
+- Nền cửa sổ theo màu của Velo, không còn nháy trắng khi mở app ở chế độ tối.
+- Màn hình Chặn quảng cáo hiện thời gian nạp quy tắc lúc mở app để đo trên máy thật.
+
+Hiệu ứng chuyển tiếp đồng bộ:
+- Một bộ thời lượng và đường cong chung cho toàn app; Cài đặt → "Hiệu ứng chuyển động": Đầy đủ / Giảm / Tắt. Tắt hiệu ứng của hệ thống thì mọi thứ hiện ngay.
+- Ô địa chỉ hiện dần, khung nhập trượt xuống, gợi ý hiện lần lượt; menu ba chấm phóng ra từ góc nút menu; trình chuyển tab hiện dần, chọn thẻ thì thẻ phóng to thành trang.
+- Chuyển tab không chớp trắng: ảnh tab đích che màn hình đến khi trang vẽ xong khung đầu tiên.
+- Thanh tiến trình chạy mượt và mờ dần khi tải xong.
+- Cài đặt, Tải xuống, DNS, Chặn quảng cáo, Đồng bộ, Mật khẩu: trượt vào từ phải, có hiệu ứng khi vuốt quay lại (Android 14+).
+- Hộp thoại đáy mới (trượt lên, kéo xuống để đóng) cho menu nhanh của tab, xác nhận tải xuống và lưu mật khẩu; các bảng đáy cũ cũng trượt lên.
+- Nút và ô ở trang chủ thu nhỏ nhẹ khi chạm; đổi Sáng/Tối trong app thì màu chuyển dần.
+
+Kho mật khẩu (Cài đặt → Mật khẩu):
+- Mã hoá AES-256-GCM trên máy; khoá kho được bọc bằng mật khẩu chính (Argon2id 19 MiB, t=2) gắn với email, bằng mã khôi phục 24 ký tự, và bằng khoá phần cứng của máy để mở hằng ngày bằng vân tay. Thêm vân tay mới vào máy thì phải nhập lại mật khẩu chính.
+- Hỏi lưu mật khẩu khi đăng nhập trên trang HTTPS (Lưu / Không phải bây giờ / Không bao giờ cho trang này); tab ẩn danh không hỏi.
+- Chạm vào ô mật khẩu → chọn tài khoản → xác thực vân tay → điền. Chỉ điền đúng trang đã lưu (giao thức, tên miền, cổng), không điền vào trang HTTP hay khung nhúng của trang khác.
+- Màn hình kho chặn chụp màn hình; tìm, xem, sửa, xoá; sao chép tự xoá sau 30 giây; tạo mật khẩu mạnh; nhập từ tệp CSV; tự khoá sau 5 phút hoặc khi tắt màn hình.
+- Sao lưu kho qua Drive chưa có trong bản này.
+
 ## v1.0.1 (2026-12-10)
 
 - Sao lưu & khôi phục lên Google Drive không cần đăng nhập: lịch sử duyệt web, lịch sử tìm kiếm và dấu trang. Có nút "Sao lưu ngay" và "Khôi phục từ bản sao lưu".

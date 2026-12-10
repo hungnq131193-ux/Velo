@@ -1,4 +1,4 @@
-# Velo Browser (`com.netease.cloudmusic`) — v1.0.1
+# Velo Browser (`com.netease.cloudmusic`) — v1.0.3
 
 Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động tức thì, lướt web mượt mà, tiết kiệm pin tối đa và không chứa thư viện theo dõi bên thứ ba):
 
@@ -13,6 +13,9 @@ Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động
 3. **Chặn quảng cáo mở rộng (~104.000 quy tắc), Chặn Popup / Trang tự nhảy & DNS DoH:**
    - Tích hợp sẵn bộ lọc quảng cáo chuẩn mở rộng (danh sách chuẩn, bộ lọc tùy chỉnh, EasyList + EasyList tiếng Việt, chống chặn quảng cáo ngược & đào coin) tự cập nhật trực tiếp từ nguồn chính thức, kèm 2 công tắc chuyên dụng **Chặn cửa sổ bật lên (Popup)** và **Chặn trang tự nhảy sang web/ứng dụng khác**; chặn cả yêu cầu đi qua Service Worker của trang.
    - DNS bảo mật DoH (RFC 8484) chỉ kích hoạt khi mở ứng dụng và tự ngắt hoàn toàn khi thoát ra nền, cùng tính năng cập nhật OTA trực tiếp từ GitHub Releases.
+4. **Kho mật khẩu mã hoá, mở bằng vân tay & hiệu ứng chuyển tiếp đồng bộ:**
+   - Lưu và tự điền mật khẩu trên trang HTTPS; dữ liệu mã hoá AES-256-GCM trên máy, khoá bọc bằng mật khẩu chính (Argon2id) gắn email, mã khôi phục và khoá phần cứng Android Keystore (vân tay). Chỉ điền đúng trang đã lưu.
+   - Mọi lớp giao diện (ô địa chỉ, menu, trình chuyển tab, hộp thoại đáy, chuyển màn hình) dùng chung một bộ thời lượng/đường cong; có tuỳ chọn Đầy đủ / Giảm / Tắt.
 
 ## Build & Kiểm định cục bộ
 

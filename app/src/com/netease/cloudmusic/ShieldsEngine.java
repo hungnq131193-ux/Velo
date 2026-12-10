@@ -168,6 +168,13 @@ public final class ShieldsEngine {
         return INIT_LATCH.getCount() == 0L;
     }
 
+    /** Duration of the last full rule parse (ms), shown in the ad-block screen for on-device measuring. */
+    private static volatile long lastLoadMs = -1L;
+
+    public static long getLastLoadMs() {
+        return lastLoadMs;
+    }
+
     public static synchronized void reloadRulesSync(Context ctx) {
         if (ctx == null) {
             return;
@@ -197,7 +204,8 @@ public final class ShieldsEngine {
                     MATCHER.loadRulesFromStream(custIn, false);
                 }
             }
-            VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " filter rules in " + (System.currentTimeMillis() - t0) + "ms");
+            lastLoadMs = System.currentTimeMillis() - t0;
+            VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " filter rules in " + lastLoadMs + "ms");
             cachedLastCssUrl = "";
             cachedLastCssB64 = "";
         } catch (IOException e) {

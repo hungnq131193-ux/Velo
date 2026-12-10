@@ -1089,10 +1089,41 @@ public final class BrowserStorage {
         return out;
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong> GENERATIONS =
+            new java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>();
+
+    /**
+     * Change counter for one storage file (e.g. {@code velo_history.tsv}); bumped on every write so UI
+     * caches (omnibox suggestions, new-tab page) reload only when the data really changed.
+     */
+    public static long generation(String fileName) {
+        java.util.concurrent.atomic.AtomicLong g = GENERATIONS.get(fileName);
+        return g != null ? g.get() : 0L;
+    }
+
+    /** Sum of the generations of history, bookmarks and searches (omnibox suggestion sources). */
+    public static long suggestionGeneration() {
+        return generation("velo_history.tsv") + generation("velo_bookmarks.tsv") + generation("velo_searches.tsv")
+                + generation("velo_sync_tombstones.tsv");
+    }
+
+    static void bumpGeneration(String fileName) {
+        java.util.concurrent.atomic.AtomicLong g = GENERATIONS.get(fileName);
+        if (g == null) {
+            java.util.concurrent.atomic.AtomicLong fresh = new java.util.concurrent.atomic.AtomicLong();
+            g = GENERATIONS.putIfAbsent(fileName, fresh);
+            if (g == null) {
+                g = fresh;
+            }
+        }
+        g.incrementAndGet();
+    }
+
     private static void writeLinesAtomic(File target, List<String> lines) {
         if (target == null) {
             return;
         }
+        bumpGeneration(target.getName());
         File parent = target.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             VeloLog.i(TAG, "Parent dir exists check: " + parent);
