@@ -101,6 +101,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         WebView webView;
         String defaultMobileUa;
         Bitmap thumbnail;
+        /** Incremented when the (reused) thumbnail bitmap gets new pixels. */
+        long thumbVersion;
+        long thumbTimeMs;
+        boolean thumbScrollDirty;
         long lastUsedSeq;
         String earlyCosmeticUrl;
         /** Target language while the page is shown translated (null = original). */
@@ -250,8 +254,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         storage = new BrowserStorage(getFilesDir());
 
+        // Window background = Velo background, so a cold start or theme switch never flashes white.
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(VeloTheme.bg(this, isIncognitoMode())));
         buildBrowserBars();
         setContentView(rootStack);
+        VeloMotion.consumeThemeFade(this);
+        omniboxOverlay.preload();
         applyToolbarPlacement();
         registerPipReceiver();
         VeloVideoBridge.syncBrowserPipState(this, null, null);
@@ -654,8 +662,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         tabSwitcherOverlay = new TabSwitcherView(this, inc, new TabSwitcherView.Listener() {
             @Override
             public void onSelectTab(int index) {
-                tabSwitcherOverlay.setVisibility(View.GONE);
-                switchToTab(index);
+                selectTabFromSwitcher(index);
             }
 
             @Override
@@ -667,7 +674,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         return;
                     }
                     createNewTab(UrlClassifier.NTP_URL, true);
-                    tabSwitcherOverlay.setVisibility(View.GONE);
+                    hideTabSwitcher();
                 } else {
                     refreshTabSwitcherCards();
                 }
@@ -675,7 +682,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
             @Override
             public void onNewTab() {
-                tabSwitcherOverlay.setVisibility(View.GONE);
+                hideTabSwitcher();
                 createNewTab(UrlClassifier.NTP_URL, true);
             }
 
@@ -695,12 +702,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             @Override
             public void onCloseAllTabs() {
                 closeAllTabs();
-                tabSwitcherOverlay.setVisibility(View.GONE);
+                hideTabSwitcher();
             }
 
             @Override
             public void onDismissSwitcher() {
-                tabSwitcherOverlay.setVisibility(View.GONE);
+                hideTabSwitcher();
             }
         });
         tabSwitcherOverlay.setVisibility(View.GONE);
@@ -1207,8 +1214,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (swipeRefreshLayout != null) {
             swipeRefreshLayout.setRefreshing(false);
         }
-        captureActiveTabThumbnail();
-        activeTabIndex = Math.max(0, Math.min(index, tabs.size() - 1));
+        BrowserTab leaving = activeTab();
+        int target = Math.max(0, Math.min(index, tabs.size() - 1));
+        BrowserTab next = tabs.get(target);
+        boolean realSwitch = leaving != null && leaving != next;
+        // No capture here: previews are refreshed when a page finishes loading and when scrolling settles,
+        // so switching never waits for (or races with) a screen copy.
+        if (realSwitch && !suppressSwitchCrossfade) {
+            coverViewportWith(next);
+        }
+        activeTabIndex = target;
         BrowserTab cur = tabs.get(activeTabIndex);
         cur.lastUsedSeq = ++tabAccessClock;
         resumeWebViewTimersIfFrozen();
@@ -1225,8 +1240,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
 
         if (cur.isNtp()) {
-            ntpView.rebuild();
+            ntpView.refreshIfStale();
             ntpView.setVisibility(View.VISIBLE);
+            uncoverViewportAfterFrame(null);
         } else {
             ntpView.setVisibility(View.GONE);
             WebView wv = ensureWebView(cur);
@@ -1239,9 +1255,92 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             if (TextUtils.isEmpty(wv.getUrl())) {
                 wv.loadUrl(cur.url);
             }
+            uncoverViewportAfterFrame(wv);
         }
         hibernateExcessBackgroundTabs();
         refreshToolbarForActiveTab();
+    }
+
+    // ------------------------------------------------------------------ tab switch cover (no white flash)
+
+    private ImageView switchCover;
+    private boolean suppressSwitchCrossfade = false;
+    private long switchCoverSeq = 0;
+
+    /** Covers the viewport with the target tab's last preview until its WebView has drawn a frame. */
+    private void coverViewportWith(BrowserTab next) {
+        if (!VeloMotion.enabled(this) || next == null || next.thumbnail == null || next.thumbnail.isRecycled()
+                || viewportContainer == null || viewportContainer.getWidth() == 0) {
+            return;
+        }
+        if (switchCover == null) {
+            switchCover = new ImageView(this);
+            switchCover.setScaleType(ImageView.ScaleType.MATRIX);
+            switchCover.setClickable(false);
+        }
+        switchCover.animate().cancel();
+        switchCover.setImageBitmap(next.thumbnail);
+        // the preview shows the top of the page at the viewport's width
+        float scale = (float) viewportContainer.getWidth() / (float) next.thumbnail.getWidth();
+        android.graphics.Matrix m = new android.graphics.Matrix();
+        m.setScale(scale, scale);
+        switchCover.setImageMatrix(m);
+        switchCover.setBackgroundColor(VeloTheme.bg(this, isIncognitoMode()));
+        switchCover.setAlpha(1f);
+        if (switchCover.getParent() != viewportContainer) {
+            if (switchCover.getParent() instanceof ViewGroup) {
+                ((ViewGroup) switchCover.getParent()).removeView(switchCover);
+            }
+            viewportContainer.addView(switchCover, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            switchCover.bringToFront();
+        }
+        switchCover.setVisibility(View.VISIBLE);
+    }
+
+    /** Fades the cover away (120 ms) once the WebView reports its first visual state (Android 6+). */
+    private void uncoverViewportAfterFrame(WebView wv) {
+        if (switchCover == null || switchCover.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        switchCover.bringToFront();
+        final long seq = ++switchCoverSeq;
+        final Runnable fade = new Runnable() {
+            @Override
+            public void run() {
+                if (seq != switchCoverSeq || switchCover == null) {
+                    return;
+                }
+                switchCover.animate().alpha(0f).setDuration(VeloMotion.TAB_CROSSFADE_MS)
+                        .setInterpolator(VeloMotion.DECELERATE).withLayer()
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (seq == switchCoverSeq && switchCover != null) {
+                                    switchCover.setVisibility(View.GONE);
+                                    switchCover.setImageDrawable(null);
+                                }
+                            }
+                        }).start();
+            }
+        };
+        if (wv != null && Build.VERSION.SDK_INT >= 23) {
+            try {
+                wv.postVisualStateCallback(seq, new WebView.VisualStateCallback() {
+                    @Override
+                    public void onComplete(long requestId) {
+                        fade.run();
+                    }
+                });
+            } catch (RuntimeException e) {
+                viewportContainer.post(fade);
+            }
+            // never leave a stale cover if the renderer is slow or the page is blank
+            viewportContainer.postDelayed(fade, 600);
+        } else {
+            viewportContainer.postOnAnimation(fade);
+        }
     }
 
     private void closeTabAt(int index) {
@@ -1293,67 +1392,294 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
-    private void captureActiveTabThumbnail() {
-        BrowserTab cur = activeTab();
-        if (cur == null) {
+    private static final int THUMB_W = 270;
+    private static final int THUMB_H = 338;
+    /** Destination config for PixelCopy; falls back to ARGB_8888 if a device rejects RGB_565. */
+    private static Bitmap.Config thumbConfig = Bitmap.Config.RGB_565;
+
+    /**
+     * Captures after the page finished loading, once the UI thread is idle (never inside a tap handler).
+     */
+    private void scheduleThumbnailCapture(final BrowserTab tab) {
+        if (tab == null || tab != activeTab()) {
             return;
         }
-        View source = cur.isNtp() ? ntpView : cur.webView;
-        if (source == null || source.getWidth() < 32 || source.getHeight() < 32) {
-            return;
-        }
-        try {
-            int tw = 270;
-            int th = 338;
-            Bitmap bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565);
-            Canvas canvas = new Canvas(bmp);
-            float scale = (float) tw / (float) source.getWidth();
-            canvas.scale(scale, scale);
-            source.draw(canvas);
-            if (cur.thumbnail != null && !cur.thumbnail.isRecycled()) {
-                cur.thumbnail.recycle();
+        viewportContainer.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                android.os.Looper.myQueue().addIdleHandler(new android.os.MessageQueue.IdleHandler() {
+                    @Override
+                    public boolean queueIdle() {
+                        if (tab == activeTab() && !isFinishing()) {
+                            captureThumbnailAsync(tab, true);
+                        }
+                        return false;
+                    }
+                });
             }
-            cur.thumbnail = bmp;
+        }, 400);
+    }
+
+    /** Reuses one 270×338 bitmap per tab. */
+    private Bitmap thumbTarget(BrowserTab tab) {
+        Bitmap b = tab.thumbnail;
+        if (b == null || b.isRecycled() || b.getConfig() != thumbConfig) {
+            b = Bitmap.createBitmap(THUMB_W, THUMB_H, thumbConfig);
+        }
+        return b;
+    }
+
+    /**
+     * Android 8+: PixelCopy copies the WebView's area from the window (no page redraw, result on a
+     * callback). Android 7: the old software draw, only when {@code allowSoftware} (idle time).
+     */
+    private void captureThumbnailAsync(final BrowserTab tab, boolean allowSoftware) {
+        captureThumbnailAsync(tab, allowSoftware, null);
+    }
+
+    /** {@code done} (may be null) runs on the main thread once the copy finished or was skipped. */
+    private void captureThumbnailAsync(final BrowserTab tab, boolean allowSoftware, final Runnable done) {
+        if (tab == null || isFinishing() || tab != activeTab() || isInPipCompat() || activeCustomVideoView != null
+                || overlayCoversPage()) {
+            if (done != null) done.run();
+            return;
+        }
+        final View source = tab.isNtp() ? ntpView : tab.webView;
+        if (source == null || !source.isShown() || source.getWidth() < 32 || source.getHeight() < 32) {
+            if (done != null) done.run();
+            return;
+        }
+        if (tab.isNtp() || Build.VERSION.SDK_INT < 26) {
+            if (allowSoftware || tab.isNtp()) {
+                captureThumbnailSoftware(tab, source);
+            }
+            if (done != null) done.run();
+            return;
+        }
+        int[] loc = new int[2];
+        source.getLocationInWindow(loc);
+        int srcH = Math.min(source.getHeight(), Math.round(source.getWidth() * (float) THUMB_H / THUMB_W));
+        android.graphics.Rect src = new android.graphics.Rect(loc[0], loc[1], loc[0] + source.getWidth(), loc[1] + srcH);
+        final Bitmap dest = thumbTarget(tab);
+        try {
+            android.view.PixelCopy.request(getWindow(), src, dest, new android.view.PixelCopy.OnPixelCopyFinishedListener() {
+                @Override
+                public void onPixelCopyFinished(int result) {
+                    if (result == android.view.PixelCopy.SUCCESS) {
+                        storeThumbnail(tab, dest);
+                    } else if (result == android.view.PixelCopy.ERROR_DESTINATION_INVALID
+                            && thumbConfig == Bitmap.Config.RGB_565) {
+                        thumbConfig = Bitmap.Config.ARGB_8888;
+                    }
+                    if (done != null) done.run();
+                }
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "PixelCopy unavailable", e);
+            if (done != null) done.run();
+        }
+    }
+
+    /** A Velo layer is on top of the page: a window copy would show that layer, not the page. */
+    private boolean overlayCoversPage() {
+        return (tabSwitcherOverlay != null && tabSwitcherOverlay.getVisibility() == View.VISIBLE)
+                || (omniboxOverlay != null && omniboxOverlay.getVisibility() == View.VISIBLE)
+                || (switchCover != null && switchCover.getVisibility() == View.VISIBLE);
+    }
+
+    private void captureThumbnailSoftware(BrowserTab tab, View source) {
+        try {
+            Bitmap bmp = thumbTarget(tab);
+            Canvas canvas = new Canvas(bmp);
+            canvas.drawColor(VeloTheme.bg(this, isIncognitoMode()));
+            float scale = (float) THUMB_W / (float) source.getWidth();
+            canvas.scale(scale, scale);
+            canvas.translate(-source.getScrollX(), -source.getScrollY());
+            source.draw(canvas);
+            storeThumbnail(tab, bmp);
         } catch (RuntimeException e) {
             VeloLog.w(TAG, "Thumbnail capture skipped", e);
         }
     }
 
+    private void storeThumbnail(BrowserTab tab, Bitmap bmp) {
+        if (!tabs.contains(tab)) {
+            return;
+        }
+        if (tab.thumbnail != null && tab.thumbnail != bmp && !tab.thumbnail.isRecycled()) {
+            tab.thumbnail.recycle();
+        }
+        tab.thumbnail = bmp;
+        tab.thumbVersion++;
+        tab.thumbTimeMs = System.currentTimeMillis();
+        if (tabSwitcherOverlay != null && tabSwitcherOverlay.getVisibility() == View.VISIBLE) {
+            tabSwitcherOverlay.updateThumbnail(tab.id, bmp, tab.thumbVersion);
+        }
+    }
+
+    private long switcherOpenSeq = 0;
+
     private void showTabSwitcher() {
-        captureActiveTabThumbnail();
+        if (tabSwitcherOverlay.getVisibility() == View.VISIBLE && tabSwitcherOverlay.getAlpha() == 1f) {
+            return;
+        }
+        final BrowserTab cur = activeTab();
+        final long seq = ++switcherOpenSeq;
+        if (cur != null && !cur.isNtp() && Build.VERSION.SDK_INT >= 26 && !overlayCoversPage()
+                && (System.currentTimeMillis() - cur.thumbTimeMs > 1500L || cur.thumbScrollDirty)) {
+            // Copy the page that is on screen *before* the switcher draws over it; never wait > 60 ms.
+            final boolean[] opened = {false};
+            final Runnable open = new Runnable() {
+                @Override
+                public void run() {
+                    if (!opened[0] && seq == switcherOpenSeq) {
+                        opened[0] = true;
+                        openTabSwitcherNow();
+                    }
+                }
+            };
+            captureThumbnailAsync(cur, false, open);
+            rootStack.postDelayed(open, 60);
+            return;
+        }
+        openTabSwitcherNow();
+    }
+
+    private void openTabSwitcherNow() {
         refreshTabSwitcherCards();
-        tabSwitcherOverlay.setVisibility(View.VISIBLE);
+        tabSwitcherOverlay.revealSelected();
+        // grid fades in and grows from 0.96 (220 ms, GPU layer)
+        tabSwitcherOverlay.setPivotX(rootStack.getWidth() / 2f);
+        tabSwitcherOverlay.setPivotY(rootStack.getHeight() / 2f);
+        VeloMotion.show(tabSwitcherOverlay, VeloMotion.LARGE_MS, 0.96f, 0f, null);
+    }
+
+    private void hideTabSwitcher() {
+        VeloMotion.hide(tabSwitcherOverlay, VeloMotion.LARGE_MS, 0.96f, 0f, null);
+    }
+
+    /** The chosen card's preview zooms to fill the page area, then the real tab takes over. */
+    private void selectTabFromSwitcher(final int index) {
+        if (index < 0 || index >= tabs.size()) {
+            hideTabSwitcher();
+            return;
+        }
+        BrowserTab t = tabs.get(index);
+        View preview = tabSwitcherOverlay.findCardPreview(t.id);
+        long d = VeloMotion.duration(this, VeloMotion.LARGE_MS, false);
+        if (preview == null || d <= 0 || !VeloMotion.spatial(this) || viewportContainer.getWidth() == 0
+                || preview.getWidth() == 0) {
+            hideTabSwitcher();
+            switchToTab(index);
+            return;
+        }
+        final ImageView ghost = new ImageView(this);
+        Bitmap bmp = t.thumbnail != null && !t.thumbnail.isRecycled() ? t.thumbnail : null;
+        if (bmp != null) {
+            ghost.setImageBitmap(bmp);
+            ghost.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        }
+        ghost.setBackgroundColor(VeloTheme.bg(this, isIncognitoMode()));
+        int[] pv = new int[2];
+        int[] root = new int[2];
+        int[] vp = new int[2];
+        preview.getLocationInWindow(pv);
+        rootStack.getLocationInWindow(root);
+        viewportContainer.getLocationInWindow(vp);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(viewportContainer.getWidth(), viewportContainer.getHeight());
+        lp.leftMargin = vp[0] - root[0];
+        lp.topMargin = vp[1] - root[1];
+        rootStack.addView(ghost, lp);
+        float sx = (float) preview.getWidth() / viewportContainer.getWidth();
+        float sy = (float) preview.getHeight() / viewportContainer.getHeight();
+        ghost.setPivotX(0f);
+        ghost.setPivotY(0f);
+        ghost.setScaleX(sx);
+        ghost.setScaleY(sy);
+        ghost.setTranslationX(pv[0] - vp[0]);
+        ghost.setTranslationY(pv[1] - vp[1]);
+        suppressSwitchCrossfade = true;
+        switchToTab(index);
+        suppressSwitchCrossfade = false;
+        tabSwitcherOverlay.animate().cancel();
+        tabSwitcherOverlay.animate().alpha(0f).setDuration(d).setInterpolator(VeloMotion.DECELERATE).withLayer()
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        tabSwitcherOverlay.setVisibility(View.GONE);
+                        VeloMotion.resetTransforms(tabSwitcherOverlay);
+                    }
+                }).start();
+        ghost.bringToFront();
+        ghost.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).setDuration(d)
+                .setInterpolator(VeloMotion.EMPHASIZED).withLayer()
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        ghost.animate().alpha(0f).setDuration(VeloMotion.TAB_CROSSFADE_MS)
+                                .setInterpolator(VeloMotion.DECELERATE).withEndAction(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        rootStack.removeView(ghost);
+                                    }
+                                }).start();
+                    }
+                }).start();
     }
 
     private void refreshTabSwitcherCards() {
         List<TabSwitcherView.TabCardModel> cards = new ArrayList<TabSwitcherView.TabCardModel>(tabs.size());
         for (int i = 0; i < tabs.size(); i++) {
             BrowserTab t = tabs.get(i);
-            cards.add(new TabSwitcherView.TabCardModel(i, t.title, t.url, t.thumbnail, i == activeTabIndex));
+            cards.add(new TabSwitcherView.TabCardModel(t.id, i, t.title, t.url, t.thumbnail, t.thumbVersion,
+                    i == activeTabIndex));
         }
         tabSwitcherOverlay.renderTabs(cards);
     }
 
     private void showTabQuickMenu() {
-        String[] opts = isIncognitoMode()
-                ? new String[]{"Tab ẩn danh mới", "Đóng tab hiện tại", "Đóng tất cả tab ẩn danh"}
-                : new String[]{"Tab mới", "Tab ẩn danh mới", "Đóng tab hiện tại"};
-        new AlertDialog.Builder(this)
-                .setItems(opts, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int which) {
-                        if (isIncognitoMode()) {
-                            if (which == 0) createNewTab(UrlClassifier.NTP_URL, true);
-                            else if (which == 1) closeCurrentOrReset();
-                            else closeAllTabs();
-                        } else {
-                            if (which == 0) createNewTab(UrlClassifier.NTP_URL, true);
-                            else if (which == 1) startActivity(new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class));
-                            else closeCurrentOrReset();
-                        }
-                    }
-                })
-                .show();
+        VeloSheet sheet = new VeloSheet(this, isIncognitoMode());
+        if (isIncognitoMode()) {
+            sheet.row(VeloIcons.INCOGNITO, "Tab ẩn danh mới", new Runnable() {
+                @Override
+                public void run() {
+                    createNewTab(UrlClassifier.NTP_URL, true);
+                }
+            });
+            sheet.row(VeloIcons.CLOSE, "Đóng tab hiện tại", new Runnable() {
+                @Override
+                public void run() {
+                    closeCurrentOrReset();
+                }
+            });
+            sheet.row(VeloIcons.DELETE, "Đóng tất cả tab ẩn danh", new Runnable() {
+                @Override
+                public void run() {
+                    closeAllTabs();
+                }
+            });
+        } else {
+            sheet.row(VeloIcons.PLUS, "Tab mới", new Runnable() {
+                @Override
+                public void run() {
+                    createNewTab(UrlClassifier.NTP_URL, true);
+                }
+            });
+            sheet.row(VeloIcons.INCOGNITO, "Tab ẩn danh mới", new Runnable() {
+                @Override
+                public void run() {
+                    VeloMotion.startActivity(VeloBrowserActivity.this,
+                            new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class));
+                }
+            });
+            sheet.row(VeloIcons.CLOSE, "Đóng tab hiện tại", new Runnable() {
+                @Override
+                public void run() {
+                    closeCurrentOrReset();
+                }
+            });
+        }
+        sheet.show();
     }
 
     private void closeCurrentOrReset() {
@@ -1765,6 +2091,26 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
         });
         wv.addJavascriptInterface(new BlobDownloadBridge(), "__veloBlobDl");
+        if (Build.VERSION.SDK_INT >= 23) {
+            final Runnable settled = new Runnable() {
+                @Override
+                public void run() {
+                    if (System.currentTimeMillis() - tab.thumbTimeMs > 10_000L || tab.thumbScrollDirty) {
+                        tab.thumbScrollDirty = false;
+                        scheduleThumbnailCapture(tab);
+                    }
+                }
+            };
+            wv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
+                @Override
+                public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                    tab.thumbScrollDirty = true;
+                    v.removeCallbacks(settled);
+                    v.postDelayed(settled, 700);
+                }
+            });
+        }
+        VeloPasswordBridge.attach(this, wv, inc);
 
         wv.setFindListener(new WebView.FindListener() {
             @Override
@@ -1795,7 +2141,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             @Override
             public void onDownloadStart(String url, String userAgent, String contentDisposition,
                                         String mimeType, long contentLength) {
-                enqueueStandardDownload(wv, url, userAgent, contentDisposition, mimeType, contentLength, tab.url);
+                confirmDownload(wv, url, userAgent, contentDisposition, mimeType, contentLength, tab.url);
             }
         });
 
@@ -1903,8 +2249,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 tab.translateSource = null;
                 if (tab == activeTab()) {
-                    loadProgressBar.setProgress(12);
-                    loadProgressBar.setVisibility(View.VISIBLE);
+                    VeloMotion.progressTo(loadProgressBar, 12);
                     refreshToolbarForActiveTab();
                 }
             }
@@ -1939,7 +2284,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 tab.loading = false;
                 if (tab.isNtp()) {
                     if (tab == activeTab()) {
-                        loadProgressBar.setVisibility(View.GONE);
+                        VeloMotion.progressHideNow(loadProgressBar);
                         refreshToolbarForActiveTab();
                     }
                     return;
@@ -1962,9 +2307,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     applyDesktopViewport(view, tab);
                     fitDesktopPageToWidth(view, tab);
                     injectShieldsAndMediaScripts(view, url);
+                    VeloPasswordBridge.onPageFinished(view, url);
                 }
+                scheduleThumbnailCapture(tab);
                 if (tab == activeTab()) {
-                    loadProgressBar.setVisibility(View.GONE);
+                    VeloMotion.progressTo(loadProgressBar, 100);
                     if (swipeRefreshLayout != null) {
                         swipeRefreshLayout.setRefreshing(false);
                     }
@@ -2053,15 +2400,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 if (tab == activeTab() && !tab.isNtp()) {
                     if (newProgress >= 100) {
-                        loadProgressBar.setVisibility(View.GONE);
+                        VeloMotion.progressTo(loadProgressBar, 100);
                         if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
                             swipeRefreshLayout.setRefreshing(false);
                         }
                     } else {
-                        if (loadProgressBar.getVisibility() != View.VISIBLE) {
-                            loadProgressBar.setVisibility(View.VISIBLE);
-                        }
-                        loadProgressBar.setProgress(Math.max(10, newProgress));
+                        VeloMotion.progressTo(loadProgressBar, Math.max(10, newProgress));
                     }
                 }
             }
@@ -2776,6 +3120,28 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         return out;
     }
 
+    /** Bottom sheet before a regular file download (data:/blob: saves from page scripts skip it). */
+    private void confirmDownload(final WebView wv, final String url, final String ua, final String contentDisposition,
+                                 final String mimeType, final long contentLength, final String referer) {
+        if (TextUtils.isEmpty(url) || url.regionMatches(true, 0, "data:", 0, 5)
+                || url.regionMatches(true, 0, "blob:", 0, 5) || isFinishing()) {
+            enqueueStandardDownload(wv, url, ua, contentDisposition, mimeType, contentLength, referer);
+            return;
+        }
+        String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+        String size = contentLength > 0 ? android.text.format.Formatter.formatShortFileSize(this, contentLength) : "";
+        String host = UrlClassifier.formatDisplayHost(url);
+        VeloSheet sheet = new VeloSheet(this, isIncognitoMode());
+        sheet.title("Tải xuống tệp?", fileName + (size.isEmpty() ? "" : " • " + size) + "\nTừ " + host);
+        sheet.buttons(new String[]{"Tải xuống", "Hủy"}, new Runnable[]{new Runnable() {
+            @Override
+            public void run() {
+                enqueueStandardDownload(wv, url, ua, contentDisposition, mimeType, contentLength, referer);
+            }
+        }, null});
+        sheet.show();
+    }
+
     private void enqueueStandardDownload(WebView wv, String url, String ua, String contentDisposition,
                                          String mimeType, long contentLength, String referer) {
         if (TextUtils.isEmpty(url)) {
@@ -3001,6 +3367,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (VeloVaultKeystore.onActivityResult(requestCode, resultCode)) {
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_VOICE_SEARCH && resultCode == RESULT_OK && data != null) {
             String q = data.getStringExtra(VeloVoiceSearchActivity.EXTRA_QUERY_RESULT);
@@ -3526,7 +3895,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             persistNormalTabs();
             createdThemeMode = VeloConfig.getThemeMode(this);
             setIntent(new Intent(this, VeloBrowserActivity.class)); // don't reopen the launch URL as a new tab
-            recreate();
+            VeloMotion.recreateWithFade(this);
             return;
         }
         if (!isInPipCompat()) {

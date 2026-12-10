@@ -59,12 +59,13 @@ public class VeloShieldsActivity extends Activity {
         if (!(ctx instanceof Activity)) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
-        ctx.startActivity(i);
+        VeloMotion.startActivity(ctx, i);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VeloMotion.onScreenCreated(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         dark = VeloTheme.isDark(this, false);
         Window w = getWindow();
@@ -305,7 +306,9 @@ public class VeloShieldsActivity extends Activity {
         String upText = lastUp > 0
                 ? new SimpleDateFormat("HH:mm dd/MM/yyyy", Locale.ROOT).format(new Date(lastUp))
                 : "Bản tích hợp sẵn";
-        rulesInfoTv.setText(ShieldsEngine.getLoadedRuleCount() + " quy tắc đang hoạt động • Cập nhật: " + upText);
+        long loadMs = ShieldsEngine.getLastLoadMs();
+        rulesInfoTv.setText(ShieldsEngine.getLoadedRuleCount() + " quy tắc đang hoạt động • Cập nhật: " + upText
+                + (loadMs >= 0 ? " • Nạp lúc mở app: " + loadMs + " ms" : ""));
     }
 
     private void showModeSelectorDialog() {
@@ -456,5 +459,11 @@ public class VeloShieldsActivity extends Activity {
         double mb = kb / 1024.0;
         if (mb < 1024.0) return String.format(Locale.ROOT, "%.1f MB", Double.valueOf(mb));
         return String.format(Locale.ROOT, "%.2f GB", Double.valueOf(mb / 1024.0));
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        VeloMotion.onScreenFinished(this);
     }
 }

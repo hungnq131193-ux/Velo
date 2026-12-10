@@ -77,12 +77,13 @@ public class VeloGoogleSyncActivity extends Activity {
         if (!(ctx instanceof Activity)) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
-        ctx.startActivity(i);
+        VeloMotion.startActivity(ctx, i);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VeloMotion.onScreenCreated(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         storage = new BrowserStorage(getFilesDir());
 
@@ -116,7 +117,7 @@ public class VeloGoogleSyncActivity extends Activity {
         if (!(ctx instanceof Activity)) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
-        ctx.startActivity(i);
+        VeloMotion.startActivity(ctx, i);
     }
 
     @Override
@@ -978,5 +979,11 @@ public class VeloGoogleSyncActivity extends Activity {
 
     private int dp(float v) {
         return VeloTheme.dp(this, v);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        VeloMotion.onScreenFinished(this);
     }
 }

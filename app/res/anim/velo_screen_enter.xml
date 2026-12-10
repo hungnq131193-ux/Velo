@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- New screen slides in 8% from the right while fading in (250 ms, emphasised curve). -->
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:interpolator="@interpolator/velo_emphasized" android:shareInterpolator="true">
+    <translate android:fromXDelta="8%p" android:toXDelta="0" android:duration="250"/>
+    <alpha android:fromAlpha="0" android:toAlpha="1" android:duration="250"/>
+</set>

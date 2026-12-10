@@ -83,7 +83,7 @@ public class VeloDownloadsActivity extends Activity {
         if (!(ctx instanceof Activity)) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
-        ctx.startActivity(i);
+        VeloMotion.startActivity(ctx, i);
     }
 
     public static String formatSourceLabel(String sourceUrl) {
@@ -176,6 +176,7 @@ public class VeloDownloadsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VeloMotion.onScreenCreated(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         incognito = getIntent() != null && getIntent().getBooleanExtra(EXTRA_INCOGNITO, false);
         storage = new BrowserStorage(getFilesDir());
@@ -624,5 +625,11 @@ public class VeloDownloadsActivity extends Activity {
 
     private int dp(float v) {
         return VeloTheme.dp(this, v);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        VeloMotion.onScreenFinished(this);
     }
 }

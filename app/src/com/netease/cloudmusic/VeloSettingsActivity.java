@@ -45,12 +45,13 @@ public class VeloSettingsActivity extends Activity {
         if (!(ctx instanceof Activity)) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
-        ctx.startActivity(i);
+        VeloMotion.startActivity(ctx, i);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VeloMotion.onScreenCreated(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         incognito = getIntent() != null && getIntent().getBooleanExtra(EXTRA_INCognito, false);
         Window w = getWindow();
@@ -62,6 +63,7 @@ public class VeloSettingsActivity extends Activity {
 
         skipNextResumeRebuild = true;
         refreshContentView();
+        VeloMotion.consumeThemeFade(this);
     }
 
     private void refreshContentView() {
@@ -159,6 +161,42 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        if (!incognito) {
+            body.addView(makeActionCard(VeloIcons.LOCK,
+                    "Mật khẩu",
+                    VeloVault.isSetUp(this) ? (VeloVault.isUnlocked() ? "Kho đang mở" : "Kho đã khoá • mở bằng vân tay")
+                            : "Lưu và tự điền mật khẩu, mã hoá trên máy",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloVaultActivity.launch(VeloSettingsActivity.this);
+                        }
+                    }));
+        }
+
+        body.addView(makeActionCard(VeloIcons.PLAY,
+                "Hiệu ứng chuyển động",
+                VeloConfig.MOTION_LABELS[VeloConfig.getMotionMode(this)],
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(final View cardView) {
+                        new AlertDialog.Builder(VeloSettingsActivity.this)
+                                .setTitle("Hiệu ứng chuyển động")
+                                .setSingleChoiceItems(VeloConfig.MOTION_LABELS, VeloConfig.getMotionMode(VeloSettingsActivity.this),
+                                        new DialogInterface.OnClickListener() {
+                                            @Override
+                                            public void onClick(DialogInterface dlg, int which) {
+                                                VeloConfig.setMotionMode(VeloSettingsActivity.this, which);
+                                                if (cardView.getTag() instanceof TextView) {
+                                                    ((TextView) cardView.getTag()).setText(VeloConfig.MOTION_LABELS[which]);
+                                                }
+                                                dlg.dismiss();
+                                            }
+                                        })
+                                .show();
+                    }
+                }));
+
         final String[] themeNames = {"Theo hệ thống", "Sáng", "Tối"};
         body.addView(makeActionCard(VeloIcons.SUN,
                 "Giao diện",
@@ -174,7 +212,7 @@ public class VeloSettingsActivity extends Activity {
                                             public void onClick(DialogInterface dlg, int which) {
                                                 VeloConfig.setThemeMode(VeloSettingsActivity.this, which);
                                                 dlg.dismiss();
-                                                recreate();
+                                                VeloMotion.recreateWithFade(VeloSettingsActivity.this);
                                             }
                                         })
                                 .show();
@@ -440,5 +478,11 @@ public class VeloSettingsActivity extends Activity {
 
     private int dp(float v) {
         return VeloTheme.dp(this, v);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        VeloMotion.onScreenFinished(this);
     }
 }

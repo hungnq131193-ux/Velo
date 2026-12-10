@@ -3,5 +3,6 @@
     <style name="VeloBrowserTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@color/velo_window_bg</item>
     </style>
 </resources>

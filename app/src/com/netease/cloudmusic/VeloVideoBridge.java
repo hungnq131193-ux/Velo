@@ -116,6 +116,12 @@ public final class VeloVideoBridge {
     private VeloVideoBridge() {
     }
 
+    /** Uptime of the last finger down/up on this WebView (0 = never); used to require a real gesture. */
+    public static long lastTouchUptime(WebView webView) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        return st != null ? st.lastTouchUptimeMs : 0L;
+    }
+
     public static void attachToWebView(final WebView webView, VideoUiCallback callback) {
         if (webView == null) {
             return;

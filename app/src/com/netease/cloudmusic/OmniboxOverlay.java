@@ -214,19 +214,100 @@ public final class OmniboxOverlay extends LinearLayout {
         show(currentUrl, "");
     }
 
-    /** Snapshot taken when the overlay opens, so typing does not re-read two files per keystroke. */
+    /**
+     * In-memory copies of bookmarks / history / searches, loaded on a background thread when the app
+     * starts and again after every write or sync, so opening the address bar never touches the disk
+     * (or waits for the storage lock while a Drive sync is running).
+     */
+    private static final class SuggestCache {
+        final long generation;
+        final List<BrowserStorage.BookmarkItem> bookmarks;
+        final List<BrowserStorage.HistoryItem> history;
+        final List<BrowserStorage.SearchItem> searches;
+
+        SuggestCache(long generation, List<BrowserStorage.BookmarkItem> b,
+                     List<BrowserStorage.HistoryItem> h, List<BrowserStorage.SearchItem> s) {
+            this.generation = generation;
+            this.bookmarks = b;
+            this.history = h;
+            this.searches = s;
+        }
+    }
+
+    private volatile SuggestCache cache;
+    private volatile boolean preloadRunning = false;
     private List<BrowserStorage.BookmarkItem> cachedBookmarks;
     private List<BrowserStorage.HistoryItem> cachedHistory;
     private List<BrowserStorage.SearchItem> cachedSearches;
+    /** Above this many local items, filtering while typing runs off the UI thread. */
+    private static final int BACKGROUND_FILTER_THRESHOLD = 300;
+
+    /** Refreshes the in-memory suggestion data if storage changed since the last load (non-blocking). */
+    public void preload() {
+        if (storage == null || preloadRunning) {
+            return;
+        }
+        final long gen = BrowserStorage.suggestionGeneration();
+        SuggestCache c = cache;
+        if (c != null && c.generation == gen) {
+            return;
+        }
+        preloadRunning = true;
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    List<BrowserStorage.BookmarkItem> b = storage.loadBookmarks();
+                    List<BrowserStorage.HistoryItem> h = incognito ? null : storage.loadHistory();
+                    List<BrowserStorage.SearchItem> q = incognito ? null : storage.loadSearches();
+                    cache = new SuggestCache(gen, b, h, q);
+                } catch (RuntimeException e) {
+                    VeloLog.w("Omnibox", "Suggestion preload failed", e);
+                } finally {
+                    preloadRunning = false;
+                }
+                uiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        SuggestCache now = cache;
+                        if (getVisibility() == VISIBLE && cachedBookmarks == null && now != null) {
+                            adoptCache(now);
+                            CharSequence cur = inputField.getText();
+                            updateSuggestions(cur != null ? cur.toString() : "");
+                        }
+                        if (BrowserStorage.suggestionGeneration() != gen) {
+                            preload();
+                        }
+                    }
+                });
+            }
+        }, "VeloSuggestPreload").start();
+    }
+
+    private void adoptCache(SuggestCache c) {
+        cachedBookmarks = c.bookmarks != null ? c.bookmarks : new ArrayList<BrowserStorage.BookmarkItem>();
+        cachedHistory = c.history != null ? c.history : new ArrayList<BrowserStorage.HistoryItem>();
+        cachedSearches = c.searches != null ? c.searches : new ArrayList<BrowserStorage.SearchItem>();
+    }
+
+    private boolean hiding = false;
 
     public void show(String currentUrl, String currentTitle) {
-        if (storage != null) {
-            cachedBookmarks = storage.loadBookmarks();
-            cachedHistory = incognito ? null : storage.loadHistory();
-            cachedSearches = incognito ? null : storage.loadSearches();
+        SuggestCache c = cache;
+        if (c != null) {
+            adoptCache(c);
+        } else {
+            // First open before the preload finished: show the page row now, fill local rows when ready.
+            cachedBookmarks = null;
+            cachedHistory = null;
+            cachedSearches = null;
         }
-        applyTheme();
-        setVisibility(VISIBLE);
+        preload();
+        hiding = false;
+        boolean wasVisible = getVisibility() == VISIBLE;
+        if (!wasVisible) {
+            applyTheme();
+        }
         boolean realPage = currentUrl != null
                 && (currentUrl.startsWith("http://") || currentUrl.startsWith("https://"));
         this.activePageUrl = realPage ? currentUrl.trim() : "";
@@ -234,7 +315,17 @@ public final class OmniboxOverlay extends LinearLayout {
         // Search-ready Omnibox: empty input ready to type while pinning Current Page Copy/Share/Edit row right below!
         inputField.setText("");
         inputField.requestFocus();
+        animateRowsNext = true;
         updateSuggestions("");
+        if (!wasVisible) {
+            // scrim fades in, the input card drops 8 dp into place (160 ms)
+            VeloMotion.show(this, VeloMotion.SMALL_MS, 1f, 0f, null);
+            if (VeloMotion.spatial(getContext())) {
+                topHeader.setTranslationY(-VeloTheme.dp(getContext(), 8));
+                topHeader.animate().translationY(0f).setDuration(VeloMotion.duration(getContext(), VeloMotion.SMALL_MS, false))
+                        .setInterpolator(VeloMotion.EMPHASIZED).start();
+            }
+        }
         inputField.post(new Runnable() {
             @Override
             public void run() {
@@ -252,11 +343,44 @@ public final class OmniboxOverlay extends LinearLayout {
         cachedHistory = null;
         cachedSearches = null;
         hideKeyboard();
-        setVisibility(GONE);
+        animateOut();
         if (listener != null) {
             listener.onDismissOverlay();
         }
     }
+
+    /** Hides with the shared reverse motion (input lifts 8 dp, scrim fades; 70 % of 160 ms). */
+    private void animateOut() {
+        if (hiding || getVisibility() != VISIBLE) {
+            setVisibility(GONE);
+            return;
+        }
+        hiding = true;
+        if (VeloMotion.spatial(getContext())) {
+            topHeader.animate().translationY(-VeloTheme.dp(getContext(), 8))
+                    .setDuration(VeloMotion.duration(getContext(), VeloMotion.SMALL_MS, true))
+                    .setInterpolator(VeloMotion.ACCELERATE).start();
+        }
+        VeloMotion.hide(this, VeloMotion.SMALL_MS, 1f, 0f, new Runnable() {
+            @Override
+            public void run() {
+                hiding = false;
+                topHeader.setTranslationY(0f);
+            }
+        });
+    }
+
+    /** Hides immediately (fullscreen video, PiP) without motion. */
+    public void hideNow() {
+        querySeq++;
+        animate().cancel();
+        hiding = false;
+        topHeader.setTranslationY(0f);
+        VeloMotion.resetTransforms(this);
+        setVisibility(GONE);
+    }
+
+    private boolean animateRowsNext = false;
 
     private void hideKeyboard() {
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -271,7 +395,7 @@ public final class OmniboxOverlay extends LinearLayout {
             return;
         }
         hideKeyboard();
-        setVisibility(GONE);
+        animateOut();
         if (listener != null) {
             listener.onSubmitInput(text);
         }
@@ -289,8 +413,37 @@ public final class OmniboxOverlay extends LinearLayout {
     private void updateSuggestions(final String query) {
         final int seq = ++querySeq;
         final String trimmed = query != null ? query.trim() : "";
+        int size = (cachedHistory != null ? cachedHistory.size() : 0)
+                + (cachedBookmarks != null ? cachedBookmarks.size() : 0)
+                + (cachedSearches != null ? cachedSearches.size() : 0);
+        if (size > BACKGROUND_FILTER_THRESHOLD && !trimmed.isEmpty()) {
+            // Large history: filter off the UI thread, drop the result if the user kept typing.
+            final List<BrowserStorage.BookmarkItem> b = cachedBookmarks;
+            final List<BrowserStorage.HistoryItem> h = cachedHistory;
+            final List<BrowserStorage.SearchItem> q = cachedSearches;
+            final String clip = null;
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final List<RowItem> local = matchLocal(trimmed, clip, b, h, q, incognito);
+                    uiHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (seq != querySeq || getVisibility() != VISIBLE) return;
+                            renderRows(local, trimmed);
+                            fetchRemoteAfterLocal(seq, trimmed, local);
+                        }
+                    });
+                }
+            }, "VeloSuggestFilter").start();
+            return;
+        }
         final List<RowItem> local = collectLocalMatches(trimmed);
         renderRows(local, trimmed);
+        fetchRemoteAfterLocal(seq, trimmed, local);
+    }
+
+    private void fetchRemoteAfterLocal(final int seq, final String trimmed, final List<RowItem> local) {
 
         if (incognito || trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
             return;
@@ -337,19 +490,25 @@ public final class OmniboxOverlay extends LinearLayout {
     }
 
     private List<RowItem> collectLocalMatches(String q) {
+        String clip = q.isEmpty() ? readClipboardText() : null;
+        if (cachedBookmarks == null) {
+            // preload still running: never block the UI thread on the storage lock
+            return matchLocal(q, clip, new ArrayList<BrowserStorage.BookmarkItem>(), null, null, incognito);
+        }
+        return matchLocal(q, clip, cachedBookmarks, cachedHistory, cachedSearches, incognito);
+    }
+
+    private static List<RowItem> matchLocal(String q, String clip, List<BrowserStorage.BookmarkItem> bms,
+                                            List<BrowserStorage.HistoryItem> hist,
+                                            List<BrowserStorage.SearchItem> qs, boolean incognito) {
         List<RowItem> out = new ArrayList<RowItem>();
-        String clip = readClipboardText();
         if (!TextUtils.isEmpty(clip) && q.isEmpty()) {
             String preview = clip.length() > 48 ? (clip.substring(0, 47) + "...") : clip;
             out.add(new RowItem(VeloIcons.COPY, "Dán và truy cập", preview, clip));
         }
-        if (storage == null) {
-            return out;
-        }
         String lower = q.toLowerCase(Locale.ROOT);
-        if (!incognito) {
+        if (!incognito && qs != null) {
             // Recent searches typed in Velo (also restored from a backup on another phone).
-            List<BrowserStorage.SearchItem> qs = cachedSearches != null ? cachedSearches : storage.loadSearches();
             int added = 0;
             for (BrowserStorage.SearchItem it : qs) {
                 if (added >= (lower.isEmpty() ? 4 : 3)) break;
@@ -360,16 +519,16 @@ public final class OmniboxOverlay extends LinearLayout {
                 }
             }
         }
-        List<BrowserStorage.BookmarkItem> bms = cachedBookmarks != null ? cachedBookmarks : storage.loadBookmarks();
-        for (BrowserStorage.BookmarkItem b : bms) {
-            if (out.size() >= 8) break;
-            if (lower.isEmpty() || b.title.toLowerCase(Locale.ROOT).contains(lower)
-                    || b.url.toLowerCase(Locale.ROOT).contains(lower)) {
-                out.add(new RowItem(VeloIcons.STAR, b.title, b.url, b.url));
+        if (bms != null) {
+            for (BrowserStorage.BookmarkItem b : bms) {
+                if (out.size() >= 8) break;
+                if (lower.isEmpty() || b.title.toLowerCase(Locale.ROOT).contains(lower)
+                        || b.url.toLowerCase(Locale.ROOT).contains(lower)) {
+                    out.add(new RowItem(VeloIcons.STAR, b.title, b.url, b.url));
+                }
             }
         }
-        if (!incognito) {
-            List<BrowserStorage.HistoryItem> hist = cachedHistory != null ? cachedHistory : storage.loadHistory();
+        if (!incognito && hist != null) {
             for (BrowserStorage.HistoryItem h : hist) {
                 if (out.size() >= 8) break;
                 if (lower.isEmpty() || h.title.toLowerCase(Locale.ROOT).contains(lower)
@@ -517,6 +676,10 @@ public final class OmniboxOverlay extends LinearLayout {
             }
             suggestionsBox.addView(buildSuggestionRow(ctx, dark, r));
         }
+        if (animateRowsNext) {
+            animateRowsNext = false;
+            VeloMotion.staggerChildren(suggestionsBox, 0);
+        }
     }
 
     private View buildCurrentPageQuickRow(final Context ctx, boolean dark) {
@@ -648,7 +811,7 @@ public final class OmniboxOverlay extends LinearLayout {
             @Override
             public void onClick(View v) {
                 hideKeyboard();
-                setVisibility(GONE);
+                animateOut();
                 if (listener != null) {
                     listener.onSubmitInput(item.target);
                 }

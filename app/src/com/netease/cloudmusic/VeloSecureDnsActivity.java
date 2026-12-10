@@ -61,12 +61,13 @@ public class VeloSecureDnsActivity extends Activity {
         if (!(ctx instanceof Activity)) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         }
-        ctx.startActivity(i);
+        VeloMotion.startActivity(ctx, i);
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VeloMotion.onScreenCreated(this);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         dark = VeloTheme.isDark(this, false);
         Window w = getWindow();
@@ -456,5 +457,11 @@ public class VeloSecureDnsActivity extends Activity {
 
     private int dp(float v) {
         return VeloTheme.dp(this, v);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        VeloMotion.onScreenFinished(this);
     }
 }

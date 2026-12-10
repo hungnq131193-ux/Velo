@@ -423,7 +423,11 @@ public final class VeloSheets {
     private static void showSheet(Dialog d, View sheet) {
         d.setContentView(sheet, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (d.getWindow() != null) {
+            d.getWindow().setWindowAnimations(0); // the sheet slides up with the shared Velo motion instead
+        }
         d.show();
+        VeloSheet.animateIn(sheet);
         Window w = d.getWindow();
         if (w != null) {
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
