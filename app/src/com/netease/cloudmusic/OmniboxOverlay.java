@@ -217,11 +217,13 @@ public final class OmniboxOverlay extends LinearLayout {
     /** Snapshot taken when the overlay opens, so typing does not re-read two files per keystroke. */
     private List<BrowserStorage.BookmarkItem> cachedBookmarks;
     private List<BrowserStorage.HistoryItem> cachedHistory;
+    private List<BrowserStorage.SearchItem> cachedSearches;
 
     public void show(String currentUrl, String currentTitle) {
         if (storage != null) {
             cachedBookmarks = storage.loadBookmarks();
             cachedHistory = incognito ? null : storage.loadHistory();
+            cachedSearches = incognito ? null : storage.loadSearches();
         }
         applyTheme();
         setVisibility(VISIBLE);
@@ -248,6 +250,7 @@ public final class OmniboxOverlay extends LinearLayout {
         querySeq++;
         cachedBookmarks = null;
         cachedHistory = null;
+        cachedSearches = null;
         hideKeyboard();
         setVisibility(GONE);
         if (listener != null) {
@@ -312,7 +315,7 @@ public final class OmniboxOverlay extends LinearLayout {
                                 List<RowItem> merged = new ArrayList<RowItem>(local);
                                 String icon = trimmed.isEmpty() ? VeloIcons.CLOCK : VeloIcons.SEARCH;
                                 for (String s : remote) {
-                                    if (merged.size() >= 9) break;
+                                    if (merged.size() >= 11) break;
                                     boolean dup = false;
                                     for (RowItem ex : merged) {
                                         if (s.equalsIgnoreCase(ex.title)) {
@@ -344,9 +347,22 @@ public final class OmniboxOverlay extends LinearLayout {
             return out;
         }
         String lower = q.toLowerCase(Locale.ROOT);
+        if (!incognito) {
+            // Recent searches typed in Velo (also restored from a backup on another phone).
+            List<BrowserStorage.SearchItem> qs = cachedSearches != null ? cachedSearches : storage.loadSearches();
+            int added = 0;
+            for (BrowserStorage.SearchItem it : qs) {
+                if (added >= (lower.isEmpty() ? 4 : 3)) break;
+                String ql = it.query.toLowerCase(Locale.ROOT);
+                if (lower.isEmpty() || (ql.startsWith(lower) && !ql.equals(lower))) {
+                    out.add(new RowItem(VeloIcons.CLOCK, it.query, null, it.query));
+                    added++;
+                }
+            }
+        }
         List<BrowserStorage.BookmarkItem> bms = cachedBookmarks != null ? cachedBookmarks : storage.loadBookmarks();
         for (BrowserStorage.BookmarkItem b : bms) {
-            if (out.size() >= 6) break;
+            if (out.size() >= 8) break;
             if (lower.isEmpty() || b.title.toLowerCase(Locale.ROOT).contains(lower)
                     || b.url.toLowerCase(Locale.ROOT).contains(lower)) {
                 out.add(new RowItem(VeloIcons.STAR, b.title, b.url, b.url));
@@ -355,7 +371,7 @@ public final class OmniboxOverlay extends LinearLayout {
         if (!incognito) {
             List<BrowserStorage.HistoryItem> hist = cachedHistory != null ? cachedHistory : storage.loadHistory();
             for (BrowserStorage.HistoryItem h : hist) {
-                if (out.size() >= 6) break;
+                if (out.size() >= 8) break;
                 if (lower.isEmpty() || h.title.toLowerCase(Locale.ROOT).contains(lower)
                         || h.url.toLowerCase(Locale.ROOT).contains(lower)) {
                     out.add(new RowItem(VeloIcons.CLOCK, h.title, h.url, h.url));

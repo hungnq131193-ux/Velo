@@ -1,4 +1,4 @@
-# Velo Browser (`com.netease.cloudmusic`) — v1.0.0
+# Velo Browser (`com.netease.cloudmusic`) — v1.0.1
 
 Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động tức thì, lướt web mượt mà, tiết kiệm pin tối đa và không chứa thư viện theo dõi bên thứ ba):
 

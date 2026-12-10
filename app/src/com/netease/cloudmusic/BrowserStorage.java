@@ -63,6 +63,7 @@ public final class BrowserStorage {
         public static final String KIND_HISTORY = "h";
         /** URL-less marker: every history entry at or before {@link #deletedAtMs} was cleared. */
         public static final String KIND_HISTORY_CLEAR_ALL = "H";
+        public static final String KIND_SEARCH = "s";
 
         public final String kind;
         public final String url;
@@ -357,8 +358,179 @@ public final class BrowserStorage {
             if (f.exists() && !f.delete()) {
                 writeLinesAtomic(f, Collections.<String>emptyList());
             }
+            File sf = new File(baseDir, "velo_searches.tsv");
+            if (sf.exists() && !sf.delete()) {
+                writeLinesAtomic(sf, Collections.<String>emptyList());
+            }
             addTombstone(new Tombstone(Tombstone.KIND_HISTORY_CLEAR_ALL, "", System.currentTimeMillis()));
         }
+    }
+
+    /** One search query typed by the user (omnibox or a search results page). */
+    public static final class SearchItem {
+        public final String query;
+        public final long timestampMs;
+
+        public SearchItem(String query, long timestampMs) {
+            this.query = normalizeQuery(query);
+            this.timestampMs = timestampMs;
+        }
+    }
+
+    private static final int MAX_SEARCHES = 300;
+
+    static String normalizeQuery(String q) {
+        if (q == null) {
+            return "";
+        }
+        String t = q.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+        while (t.contains("  ")) {
+            t = t.replace("  ", " ");
+        }
+        return t.length() > 200 ? t.substring(0, 200) : t;
+    }
+
+    public void recordSearch(String query, long timestampMs, boolean incognito) {
+        synchronized (LOCK) {
+            String q = normalizeQuery(query);
+            if (incognito || baseDir == null || q.isEmpty()) {
+                return;
+            }
+            List<SearchItem> cur = loadSearches();
+            List<SearchItem> out = new ArrayList<SearchItem>(Math.min(MAX_SEARCHES, cur.size() + 1));
+            out.add(new SearchItem(q, timestampMs));
+            for (SearchItem it : cur) {
+                if (!it.query.equalsIgnoreCase(q) && out.size() < MAX_SEARCHES) {
+                    out.add(it);
+                }
+            }
+            saveSearchList(out);
+        }
+    }
+
+    public void recordSearchAsync(final String query, final long timestampMs, boolean incognito) {
+        if (incognito || normalizeQuery(query).isEmpty()) {
+            return;
+        }
+        IO.execute(new Runnable() {
+            @Override
+            public void run() {
+                recordSearch(query, timestampMs, false);
+            }
+        });
+    }
+
+    public List<SearchItem> loadSearches() {
+        synchronized (LOCK) {
+            List<SearchItem> out = new ArrayList<SearchItem>();
+            if (baseDir == null) {
+                return out;
+            }
+            for (String line : readLines(new File(baseDir, "velo_searches.tsv"))) {
+                String[] p = line.split("\t", -1);
+                if (p.length >= 2 && !dec(p[0]).isEmpty()) {
+                    out.add(new SearchItem(dec(p[0]), parseLongOrDefault(p[1], 0L)));
+                }
+            }
+            return out;
+        }
+    }
+
+    public void deleteSearch(String query) {
+        synchronized (LOCK) {
+            String q = normalizeQuery(query);
+            List<SearchItem> kept = new ArrayList<SearchItem>();
+            for (SearchItem it : loadSearches()) {
+                if (!it.query.equalsIgnoreCase(q)) {
+                    kept.add(it);
+                }
+            }
+            saveSearchList(kept);
+            addTombstone(new Tombstone(Tombstone.KIND_SEARCH, q.toLowerCase(java.util.Locale.ROOT),
+                    System.currentTimeMillis()));
+        }
+    }
+
+    /** Union of local and remote searches (newest time per query), minus cleared/deleted ones. */
+    public int mergeSearchesBatch(List<SearchItem> incoming) {
+        synchronized (LOCK) {
+            if (baseDir == null || incoming == null || incoming.isEmpty()) {
+                return 0;
+            }
+            long clearedAt = latestClearAll();
+            Map<String, Long> deleted = tombstoneTimes(Tombstone.KIND_SEARCH);
+            java.util.LinkedHashMap<String, SearchItem> byKey = new java.util.LinkedHashMap<String, SearchItem>();
+            for (SearchItem it : loadSearches()) {
+                String k = it.query.toLowerCase(java.util.Locale.ROOT);
+                if (!byKey.containsKey(k)) {
+                    byKey.put(k, it);
+                }
+            }
+            int changed = 0;
+            for (SearchItem in : incoming) {
+                if (in == null || in.query.isEmpty() || in.timestampMs <= clearedAt) {
+                    continue;
+                }
+                String k = in.query.toLowerCase(java.util.Locale.ROOT);
+                Long delAt = deleted.get(k);
+                if (delAt != null && in.timestampMs <= delAt.longValue()) {
+                    continue;
+                }
+                SearchItem prev = byKey.get(k);
+                if (prev == null || in.timestampMs > prev.timestampMs) {
+                    byKey.put(k, in);
+                    changed++;
+                }
+            }
+            if (changed == 0) {
+                return 0;
+            }
+            List<SearchItem> all = new ArrayList<SearchItem>(byKey.values());
+            Collections.sort(all, new java.util.Comparator<SearchItem>() {
+                @Override
+                public int compare(SearchItem a, SearchItem b) {
+                    return Long.compare(b.timestampMs, a.timestampMs);
+                }
+            });
+            if (all.size() > MAX_SEARCHES) {
+                all = new ArrayList<SearchItem>(all.subList(0, MAX_SEARCHES));
+            }
+            saveSearchList(all);
+            return changed;
+        }
+    }
+
+    /** Drops searches older than a remote "clear all" or a remote per-query deletion. */
+    public int applySearchTombstones() {
+        synchronized (LOCK) {
+            if (baseDir == null) {
+                return 0;
+            }
+            long clearedAt = latestClearAll();
+            Map<String, Long> deleted = tombstoneTimes(Tombstone.KIND_SEARCH);
+            List<SearchItem> cur = loadSearches();
+            List<SearchItem> kept = new ArrayList<SearchItem>(cur.size());
+            for (SearchItem it : cur) {
+                Long delAt = deleted.get(it.query.toLowerCase(java.util.Locale.ROOT));
+                if (it.timestampMs <= clearedAt || (delAt != null && it.timestampMs <= delAt.longValue())) {
+                    continue;
+                }
+                kept.add(it);
+            }
+            int removed = cur.size() - kept.size();
+            if (removed > 0) {
+                saveSearchList(kept);
+            }
+            return removed;
+        }
+    }
+
+    private void saveSearchList(List<SearchItem> list) {
+        List<String> lines = new ArrayList<String>(list.size());
+        for (SearchItem it : list) {
+            lines.add(enc(it.query) + "\t" + it.timestampMs);
+        }
+        writeLinesAtomic(new File(baseDir, "velo_searches.tsv"), lines);
     }
 
     private void saveHistoryList(List<HistoryItem> list) {

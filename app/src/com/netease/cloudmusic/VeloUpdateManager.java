@@ -445,29 +445,324 @@ public final class VeloUpdateManager {
         }
     }
 
-    private static void showUpdateAvailableDialog(final Activity act, String curVer, final ReleaseInfo info) {
-        String sizeLabel = info.apkSizeBytes > 0L
-                ? (" • " + VeloDownloadsActivity.formatFileSize(info.apkSizeBytes))
-                : "";
-        String notes = info.releaseNotes.trim();
-        if (notes.length() > 900) {
-            notes = notes.substring(0, 900) + "...";
-        }
-        String msg = "Phiên bản hiện tại: v" + normalizeVersion(curVer)
-                + "\nPhiên bản mới: v" + info.version + sizeLabel
-                + (notes.isEmpty() ? "" : ("\n\nĐiểm mới:\n" + notes));
+    private static final String OTA_PREFS = "velo_ota_prefs";
+    private static final String KEY_LAST_AUTO_CHECK = "last_auto_check_ms";
+    private static final String KEY_LAST_AUTO_FAIL = "last_auto_fail_ms";
+    /** After a failed background check (offline, rate limit), wait this long before trying again. */
+    public static final long AUTO_RETRY_AFTER_FAIL_MS = 30L * 60L * 1000L;
+    private static final String KEY_SKIPPED_VERSION = "skipped_version";
+    private static final String KEY_LAST_PROMPT_VERSION = "last_prompt_version";
+    private static final String KEY_LAST_PROMPT_MS = "last_prompt_ms";
+    /** Background check at most every 6 hours, on app start/return (no service, no polling). */
+    public static final long AUTO_CHECK_INTERVAL_MS = 6L * 3600L * 1000L;
+    /** "Để sau" hides the same version for a day. */
+    public static final long REMIND_LATER_MS = 24L * 3600L * 1000L;
+    private static final AtomicBoolean AUTO_CHECK_BUSY = new AtomicBoolean(false);
 
-        new AlertDialog.Builder(act)
-                .setTitle("Cập nhật Velo Browser v" + info.version)
-                .setMessage(msg)
-                .setPositiveButton("Tải & cài đặt", new DialogInterface.OnClickListener() {
+    /** Pure decision for the automatic popup, unit tested. */
+    public static boolean shouldPromptAutomatically(String newVersion, String skippedVersion,
+                                                    String lastPromptVersion, long lastPromptMs, long nowMs) {
+        if (newVersion == null || newVersion.isEmpty()) {
+            return false;
+        }
+        String v = normalizeVersion(newVersion);
+        if (skippedVersion != null && !skippedVersion.isEmpty() && v.equals(normalizeVersion(skippedVersion))) {
+            return false;
+        }
+        if (lastPromptVersion != null && !lastPromptVersion.isEmpty() && v.equals(normalizeVersion(lastPromptVersion))) {
+            return nowMs < lastPromptMs || nowMs - lastPromptMs >= REMIND_LATER_MS;
+        }
+        return true;
+    }
+
+    /** Quietly checks GitHub (rate limited) and shows the update popup when a newer version exists. */
+    public static void autoCheckForUpdates(final Activity act) {
+        if (act == null || act.isFinishing()) {
+            return;
+        }
+        final android.content.SharedPreferences p = act.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        long last = p.getLong(KEY_LAST_AUTO_CHECK, 0L);
+        if (now >= last && now - last < AUTO_CHECK_INTERVAL_MS) {
+            return;
+        }
+        long lastFail = p.getLong(KEY_LAST_AUTO_FAIL, 0L);
+        if (now >= lastFail && now - lastFail < AUTO_RETRY_AFTER_FAIL_MS) {
+            return; // offline or GitHub rate limit: don't hit the network on every return to the app
+        }
+        if (!AUTO_CHECK_BUSY.compareAndSet(false, true)) {
+            return;
+        }
+        final String curVer = getCurrentInstalledVersion(act);
+        final Handler ui = new Handler(Looper.getMainLooper());
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "Thread priority skipped", e);
+                }
+                final ReleaseInfo info;
+                try {
+                    info = fetchLatestReleaseSync(curVer);
+                } finally {
+                    AUTO_CHECK_BUSY.set(false);
+                }
+                if (info == null) {
+                    // Offline / rate limited: retry after a short pause, not on every onResume.
+                    p.edit().putLong(KEY_LAST_AUTO_FAIL, System.currentTimeMillis()).apply();
+                    return;
+                }
+                p.edit().putLong(KEY_LAST_AUTO_CHECK, System.currentTimeMillis()).apply();
+                if (!info.hasUpdate || TextUtils.isEmpty(info.downloadUrl)) {
+                    return;
+                }
+                if (!shouldPromptAutomatically(info.version, p.getString(KEY_SKIPPED_VERSION, ""),
+                        p.getString(KEY_LAST_PROMPT_VERSION, ""), p.getLong(KEY_LAST_PROMPT_MS, 0L),
+                        System.currentTimeMillis())) {
+                    return;
+                }
+                ui.post(new Runnable() {
                     @Override
-                    public void onClick(DialogInterface d, int w) {
-                        downloadAndInstallUpdate(act, info);
+                    public void run() {
+                        if (act.isFinishing() || (Build.VERSION.SDK_INT >= 17 && act.isDestroyed())) {
+                            return;
+                        }
+                        p.edit().putString(KEY_LAST_PROMPT_VERSION, info.version)
+                                .putLong(KEY_LAST_PROMPT_MS, System.currentTimeMillis()).apply();
+                        showUpdateAvailableDialog(act, curVer, info);
                     }
-                })
-                .setNegativeButton("Để sau", null)
-                .show();
+                });
+            }
+        }, "VeloOtaAutoCheck");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** GitHub release notes (Markdown) as plain bullet text for the popup. */
+    public static String releaseNotesToPlain(String md) {
+        if (md == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder();
+        boolean seenVersionHeading = false;
+        for (String raw : md.replace("\r", "").split("\n")) {
+            String line = raw.trim();
+            if (line.isEmpty()) {
+                continue;
+            }
+            // The release body is the whole CHANGELOG: show only the newest version's section.
+            if (line.matches("#{1,6}\\s*v?\\d+\\.\\d+.*")) {
+                if (seenVersionHeading) {
+                    break;
+                }
+                seenVersionHeading = true;
+                continue;
+            }
+            while (line.startsWith("#")) {
+                line = line.substring(1).trim();
+            }
+            if (line.startsWith("- ") || line.startsWith("* ") || line.startsWith("+ ")) {
+                line = "• " + line.substring(2).trim();
+            }
+            line = line.replace("**", "").replace("__", "").replace("`", "");
+            line = line.replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1");
+            String low = line.toLowerCase(Locale.ROOT);
+            if (line.isEmpty() || line.equals("---") || low.equals("có gì mới") || low.equals("what's new")
+                    || low.equals("changelog")) {
+                continue; // the popup already has its own "Có gì mới" heading
+            }
+            if (out.length() > 0) {
+                out.append('\n');
+            }
+            out.append(line);
+        }
+        return out.toString();
+    }
+
+    private static void showUpdateAvailableDialog(final Activity act, String curVer, final ReleaseInfo info) {
+        final boolean dark = VeloTheme.isDark(act, false);
+        final int accent = VeloTheme.accent(act, false);
+        final android.app.Dialog dlg = new android.app.Dialog(act);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(VeloTheme.rounded(act, VeloTheme.surfaceElevated(act, false), 28f,
+                dark ? 1 : 0, 0x22FFFFFF));
+        card.setClipToOutline(true);
+
+        // Hero: gradient band with the app icon and a "new" badge.
+        android.widget.FrameLayout hero = new android.widget.FrameLayout(act);
+        float r = VeloTheme.dp(act, 28);
+        android.graphics.drawable.GradientDrawable heroBg = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{accent, blend(accent, dark ? 0xFF000000 : 0xFF7C4DFF, 0.45f)});
+        heroBg.setCornerRadii(new float[]{r, r, r, r, 0, 0, 0, 0});
+        hero.setBackground(heroBg);
+        LinearLayout heroCol = new LinearLayout(act);
+        heroCol.setOrientation(LinearLayout.VERTICAL);
+        heroCol.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        heroCol.setPadding(0, VeloTheme.dp(act, 26), 0, VeloTheme.dp(act, 20));
+
+        android.widget.ImageView icon = new android.widget.ImageView(act);
+        try (InputStream is = act.getAssets().open("velo_icon.png")) {
+            icon.setImageBitmap(android.graphics.BitmapFactory.decodeStream(is));
+        } catch (IOException | RuntimeException e) {
+            VeloLog.w(TAG, "Update icon missing", e);
+        }
+        icon.setBackground(VeloTheme.rounded(act, 0x33FFFFFF, 22f, 0, 0));
+        int ip = VeloTheme.dp(act, 6);
+        icon.setPadding(ip, ip, ip, ip);
+        if (Build.VERSION.SDK_INT >= 21) {
+            icon.setElevation(VeloTheme.dp(act, 6));
+        }
+        heroCol.addView(icon, new LinearLayout.LayoutParams(VeloTheme.dp(act, 76), VeloTheme.dp(act, 76)));
+
+        TextView badge = VeloTheme.text(act, "PHIÊN BẢN MỚI", 11.5f, 0xFFFFFFFF, true);
+        badge.setLetterSpacing(0.08f);
+        badge.setBackground(VeloTheme.rounded(act, 0x33FFFFFF, 12f, 0, 0));
+        badge.setPadding(VeloTheme.dp(act, 12), VeloTheme.dp(act, 5), VeloTheme.dp(act, 12), VeloTheme.dp(act, 5));
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = VeloTheme.dp(act, 14);
+        heroCol.addView(badge, blp);
+        hero.addView(heroCol, new android.widget.FrameLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        card.addView(hero);
+
+        LinearLayout body = new LinearLayout(act);
+        body.setOrientation(LinearLayout.VERTICAL);
+        int pad = VeloTheme.dp(act, 22);
+        body.setPadding(pad, VeloTheme.dp(act, 18), pad, VeloTheme.dp(act, 16));
+
+        TextView title = VeloTheme.text(act, "Velo v" + info.version + " đã sẵn sàng", 20f,
+                VeloTheme.textPrimary(act, false), true);
+        title.setGravity(android.view.Gravity.CENTER);
+        body.addView(title, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        String sizeLabel = info.apkSizeBytes > 0L
+                ? ("  •  " + VeloDownloadsActivity.formatFileSize(info.apkSizeBytes)) : "";
+        TextView sub = VeloTheme.text(act, "Đang dùng v" + normalizeVersion(curVer) + "  →  v" + info.version + sizeLabel,
+                13f, VeloTheme.textSecondary(act, false), false);
+        sub.setGravity(android.view.Gravity.CENTER);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = VeloTheme.dp(act, 6);
+        body.addView(sub, slp);
+
+        String notes = releaseNotesToPlain(info.releaseNotes);
+        if (notes.length() > 1500) {
+            notes = notes.substring(0, 1500) + "…";
+        }
+        if (!notes.isEmpty()) {
+            TextView nh = VeloTheme.text(act, "Có gì mới", 13.5f, accent, true);
+            LinearLayout.LayoutParams nhlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            nhlp.topMargin = VeloTheme.dp(act, 18);
+            body.addView(nh, nhlp);
+            android.widget.ScrollView sv = new android.widget.ScrollView(act);
+            sv.setBackground(VeloTheme.rounded(act, VeloTheme.surface(act, false), 16f, 0, 0));
+            TextView nt = VeloTheme.text(act, notes, 13.5f, VeloTheme.textPrimary(act, false), false);
+            nt.setLineSpacing(VeloTheme.dp(act, 4), 1f);
+            int np = VeloTheme.dp(act, 14);
+            nt.setPadding(np, np, np, np);
+            sv.addView(nt);
+            int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.30f);
+            nt.measure(android.view.View.MeasureSpec.makeMeasureSpec(
+                            act.getResources().getDisplayMetrics().widthPixels - VeloTheme.dp(act, 100),
+                            android.view.View.MeasureSpec.AT_MOST),
+                    android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED));
+            LinearLayout.LayoutParams svlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                    Math.min(maxH, nt.getMeasuredHeight() + VeloTheme.dp(act, 4)));
+            svlp.topMargin = VeloTheme.dp(act, 8);
+            body.addView(sv, svlp);
+        }
+
+        TextView update = VeloTheme.text(act, "Cập nhật ngay", 15f, dark ? 0xFF041E49 : 0xFFFFFFFF, true);
+        update.setGravity(android.view.Gravity.CENTER);
+        update.setPadding(0, VeloTheme.dp(act, 14), 0, VeloTheme.dp(act, 14));
+        update.setBackground(VeloTheme.ripple(act, accent, 26f, dark));
+        LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        ulp.topMargin = VeloTheme.dp(act, 20);
+        body.addView(update, ulp);
+
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView later = VeloTheme.text(act, "Để sau", 14f, VeloTheme.textPrimary(act, false), true);
+        TextView skip = VeloTheme.text(act, "Bỏ qua bản này", 14f, VeloTheme.textSecondary(act, false), false);
+        for (TextView b : new TextView[]{later, skip}) {
+            b.setGravity(android.view.Gravity.CENTER);
+            b.setPadding(0, VeloTheme.dp(act, 12), 0, VeloTheme.dp(act, 12));
+            b.setBackground(VeloTheme.ripple(act, 0, 22f, dark));
+            row.addView(b, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = VeloTheme.dp(act, 6);
+        body.addView(row, rlp);
+        card.addView(body);
+
+        update.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                dlg.dismiss();
+                downloadAndInstallUpdate(act, info);
+            }
+        });
+        later.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                dlg.dismiss();
+            }
+        });
+        skip.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override
+            public void onClick(android.view.View v) {
+                act.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE).edit()
+                        .putString(KEY_SKIPPED_VERSION, info.version).apply();
+                Toast.makeText(act, "Đã bỏ qua v" + info.version + ". Vẫn có thể cập nhật trong Cài đặt.",
+                        Toast.LENGTH_SHORT).show();
+                dlg.dismiss();
+            }
+        });
+
+        android.widget.FrameLayout wrap = new android.widget.FrameLayout(act);
+        int m = VeloTheme.dp(act, 24);
+        wrap.setPadding(m, m, m, m);
+        wrap.addView(card, new android.widget.FrameLayout.LayoutParams(
+                Math.min(act.getResources().getDisplayMetrics().widthPixels - 2 * m, VeloTheme.dp(act, 420)),
+                LinearLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER));
+        dlg.setContentView(wrap);
+        android.view.Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0x00000000));
+            w.setLayout(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            w.setDimAmount(0.55f);
+            w.setWindowAnimations(android.R.style.Animation_Dialog);
+        }
+        dlg.setCanceledOnTouchOutside(true);
+        try {
+            dlg.show();
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "Update popup not shown", e);
+            return;
+        }
+        card.setScaleX(0.9f);
+        card.setScaleY(0.9f);
+        card.setAlpha(0f);
+        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(260)
+                .setInterpolator(new android.view.animation.OvershootInterpolator(1.1f)).start();
+    }
+
+    private static int blend(int a, int b, float t) {
+        int ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF;
+        int br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF;
+        return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8)
+                | (int) (ab + (bb - ab) * t);
     }
 
     private static void downloadAndInstallUpdate(final Activity act, final ReleaseInfo info) {

@@ -186,6 +186,57 @@ public final class UrlClassifier {
         }
     }
 
+    /**
+     * The query of a search-results page (Google, Bing, DuckDuckGo, Yahoo, YouTube), or "" for any other URL.
+     * Pure Java so it can be unit tested.
+     */
+    public static String extractSearchQuery(String url) {
+        if (url == null || !url.regionMatches(true, 0, "https://", 0, 8)) {
+            return "";
+        }
+        String host = extractHost(url);
+        int q = url.indexOf('?');
+        if (host.isEmpty() || q < 0) {
+            return "";
+        }
+        String path = url.substring(url.indexOf(host) + host.length(), q);
+        int portEnd = path.indexOf('/');
+        path = portEnd >= 0 ? path.substring(portEnd) : "/";
+        String param;
+        // google.com, www.google.com.vn, google.co.jp... (not google.evil.com)
+        boolean google = host.matches("(www\\.)?google\\.(com|[a-z]{2}|com?\\.[a-z]{2})");
+        if (google && path.equals("/search")) {
+            param = "q";
+        } else if ((host.equals("www.bing.com") || host.equals("bing.com")) && path.equals("/search")) {
+            param = "q";
+        } else if (host.equals("duckduckgo.com") && (path.equals("/") || path.isEmpty())) {
+            param = "q";
+        } else if (host.endsWith("search.yahoo.com") && path.equals("/search")) {
+            param = "p";
+        } else if ((host.equals("m.youtube.com") || host.equals("www.youtube.com")) && path.equals("/results")) {
+            param = "search_query";
+        } else {
+            return "";
+        }
+        String query = url.substring(q + 1);
+        int hash = query.indexOf('#');
+        if (hash >= 0) {
+            query = query.substring(0, hash);
+        }
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(param)) {
+                try {
+                    String v = java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8").trim();
+                    return v.length() > 200 ? v.substring(0, 200) : v;
+                } catch (UnsupportedEncodingException | IllegalArgumentException e) {
+                    return "";
+                }
+            }
+        }
+        return "";
+    }
+
     public static String extractHost(String url) {
         if (url == null || url.isEmpty()) {
             return "";

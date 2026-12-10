@@ -331,6 +331,14 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        body.addView(makeActionCard(VeloIcons.HOME, "Thêm biểu tượng Velo ra màn hình chính",
+                "Dùng khi chủ đề của máy hiện biểu tượng ứng dụng khác cho Velo", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        VeloHomeShortcut.requestPin(VeloSettingsActivity.this);
+                    }
+                }));
+
         String verName = VeloUpdateManager.getCurrentInstalledVersion(this);
         body.addView(makeActionCard(VeloIcons.REFRESH, "Cập nhật ứng dụng (OTA từ GitHub)",
                 "Phiên bản hiện tại: v" + verName + " • Chạm để kiểm tra bản mới",
