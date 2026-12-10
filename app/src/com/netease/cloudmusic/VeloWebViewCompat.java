@@ -1,0 +1,179 @@
+package com.netease.cloudmusic;
+
+import android.os.Build;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import org.chromium.support_lib_boundary.WebSettingsBoundaryInterface;
+import org.chromium.support_lib_boundary.WebViewProviderBoundaryInterface;
+import org.chromium.support_lib_boundary.WebViewProviderFactoryBoundaryInterface;
+import org.chromium.support_lib_boundary.WebkitToCompatConverterBoundaryInterface;
+
+/**
+ * Talks to the installed WebView's "support library" glue directly (the same channel AndroidX uses), so
+ * Velo gets three newer WebView features without bundling AndroidX:
+ * <ul>
+ *   <li>no {@code X-Requested-With: com.netease.cloudmusic} header,</li>
+ *   <li>user-agent client hints that match the browser UA (instead of "Android WebView"),</li>
+ *   <li>a script that runs before the page's own scripts on Google sign-in pages.</li>
+ * </ul>
+ * Google uses these WebView fingerprints to refuse sign-in ("This browser or app may not be secure").
+ * Every call is optional: on an old WebView each feature silently stays off.
+ */
+public final class VeloWebViewCompat {
+
+    private static final String TAG = "VeloWebViewCompat";
+    static final String FEATURE_REQUESTED_WITH = "REQUESTED_WITH_HEADER_ALLOW_LIST";
+    static final String FEATURE_UA_METADATA = "USER_AGENT_METADATA";
+    static final String FEATURE_DOC_START = "DOCUMENT_START_SCRIPT";
+
+    private static volatile boolean initDone;
+    private static InvocationHandler factory;
+    private static InvocationHandler converter;
+    private static Set<String> features = Collections.emptySet();
+
+    private VeloWebViewCompat() {
+    }
+
+    private static synchronized void init() {
+        if (initDone) {
+            return;
+        }
+        initDone = true;
+        try {
+            ClassLoader wvLoader = webViewClassLoader();
+            if (wvLoader == null) {
+                return;
+            }
+            Class<?> util = Class.forName("org.chromium.support_lib_glue.SupportLibReflectionUtil", false, wvLoader);
+            Method create = util.getDeclaredMethod("createWebViewProviderFactory");
+            factory = (InvocationHandler) create.invoke(null);
+            String[] f = (String[]) call(factory, WebViewProviderFactoryBoundaryInterface.class
+                    .getMethod("getSupportedFeatures"));
+            features = f != null ? new HashSet<String>(Arrays.asList(f)) : Collections.<String>emptySet();
+            converter = (InvocationHandler) call(factory, WebViewProviderFactoryBoundaryInterface.class
+                    .getMethod("getWebkitToCompatConverter"));
+            VeloLog.i(TAG, "WebView glue ready, features=" + features.size());
+        } catch (Throwable t) {
+            factory = null;
+            converter = null;
+            VeloLog.w(TAG, "WebView glue unavailable", t instanceof Exception ? t : new Exception(t));
+        }
+    }
+
+    private static ClassLoader webViewClassLoader() throws Exception {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return WebView.getWebViewClassLoader();
+        }
+        Class<?> wvf = Class.forName("android.webkit.WebViewFactory");
+        Method getProvider = wvf.getDeclaredMethod("getProvider");
+        getProvider.setAccessible(true);
+        Object provider = getProvider.invoke(null);
+        return provider != null ? provider.getClass().getClassLoader() : null;
+    }
+
+    private static Object call(InvocationHandler h, Method m, Object... args) throws Throwable {
+        return h.invoke(null, m, args);
+    }
+
+    public static boolean isSupported(String feature) {
+        init();
+        return features.contains(feature);
+    }
+
+    /** UA-CH metadata matching a reduced mobile browser UA with the given major version. */
+    static Map<String, Object> buildUaMetadata(String major, String androidRelease) {
+        String full = major + ".0.0.0";
+        Map<String, Object> m = new HashMap<String, Object>();
+        m.put("BRAND_VERSION_LIST", new String[][]{
+                {"Chromium", major, full},
+                {"Google Chrome", major, full},
+                {"Not?A_Brand", "99", "99.0.0.0"}
+        });
+        m.put("FULL_VERSION", full);
+        m.put("PLATFORM", "Android");
+        m.put("PLATFORM_VERSION", androidRelease == null || androidRelease.isEmpty() ? "13.0.0" : androidRelease);
+        m.put("ARCHITECTURE", "");
+        m.put("MODEL", "");
+        m.put("MOBILE", Boolean.TRUE);
+        m.put("BITNESS", Integer.valueOf(0));
+        m.put("WOW64", Boolean.FALSE);
+        return m;
+    }
+
+    /**
+     * Applies the browser identity to one WebView: drops X-Requested-With, sets UA client hints and
+     * installs the Google sign-in compatibility script. Safe to call on any WebView version.
+     */
+    public static void applyBrowserIdentity(WebView wv, String userAgent, boolean desktop) {
+        if (wv == null) {
+            return;
+        }
+        init();
+        if (converter == null) {
+            return;
+        }
+        WebSettings settings = wv.getSettings();
+        InvocationHandler s = null;
+        try {
+            s = (InvocationHandler) call(converter, WebkitToCompatConverterBoundaryInterface.class
+                    .getMethod("convertSettings", WebSettings.class), settings);
+        } catch (Throwable t) {
+            VeloLog.w(TAG, "convertSettings failed", t instanceof Exception ? (Exception) t : new Exception(t));
+        }
+        if (s != null && features.contains(FEATURE_REQUESTED_WITH)) {
+            try {
+                call(s, WebSettingsBoundaryInterface.class.getMethod("setRequestedWithHeaderOriginAllowList", Set.class),
+                        Collections.<String>emptySet());
+            } catch (Throwable t) {
+                VeloLog.w(TAG, "X-Requested-With allow-list failed", t instanceof Exception ? (Exception) t : new Exception(t));
+            }
+        }
+        if (s != null && features.contains(FEATURE_UA_METADATA)) {
+            try {
+                Map<String, Object> md = buildUaMetadata(UrlClassifier.chromeMajor(userAgent),
+                        Build.VERSION.RELEASE + ".0.0");
+                if (desktop) {
+                    md.put("PLATFORM", "Linux");
+                    md.put("PLATFORM_VERSION", "");
+                    md.put("MOBILE", Boolean.FALSE);
+                }
+                call(s, WebSettingsBoundaryInterface.class.getMethod("setUserAgentMetadataFromMap", Map.class), md);
+            } catch (Throwable t) {
+                VeloLog.w(TAG, "UA metadata failed", t instanceof Exception ? (Exception) t : new Exception(t));
+            }
+        }
+    }
+
+    /** Runs {@code script} before any page script on the given origins (e.g. "https://accounts.google.com"). */
+    public static boolean addDocumentStartScript(WebView wv, String script, String[] origins) {
+        init();
+        if (factory == null || wv == null || !features.contains(FEATURE_DOC_START)) {
+            return false;
+        }
+        try {
+            InvocationHandler provider = (InvocationHandler) call(factory,
+                    WebViewProviderFactoryBoundaryInterface.class.getMethod("createWebView", WebView.class), wv);
+            call(provider, WebViewProviderBoundaryInterface.class.getMethod("addDocumentStartJavaScript",
+                    String.class, String[].class), script, origins);
+            return true;
+        } catch (Throwable t) {
+            VeloLog.w(TAG, "Document-start script failed", t instanceof Exception ? (Exception) t : new Exception(t));
+            return false;
+        }
+    }
+
+    /** Full sign-in compatibility setup for a WebView that may open Google account pages. */
+    public static void prepareForGoogleSignIn(WebView wv, String userAgent) {
+        applyBrowserIdentity(wv, userAgent, false);
+        addDocumentStartScript(wv, VeloGoogleSyncManager.buildUaDataShim(userAgent),
+                new String[]{"https://accounts.google.com"});
+    }
+}

@@ -1,0 +1,501 @@
+package com.netease.cloudmusic;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.graphics.Color;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 0ms native New Tab Page (Normal & Incognito).
+ * Clean system typography, capsule search bar, 4x2 circular shortcuts, subtle privacy status chip.
+ */
+public final class NewTabPageView extends ScrollView {
+
+    public interface Listener {
+        void onOpenSearchOverlay();
+        void onOpenVoiceSearch();
+        void onOpenUrl(String url);
+        void onOpenShields();
+        void onOpenDns();
+    }
+
+    private static final int[] TILE_ACCENTS_LIGHT = {
+            0xFF1A73E8, 0xFFD93025, 0xFF188038, 0xFF8E24AA,
+            0xFFE37400, 0xFF007B83, 0xFF3C4043, 0xFF1967D2
+    };
+    private static final int[] TILE_ACCENTS_DARK = {
+            0xFF8AB4F8, 0xFFF28B82, 0xFF81C995, 0xFFD7AEFB,
+            0xFFFCAD70, 0xFF78D9EC, 0xFFBDC1C6, 0xFFA8C7FA
+    };
+
+    private final boolean incognito;
+    private final BrowserStorage storage;
+    private final Listener listener;
+    private final LinearLayout container;
+
+    public NewTabPageView(Context ctx, boolean incognito, BrowserStorage storage, Listener listener) {
+        super(ctx);
+        this.incognito = incognito;
+        this.storage = storage;
+        this.listener = listener;
+        setTag("velo_ntp_view");
+        setFillViewport(true);
+        setVerticalScrollBarEnabled(false);
+
+        container = new LinearLayout(ctx);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setGravity(Gravity.CENTER_HORIZONTAL);
+        addView(container, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        rebuild();
+    }
+
+    public void rebuild() {
+        Context ctx = getContext();
+        boolean dark = VeloTheme.isDark(ctx, incognito);
+        setBackgroundColor(VeloTheme.bg(ctx, incognito));
+        container.removeAllViews();
+
+        int sidePad = VeloTheme.dp(ctx, 20);
+        container.setPadding(sidePad, VeloTheme.dp(ctx, 16), sidePad, VeloTheme.dp(ctx, 20));
+
+        if (incognito) {
+            buildIncognitoBody(ctx, dark);
+        } else {
+            buildNormalBody(ctx, dark);
+        }
+    }
+
+    private void buildNormalBody(final Context ctx, boolean dark) {
+        // Top row: account chip (right)
+        LinearLayout topAccountRow = new LinearLayout(ctx);
+        topAccountRow.setOrientation(LinearLayout.HORIZONTAL);
+        topAccountRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        boolean gSigned = VeloGoogleSyncManager.isGoogleSignedIn(ctx);
+        String gEmail = VeloGoogleSyncManager.getAccountEmail(ctx);
+        String chipLabel = gSigned
+                ? (!TextUtils.isEmpty(gEmail) ? gEmail : "Đã đăng nhập Google")
+                : "Đăng nhập Google";
+        if (chipLabel.length() > 24) {
+            chipLabel = chipLabel.substring(0, 23) + "…";
+        }
+        LinearLayout gChip = new LinearLayout(ctx);
+        gChip.setTag("ntp_google_sync_btn");
+        gChip.setOrientation(LinearLayout.HORIZONTAL);
+        gChip.setGravity(Gravity.CENTER_VERTICAL);
+        gChip.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4),
+                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 4));
+        gChip.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
+        TextView avatar = VeloTheme.text(ctx,
+                gSigned && !TextUtils.isEmpty(gEmail) ? monogram(gEmail, "") : "",
+                12f, 0xFFFFFFFF, true);
+        avatar.setGravity(Gravity.CENTER);
+        if (gSigned && !TextUtils.isEmpty(gEmail)) {
+            avatar.setBackground(VeloTheme.gradient(0xFF3557E8, 0xFF7B5CF0, VeloTheme.dp(ctx, 13)));
+        } else {
+            avatar.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                    VeloTheme.rounded(ctx, VeloTheme.accentSoft(ctx, false), 13f, 0, 0),
+                    VeloIcons.stroke(ctx, VeloIcons.USER, 16, VeloTheme.accent(ctx, false))}));
+            ((android.graphics.drawable.LayerDrawable) avatar.getBackground()).setLayerInset(1,
+                    VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 5));
+        }
+        gChip.addView(avatar, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 26), VeloTheme.dp(ctx, 26)));
+        TextView gTv = VeloTheme.text(ctx, chipLabel, 12.5f, VeloTheme.textPrimary(ctx, false), true);
+        gTv.setPadding(VeloTheme.dp(ctx, 8), 0, 0, 0);
+        gChip.addView(gTv);
+        gChip.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                VeloGoogleSyncActivity.launch(ctx);
+            }
+        });
+        topAccountRow.addView(gChip);
+        container.addView(topAccountRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Brand: gradient logo mark + wordmark
+        LinearLayout brandRow = new LinearLayout(ctx);
+        brandRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandRow.setGravity(Gravity.CENTER);
+        TextView mark = VeloTheme.text(ctx, "V", 36f, 0xFFFFFFFF, true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(VeloTheme.gradient(0xFF3557E8, 0xFF7B5CF0, VeloTheme.dp(ctx, 20)));
+        if (android.os.Build.VERSION.SDK_INT >= 21) {
+            mark.setElevation(VeloTheme.dp(ctx, 6));
+        }
+        brandRow.addView(mark, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 66), VeloTheme.dp(ctx, 66)));
+        TextView brand = VeloTheme.text(ctx, "Velo", 46f, VeloTheme.textPrimary(ctx, false), true);
+        brand.setLetterSpacing(-0.02f);
+        brand.setPadding(VeloTheme.dp(ctx, 16), 0, 0, 0);
+        brandRow.addView(brand);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = VeloTheme.dp(ctx, 30);
+        blp.bottomMargin = VeloTheme.dp(ctx, 30);
+        container.addView(brandRow, blp);
+
+        container.addView(buildSearchCapsule(ctx, dark));
+
+        // Shortcuts card: 4x2 squircle tiles
+        List<BrowserStorage.ShortcutItem> items = storage != null
+                ? storage.loadShortcuts() : new ArrayList<BrowserStorage.ShortcutItem>();
+        LinearLayout gridWrap = new LinearLayout(ctx);
+        gridWrap.setOrientation(LinearLayout.VERTICAL);
+        gridWrap.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 14));
+        gridWrap.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, false), 24f, 0, 0));
+        LinearLayout.LayoutParams gwlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gwlp.topMargin = VeloTheme.dp(ctx, 22);
+
+        int maxShortcuts = Math.min(7, items.size());
+        LinearLayout currentRow = null;
+        for (int i = 0; i < 8; i++) {
+            if (i % 4 == 0) {
+                currentRow = new LinearLayout(ctx);
+                currentRow.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) {
+                    rlp.topMargin = VeloTheme.dp(ctx, 12);
+                }
+                gridWrap.addView(currentRow, rlp);
+            }
+            View cell;
+            if (i < maxShortcuts) {
+                cell = buildShortcutTile(ctx, dark, items.get(i), i);
+            } else if (i == maxShortcuts) {
+                cell = buildAddShortcutTile(ctx, dark);
+            } else {
+                cell = new View(ctx);
+            }
+            currentRow.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        }
+        container.addView(gridWrap, gwlp);
+
+        View spacer = new View(ctx);
+        container.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
+
+        // Privacy status: two compact cards
+        LinearLayout statusRow = new LinearLayout(ctx);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        long blocked = ShieldsEngine.getTotalBlockedCount();
+        View shieldCard = statusCard(ctx, dark, VeloIcons.SHIELD, formatCount(blocked), "Đã chặn",
+                new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (listener != null) listener.onOpenShields();
+                    }
+                });
+        shieldCard.setTag("ntp_shields_card");
+        statusRow.addView(shieldCard, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View gap = new View(ctx);
+        statusRow.addView(gap, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 10), 1));
+        String dns = VeloDnsVpnService.getSecureDnsSubtitle(ctx);
+        if (dns.length() > 16) {
+            dns = dns.substring(0, 15) + "…";
+        }
+        statusRow.addView(statusCard(ctx, dark, VeloIcons.DNS, dns, "DNS bảo mật",
+                new OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (listener != null) listener.onOpenDns();
+                    }
+                }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = VeloTheme.dp(ctx, 22);
+        container.addView(statusRow, slp);
+    }
+
+    private static String formatCount(long n) {
+        if (n >= 1000000L) {
+            return String.format(Locale.ROOT, "%.1fM", n / 1000000f);
+        }
+        if (n >= 10000L) {
+            return String.format(Locale.ROOT, "%.1fK", n / 1000f);
+        }
+        return String.valueOf(n);
+    }
+
+    private View statusCard(Context ctx, boolean dark, String icon, String value, String label, OnClickListener click) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 12));
+        card.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
+        ImageView ic = new ImageView(ctx);
+        ic.setImageDrawable(VeloIcons.chipLayer(ctx, icon, 34, 8,
+                VeloTheme.accent(ctx, false), VeloTheme.accentSoft(ctx, false)));
+        card.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 34), VeloTheme.dp(ctx, 34)));
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(VeloTheme.dp(ctx, 10), 0, 0, 0);
+        TextView v = VeloTheme.text(ctx, value, 14.5f, VeloTheme.textPrimary(ctx, false), true);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(v);
+        TextView l = VeloTheme.text(ctx, label, 11.5f, VeloTheme.textSecondary(ctx, false), false);
+        l.setSingleLine(true);
+        l.setEllipsize(TextUtils.TruncateAt.END);
+        l.setPadding(0, VeloTheme.dp(ctx, 3), 0, 0);
+        col.addView(l);
+        card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.setOnClickListener(click);
+        return card;
+    }
+
+    private void buildIncognitoBody(Context ctx, boolean dark) {
+        ImageView hat = new ImageView(ctx);
+        hat.setImageDrawable(VeloIcons.chipLayer(ctx, VeloIcons.INCOGNITO, 64, 14,
+                VeloTheme.DARK_TEXT, VeloTheme.INCOGNITO_OMNIBOX));
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                VeloTheme.dp(ctx, 64), VeloTheme.dp(ctx, 64));
+        hlp.topMargin = VeloTheme.dp(ctx, 24);
+        hlp.bottomMargin = VeloTheme.dp(ctx, 16);
+        container.addView(hat, hlp);
+
+        TextView title = VeloTheme.text(ctx, "Bạn đã chuyển sang chế độ ẩn danh", 19f,
+                VeloTheme.DARK_TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        container.addView(title);
+
+        TextView desc = VeloTheme.text(ctx,
+                "Tab ẩn danh chạy trên vùng dữ liệu tách biệt. Lịch sử, cookie và dữ liệu trang sẽ bị xóa sạch ngay khi bạn đóng tất cả tab ẩn danh.",
+                13.5f, VeloTheme.DARK_SECONDARY, false);
+        desc.setGravity(Gravity.CENTER);
+        desc.setLineSpacing(VeloTheme.dp(ctx, 3), 1f);
+        desc.setPadding(VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 10),
+                VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 26));
+        container.addView(desc);
+
+        container.addView(buildSearchCapsule(ctx, dark));
+    }
+
+    private View buildSearchCapsule(Context ctx, boolean dark) {
+        LinearLayout pill = new LinearLayout(ctx);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        int h = VeloTheme.dp(ctx, 54);
+        pill.setMinimumHeight(h);
+        pill.setPadding(VeloTheme.dp(ctx, 16), 0, VeloTheme.dp(ctx, 8), 0);
+        int bgColor = incognito ? VeloTheme.INCOGNITO_OMNIBOX
+                : (dark ? VeloTheme.omniboxBg(ctx, false) : VeloTheme.surfaceElevated(ctx, false));
+        pill.setBackground(VeloTheme.ripple(ctx, bgColor, 27f, dark));
+        if (android.os.Build.VERSION.SDK_INT >= 21 && !dark && !incognito) {
+            pill.setElevation(VeloTheme.dp(ctx, 3));
+            pill.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
+        }
+        pill.setContentDescription("Tìm kiếm hoặc nhập địa chỉ web");
+
+        ImageView searchIc = new ImageView(ctx);
+        searchIc.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.SEARCH, 20,
+                VeloTheme.textSecondary(ctx, incognito)));
+        pill.addView(searchIc, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 20), VeloTheme.dp(ctx, 20)));
+
+        TextView hint = VeloTheme.text(ctx, "Tìm kiếm hoặc nhập địa chỉ web", 15f,
+                VeloTheme.textSecondary(ctx, incognito), false);
+        hint.setSingleLine(true);
+        hint.setEllipsize(TextUtils.TruncateAt.END);
+        hint.setPadding(VeloTheme.dp(ctx, 12), 0, VeloTheme.dp(ctx, 8), 0);
+        pill.addView(hint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        ImageView mic = new ImageView(ctx);
+        mic.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.MIC, 20,
+                VeloTheme.accent(ctx, incognito)));
+        int mp = VeloTheme.dp(ctx, 10);
+        mic.setPadding(mp, mp, mp, mp);
+        mic.setContentDescription("Tìm bằng giọng nói");
+        mic.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) listener.onOpenVoiceSearch();
+            }
+        });
+        pill.addView(mic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 40), VeloTheme.dp(ctx, 40)));
+
+        pill.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) listener.onOpenSearchOverlay();
+            }
+        });
+
+        return pill;
+    }
+
+    private View buildShortcutTile(final Context ctx, boolean dark,
+                                   final BrowserStorage.ShortcutItem item, final int index) {
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4),
+                VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4));
+
+        int fg = dark
+                ? TILE_ACCENTS_DARK[index % TILE_ACCENTS_DARK.length]
+                : TILE_ACCENTS_LIGHT[index % TILE_ACCENTS_LIGHT.length];
+        int circleBg = blend(VeloTheme.surfaceElevated(ctx, false), fg, dark ? 0.22f : 0.12f);
+
+        TextView badge = VeloTheme.text(ctx, monogram(item.title, item.url), 19f, fg, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(VeloTheme.ripple(ctx, circleBg, 17f, dark));
+        int sz = VeloTheme.dp(ctx, 52);
+        col.addView(badge, new LinearLayout.LayoutParams(sz, sz));
+
+        String lblText = item.title.isEmpty() ? UrlClassifier.formatDisplayHost(item.url) : item.title;
+        TextView lbl = VeloTheme.text(ctx, lblText, 12f, VeloTheme.textPrimary(ctx, false), false);
+        lbl.setSingleLine(true);
+        lbl.setEllipsize(TextUtils.TruncateAt.END);
+        lbl.setGravity(Gravity.CENTER);
+        lbl.setPadding(0, VeloTheme.dp(ctx, 7), 0, 0);
+        col.addView(lbl, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        OnClickListener openClick = new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) listener.onOpenUrl(item.url);
+            }
+        };
+        OnLongClickListener editLong = new OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                showEditShortcutDialog(ctx, index, item);
+                return true;
+            }
+        };
+        col.setOnClickListener(openClick);
+        badge.setOnClickListener(openClick);
+        col.setOnLongClickListener(editLong);
+        badge.setOnLongClickListener(editLong);
+        return col;
+    }
+
+    private View buildAddShortcutTile(final Context ctx, boolean dark) {
+        LinearLayout col = new LinearLayout(ctx);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setGravity(Gravity.CENTER_HORIZONTAL);
+        col.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4),
+                VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4));
+
+        ImageView plus = new ImageView(ctx);
+        plus.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 20, VeloTheme.textSecondary(ctx, false)));
+        int p = VeloTheme.dp(ctx, 14);
+        plus.setPadding(p, p, p, p);
+        plus.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, false), 17f, dark));
+        plus.setContentDescription("Thêm lối tắt");
+        int sz = VeloTheme.dp(ctx, 52);
+        col.addView(plus, new LinearLayout.LayoutParams(sz, sz));
+
+        TextView lbl = VeloTheme.text(ctx, "Thêm lối tắt", 12f, VeloTheme.textSecondary(ctx, false), false);
+        lbl.setSingleLine(true);
+        lbl.setGravity(Gravity.CENTER);
+        lbl.setPadding(0, VeloTheme.dp(ctx, 7), 0, 0);
+        col.addView(lbl);
+
+        OnClickListener addClick = new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showEditShortcutDialog(ctx, -1, null);
+            }
+        };
+        col.setOnClickListener(addClick);
+        plus.setOnClickListener(addClick);
+        return col;
+    }
+
+    private void showEditShortcutDialog(final Context ctx, final int index, BrowserStorage.ShortcutItem existing) {
+        if (storage == null) {
+            return;
+        }
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = VeloTheme.dp(ctx, 18);
+        box.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 6));
+
+        final EditText nameIn = new EditText(ctx);
+        nameIn.setHint("Tên trang (ví dụ: Báo mới)");
+        nameIn.setSingleLine(true);
+        if (existing != null) nameIn.setText(existing.title);
+        box.addView(nameIn);
+
+        final EditText urlIn = new EditText(ctx);
+        urlIn.setHint("Địa chỉ URL (ví dụ: baomoi.com)");
+        urlIn.setSingleLine(true);
+        urlIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        if (existing != null) urlIn.setText(existing.url);
+        box.addView(urlIn);
+
+        AlertDialog.Builder b = new AlertDialog.Builder(ctx)
+                .setTitle(index >= 0 ? "Sửa lối tắt" : "Thêm lối tắt")
+                .setView(box)
+                .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        String rawU = urlIn.getText() != null ? urlIn.getText().toString().trim() : "";
+                        if (rawU.isEmpty()) return;
+                        String resolved = UrlClassifier.resolveInput(rawU, UrlClassifier.DEFAULT_SEARCH_TEMPLATE);
+                        String title = nameIn.getText() != null ? nameIn.getText().toString().trim() : "";
+                        if (title.isEmpty()) title = UrlClassifier.formatDisplayHost(resolved);
+                        List<BrowserStorage.ShortcutItem> list = new ArrayList<BrowserStorage.ShortcutItem>(storage.loadShortcuts());
+                        BrowserStorage.ShortcutItem item = new BrowserStorage.ShortcutItem(title, resolved);
+                        if (index >= 0 && index < list.size()) {
+                            list.set(index, item);
+                        } else {
+                            list.add(item);
+                        }
+                        storage.saveShortcuts(list);
+                        rebuild();
+                    }
+                })
+                .setNegativeButton("Hủy", null);
+        if (index >= 0) {
+            b.setNeutralButton("Xóa", new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int w) {
+                    List<BrowserStorage.ShortcutItem> list = new ArrayList<BrowserStorage.ShortcutItem>(storage.loadShortcuts());
+                    if (index < list.size()) {
+                        list.remove(index);
+                        storage.saveShortcuts(list);
+                        rebuild();
+                    }
+                }
+            });
+        }
+        b.show();
+    }
+
+    private static int blend(int base, int over, float a) {
+        int r = Math.round(((base >> 16) & 0xFF) * (1 - a) + ((over >> 16) & 0xFF) * a);
+        int g = Math.round(((base >> 8) & 0xFF) * (1 - a) + ((over >> 8) & 0xFF) * a);
+        int b = Math.round((base & 0xFF) * (1 - a) + (over & 0xFF) * a);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    private static String monogram(String title, String url) {
+        String src = !TextUtils.isEmpty(title) ? title : UrlClassifier.formatDisplayHost(url);
+        for (int i = 0; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (Character.isLetterOrDigit(c)) {
+                return String.valueOf(c).toUpperCase(Locale.ROOT);
+            }
+        }
+        return Color.WHITE != 0 ? "W" : "V";
+    }
+}

@@ -1,0 +1,229 @@
+package com.netease.cloudmusic;
+
+import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.Application;
+import android.content.Context;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import java.util.List;
+
+/**
+ * Process-level lifecycle coordinator ensuring Secure DNS (DoH VPN) runs ONLY while Velo is open
+ * in the foreground (including PiP and isolated {@code :incognito} windows) and tears down cleanly
+ * when Velo goes to the background, eliminating idle battery & network wakeups.
+ */
+public final class VeloApp extends Application implements Application.ActivityLifecycleCallbacks {
+
+    private static final long DNS_BACKGROUND_STOP_DELAY_MS = 750L;
+
+    /**
+     * Pure-Java foreground reference counter across main & isolated {@code :incognito} processes.
+     */
+    public static final class DnsForegroundTracker {
+        private int mainStartedCount = 0;
+        private boolean pipWindowActive = false;
+        private boolean externalProcessForeground = false;
+
+        public synchronized boolean onMainActivityStarted() {
+            boolean wasAllowed = isDnsAllowedInForeground();
+            mainStartedCount++;
+            return !wasAllowed && isDnsAllowedInForeground();
+        }
+
+        public synchronized boolean onMainActivityStopped() {
+            if (mainStartedCount > 0) {
+                mainStartedCount--;
+            }
+            return !isDnsAllowedInForeground();
+        }
+
+        /** A visible PiP window keeps the app effectively foreground for DNS purposes. */
+        public synchronized boolean onPipModeChanged(boolean inPip) {
+            pipWindowActive = inPip;
+            return isDnsAllowedInForeground();
+        }
+
+        public synchronized boolean setExternalProcessForeground(boolean foreground) {
+            externalProcessForeground = foreground;
+            return isDnsAllowedInForeground();
+        }
+
+        public synchronized boolean isDnsAllowedInForeground() {
+            return mainStartedCount > 0 || pipWindowActive || externalProcessForeground;
+        }
+    }
+
+    private static final DnsForegroundTracker TRACKER = new DnsForegroundTracker();
+    private static volatile Handler mainHandler;
+    private static volatile Context mainAppContext;
+
+    private boolean incognitoProcess = false;
+    private int localProcessStartedCount = 0;
+
+    private static final Runnable STOP_DNS_IF_BACKGROUND = new Runnable() {
+        @Override
+        public void run() {
+            Context ctx = mainAppContext;
+            if (ctx != null && !TRACKER.isDnsAllowedInForeground()) {
+                VeloDnsVpnService.stopService(ctx);
+            }
+        }
+    };
+
+    public static boolean isAppInForeground() {
+        return TRACKER.isDnsAllowedInForeground();
+    }
+
+    public static void onPipModeChanged(Context ctx, boolean inPip) {
+        if (ctx != null && mainAppContext == null) {
+            mainAppContext = ctx.getApplicationContext();
+        }
+        Handler h = ensureHandler();
+        boolean allowed = TRACKER.onPipModeChanged(inPip);
+        if (allowed) {
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            if (ctx != null) {
+                VeloDnsVpnService.ensureStartedOnLaunch(ctx.getApplicationContext());
+            }
+        } else {
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            h.postDelayed(STOP_DNS_IF_BACKGROUND, DNS_BACKGROUND_STOP_DELAY_MS);
+        }
+    }
+
+    public static void onExternalProcessForegroundChanged(Context ctx, boolean foreground) {
+        if (ctx != null && mainAppContext == null) {
+            mainAppContext = ctx.getApplicationContext();
+        }
+        Handler h = ensureHandler();
+        boolean allowed = TRACKER.setExternalProcessForeground(foreground);
+        if (allowed) {
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            if (ctx != null) {
+                VeloDnsVpnService.ensureStartedOnLaunch(ctx.getApplicationContext());
+            }
+        } else {
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            h.postDelayed(STOP_DNS_IF_BACKGROUND, DNS_BACKGROUND_STOP_DELAY_MS);
+        }
+    }
+
+    private static Handler ensureHandler() {
+        Handler h = mainHandler;
+        if (h == null) {
+            h = new Handler(Looper.getMainLooper());
+            mainHandler = h;
+        }
+        return h;
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        incognitoProcess = detectIncognitoProcess(this);
+        if (!incognitoProcess) {
+            mainAppContext = getApplicationContext();
+            if (VeloConfig.migrateDnsToOptIn(this)) {
+                VeloDnsVpnService.stopService(this);
+            }
+        }
+        ensureHandler();
+        registerActivityLifecycleCallbacks(this);
+        // Start parsing the ad-block lists immediately (in the background) instead of waiting for the
+        // browser activity, so they are ready by the time the first page starts loading.
+        ShieldsEngine.setIncognitoProcess(incognitoProcess);
+        ShieldsEngine.init(this);
+    }
+
+    private static boolean detectIncognitoProcess(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            String pn = Application.getProcessName();
+            return pn != null && pn.endsWith(":incognito");
+        }
+        try {
+            int myPid = Process.myPid();
+            ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                List<ActivityManager.RunningAppProcessInfo> procs = am.getRunningAppProcesses();
+                if (procs != null) {
+                    for (ActivityManager.RunningAppProcessInfo info : procs) {
+                        if (info.pid == myPid && info.processName != null) {
+                            return info.processName.endsWith(":incognito");
+                        }
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            VeloLog.w("VeloApp", "Process name check fallback", e);
+        }
+        return false;
+    }
+
+    @Override
+    public void onActivityStarted(Activity activity) {
+        if (incognitoProcess) {
+            localProcessStartedCount++;
+            if (localProcessStartedCount == 1) {
+                VeloDnsVpnService.notifyExternalProcessForeground(this, true);
+            }
+            return;
+        }
+        Handler h = ensureHandler();
+        h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+        boolean transitionedToOpen = TRACKER.onMainActivityStarted();
+        if (transitionedToOpen || !VeloDnsVpnService.isRunning()) {
+            VeloDnsVpnService.ensureStartedOnLaunch(this);
+        }
+    }
+
+    @Override
+    public void onActivityStopped(Activity activity) {
+        if (incognitoProcess) {
+            if (localProcessStartedCount > 0) {
+                localProcessStartedCount--;
+            }
+            if (localProcessStartedCount == 0 && (activity == null || !activity.isChangingConfigurations())) {
+                VeloDnsVpnService.notifyExternalProcessForeground(this, false);
+            }
+            return;
+        }
+        if (activity != null && activity.isChangingConfigurations()) {
+            // Avoid tearing down DNS across fast screen rotations; still decrement count symmetrically
+            TRACKER.onMainActivityStopped();
+            Handler h = ensureHandler();
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            h.postDelayed(STOP_DNS_IF_BACKGROUND, DNS_BACKGROUND_STOP_DELAY_MS * 2L);
+            return;
+        }
+        boolean shouldStop = TRACKER.onMainActivityStopped();
+        if (shouldStop) {
+            Handler h = ensureHandler();
+            h.removeCallbacks(STOP_DNS_IF_BACKGROUND);
+            h.postDelayed(STOP_DNS_IF_BACKGROUND, DNS_BACKGROUND_STOP_DELAY_MS);
+        }
+    }
+
+    @Override
+    public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+    }
+
+    @Override
+    public void onActivityResumed(Activity activity) {
+    }
+
+    @Override
+    public void onActivityPaused(Activity activity) {
+    }
+
+    @Override
+    public void onActivitySaveInstanceState(Activity activity, Bundle outState) {
+    }
+
+    @Override
+    public void onActivityDestroyed(Activity activity) {
+    }
+}

@@ -1,0 +1,10 @@
+build/
+out/
+keystore/
+*.jks
+*.keystore
+*.p12
+*.idsig
+.superpowers/
+__pycache__/
+*.pyc

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="youtube"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_youtube"
+        android:shortcutLongLabel="@string/shortcut_youtube">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.netease.cloudmusic"
+            android:targetClass="com.netease.cloudmusic.VeloBrowserActivity"
+            android:data="https://m.youtube.com/"/>
+    </shortcut>
+</shortcuts>

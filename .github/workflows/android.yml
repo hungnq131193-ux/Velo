@@ -1,0 +1,97 @@
+name: Build & Release Velo Browser APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: velo-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17 & Python 3
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Ensure Android SDK Build-Tools 35.0.0 & Platform 35
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKM="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -f "$SDK/build-tools/35.0.0/aapt2" ] || [ ! -f "$SDK/platforms/android-35/android.jar" ]; then
+            yes | "$SDKM" --sdk_root="$SDK" "build-tools;35.0.0" "platforms;android-35" >/dev/null
+          fi
+          echo "ANDROID_BUILD_TOOLS=$SDK/build-tools/35.0.0" >> "$GITHUB_ENV"
+          echo "ANDROID_JAR=$SDK/platforms/android-35/android.jar" >> "$GITHUB_ENV"
+
+      - name: Resolve version & signing readiness
+        id: meta
+        env:
+          HAS_SECRET_KS: ${{ secrets.VELO_KEYSTORE_BASE64 != '' && secrets.VELO_KEYSTORE_PASSWORD != '' && secrets.VELO_KEY_ALIAS != '' }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          else
+            VER="$(tr -d '[:space:]' < VERSION)"
+          fi
+          TAG="v${VER}"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          SHOULD_RELEASE="false"
+          if [[ "${HAS_SECRET_KS}" == "true" ]]; then
+            if [[ "${GITHUB_REF}" == refs/tags/v* || "${GITHUB_REF}" == "refs/heads/main" ]]; then
+              SHOULD_RELEASE="true"
+            fi
+          else
+            echo "::warning::VELO_KEYSTORE_BASE64 secret not set yet — building & verifying with ephemeral debug key and skipping public GitHub Release to preserve APK upgrade signatures."
+          fi
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+
+      - name: Build pure native Velo APK & run 9 TDD test suites
+        env:
+          VELO_VERSION: ${{ steps.meta.outputs.version }}
+          VELO_KEYSTORE_BASE64: ${{ secrets.VELO_KEYSTORE_BASE64 }}
+          VELO_KEYSTORE_PASSWORD: ${{ secrets.VELO_KEYSTORE_PASSWORD }}
+          VELO_KEY_ALIAS: ${{ secrets.VELO_KEY_ALIAS }}
+          VELO_KEY_PASSWORD: ${{ secrets.VELO_KEY_PASSWORD }}
+        run: python3 -B build_velo_apk.py
+
+      - name: Run 8-gate security & packaging verification suite
+        env:
+          VELO_VERSION: ${{ steps.meta.outputs.version }}
+        run: python3 -B verify_velo_apk.py
+
+      - name: Upload APK CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velo-${{ steps.meta.outputs.version }}-vi
+          path: out/Velo-${{ steps.meta.outputs.version }}-vi.apk
+
+      - name: Publish or update GitHub Release
+        if: steps.meta.outputs.should_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Velo Browser v${{ steps.meta.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          body_path: CHANGELOG.md
+          draft: false
+          prerelease: false
+          files: out/Velo-${{ steps.meta.outputs.version }}-vi.apk
