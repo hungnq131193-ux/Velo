@@ -221,26 +221,18 @@ public final class NewTabPageView extends ScrollView {
         container.addView(topAccountRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Brand: the Velo logo tile (dark marble + "VELO"), drawn from resources/drawable-nodpi.
+        // Brand: the "VELO" letters only (vector, assets/velo_wordmark.svg), in the theme's text colour.
         LinearLayout brandRow = new LinearLayout(ctx);
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
         brandRow.setGravity(Gravity.CENTER);
         android.widget.ImageView mark = new android.widget.ImageView(ctx);
-        mark.setImageResource(ctx.getResources().getIdentifier("velo_logo", "drawable", ctx.getPackageName()));
+        int wmTop = VeloTheme.textPrimary(ctx, incognito);
+        int wmBottom = PageTint.blend(wmTop, VeloTheme.accent(ctx, incognito), 0.35f);
+        mark.setImageDrawable(VeloWordmark.drawable(ctx, wmTop, wmBottom));
         mark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         mark.setContentDescription("Velo");
-        if (android.os.Build.VERSION.SDK_INT >= 21) {
-            final float corner = VeloTheme.dp(ctx, 22);
-            mark.setOutlineProvider(new android.view.ViewOutlineProvider() {
-                @Override
-                public void getOutline(View v, android.graphics.Outline o) {
-                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), corner);
-                }
-            });
-            mark.setClipToOutline(true);
-            mark.setElevation(VeloTheme.dp(ctx, 6));
-        }
-        brandRow.addView(mark, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 92), VeloTheme.dp(ctx, 92)));
+        int wmW = VeloTheme.dp(ctx, 176);
+        brandRow.addView(mark, new LinearLayout.LayoutParams(wmW, Math.round(wmW / VeloWordmark.aspect(ctx))));
         logoView = mark;
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);

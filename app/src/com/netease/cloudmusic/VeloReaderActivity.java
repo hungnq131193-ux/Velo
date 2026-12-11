@@ -547,7 +547,7 @@ public class VeloReaderActivity extends Activity {
         final String referer = article.url;
         final String ua = article.userAgent;
         final int targetW = Math.max(480, getResources().getDisplayMetrics().widthPixels);
-        new Thread(new Runnable() {
+        VeloExecutors.net(new Runnable() {
             @Override
             public void run() {
                 for (int i = 0; i < urls.size() && !destroyed; i++) {
@@ -567,7 +567,7 @@ public class VeloReaderActivity extends Activity {
                     });
                 }
             }
-        }, "velo-reader-img").start();
+        });
     }
 
     private static Bitmap fetch(String url, String referer, String ua, int targetW) {

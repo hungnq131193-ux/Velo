@@ -1,37 +1,166 @@
-# Velo Browser (`com.netease.cloudmusic`) — v1.0.4
+# Velo Browser
 
-Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động tức thì, lướt web mượt mà, tiết kiệm pin tối đa và không chứa thư viện theo dõi bên thứ ba):
+**Trình duyệt Android nhẹ, mượt, không theo dõi.** APK chưa tới 2 MB, viết bằng Java thuần trên WebView của hệ thống. Không dùng thư viện ngoài, không quảng cáo, không gửi dữ liệu sử dụng.
 
-1. **Giao diện Material 3 gọn nhẹ, Thanh công cụ Cuối trang (Địa chỉ ở trên) & Sao chép liên kết 1 chạm:**
-   - Tuỳ chọn giữ thanh địa chỉ ở đầu trang và đưa thanh công cụ điều hướng 5 nút (**Quay lại, Tiến tới, Trang chủ, Chuyển tab, Menu**) xuống **dưới cuối trang** để thao tác một tay dễ dàng.
-   - Chạm vào thanh địa chỉ hiển thị ngay nút **Sao chép liên kết**, **Chia sẻ** và **Sửa địa chỉ** cùng gợi ý tìm kiếm thông minh, kết hợp vuốt xuống để làm mới trang.
-   - Đăng nhập / đăng xuất **Tài khoản Google & Đồng bộ 2 chiều qua Google Drive** giúp đồng bộ lịch sử tìm kiếm, lịch sử duyệt web và dấu trang liền mạch khi đổi điện thoại mới.
-   - Lưới thẻ chuyển tab 2 cột có ảnh xem trước trực tiếp, tự ngủ đông tab nền cũ tiết kiệm RAM/pin & **Tab Ẩn danh cô lập cookie/dữ liệu trên tiến trình riêng (`:incognito`)**.
-2. **Tăng tốc tải video 4 luồng (YouTube / MP4 / HLS), Vuốt tua mọi trang web & Phát liên tục khi vuốt ra màn hình chính:**
-   - Tải nhanh đa luồng 4 kết nối song song cho **YouTube** (HD 1080p, 720p, 360p, M4A), video MP4 trực tiếp và HLS (`AES-128` / `fMP4`) kèm **thông báo tiến trình `%` & tốc độ `MB/s` trên thanh thông báo Android**.
-   - Vuốt ngang tua nhanh video mượt mà trên mọi trang web (HTML5, Shadow DOM, trình phát nhúng `<iframe>` và trình phát toàn màn hình); giữ video phát liên tục không bị ngắt khi vuốt cử chỉ ra màn hình chính (PiP toàn màn hình & phát nền).
-3. **Chặn quảng cáo mở rộng (~104.000 quy tắc), Chặn Popup / Trang tự nhảy & DNS DoH:**
-   - Tích hợp sẵn bộ lọc quảng cáo chuẩn mở rộng (danh sách chuẩn, bộ lọc tùy chỉnh, EasyList + EasyList tiếng Việt, chống chặn quảng cáo ngược & đào coin) tự cập nhật trực tiếp từ nguồn chính thức, kèm 2 công tắc chuyên dụng **Chặn cửa sổ bật lên (Popup)** và **Chặn trang tự nhảy sang web/ứng dụng khác**; chặn cả yêu cầu đi qua Service Worker của trang.
-   - DNS bảo mật DoH (RFC 8484) chỉ kích hoạt khi mở ứng dụng và tự ngắt hoàn toàn khi thoát ra nền, cùng tính năng cập nhật OTA trực tiếp từ GitHub Releases.
-4. **Kho mật khẩu mã hoá, mở bằng vân tay & hiệu ứng chuyển tiếp đồng bộ:**
-   - Lưu và tự điền mật khẩu trên trang HTTPS; dữ liệu mã hoá AES-256-GCM trên máy, khoá bọc bằng mật khẩu chính (Argon2id) gắn email, mã khôi phục và khoá phần cứng Android Keystore (vân tay). Chỉ điền đúng trang đã lưu.
-   - Mọi lớp giao diện (ô địa chỉ, menu, trình chuyển tab, hộp thoại đáy, chuyển màn hình) dùng chung một bộ thời lượng/đường cong; có tuỳ chọn Đầy đủ / Giảm / Tắt.
-5. **Nghe nhạc, đọc báo & thao tác một tay (1.0.4):**
-   - Hẹn giờ tắt nhạc (15/30/60 phút, hết bài), tốc độ phát, khuếch đại âm lượng 150% có giới hạn chống rè, chế độ chỉ nghe tiếng; nhấn giữ video để xem 2×.
-   - Chế độ đọc sạch (Giấy ấm / Đen OLED / Sáng) kèm đọc bài thành tiếng; lưu trang PDF hoặc bản ngoại tuyến.
-   - Vuốt ngang thanh công cụ để chuyển tab, hoàn tác đóng tab, mở liên kết trong tab nền, chạm để ẩn phần tử khó chịu trên trang.
+| | |
+|---|---|
+| Phiên bản | 1.1.1 |
+| Mã gói | `com.netease.cloudmusic` |
+| Android | 7.0 trở lên (API 24), nhắm tới API 35 |
+| Kích thước | ~1,8 MB |
+| Ngôn ngữ giao diện | Tiếng Việt |
 
-## Build & Kiểm định cục bộ
+Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các bản Velo đều ký cùng một khóa, nên cài đè giữ nguyên dữ liệu. Velo cũng tự báo khi có bản mới.
+
+---
+
+## Tính năng
+
+### Giao diện và thao tác
+- **Màu thanh theo trang web:** thanh địa chỉ, thanh công cụ và thanh trạng thái chuyển màu mượt theo trang đang xem. Chữ và biểu tượng tự đổi sáng/tối cho dễ đọc, trang đã mở trước đó hiện đúng màu ngay. Bật/tắt trong Cài đặt.
+- **Ba kiểu bố cục thanh:** thanh địa chỉ ở trên + công cụ ở dưới, một thanh gộp ở trên, hoặc một thanh gộp ở dưới để dùng một tay.
+- **Tự ẩn thanh khi đọc:** cuộn xuống là thanh trượt đi, vuốt lên là hiện lại. Hoạt động cả với trang cuộn trong khung riêng.
+- **Vuốt thanh công cụ để đổi tab**, hoàn tác đóng tab trong 5 giây, mở liên kết trong tab nền.
+- **Trang chủ "Velo Warp":** nền chiều sâu, hào quang và mưa sao băng vẽ trực tiếp, chữ VELO dạng vector. Hiệu ứng tự dừng khi tiết kiệm pin.
+- **Chuyển động đồng bộ** cho mọi lớp giao diện, có ba mức Đầy đủ / Giảm / Tắt. Giao diện Sáng / Tối / Theo hệ thống.
+- **Menu dạng lưới**, chạm vào phần tử để ẩn nó khỏi trang, tìm trong trang, chế độ xem trang cho máy tính.
+
+### Video và âm nhạc
+- **Trình xem video toàn màn hình**, áp dụng cho mọi trang, kể cả YouTube:
+  - vuốt dọc nửa trái để chỉnh độ sáng, nửa phải để chỉnh âm lượng;
+  - vuốt ngang để tua, có hiện trước thời điểm sẽ tới;
+  - chạm 2 lần để lùi/tới 10 giây;
+  - nút khóa màn hình, xoay và tốc độ phát;
+  - video dọc tự mở màn hình dọc.
+- **YouTube nét:** tự chọn chất lượng cao nhất tới 1080p (dùng dữ liệu di động thì tối đa 720p). Có thể chọn mức trong Cài đặt.
+- **Chế độ YouTube như ứng dụng**, phát nền khi tắt màn hình, hình trong hình (PiP).
+- **Thanh điều khiển nổi** cho video trên trang và trong khung nhúng: tốc độ, tải về, toàn màn hình. Nhấn giữ để xem 2×.
+- **Âm thanh:** hẹn giờ tắt (15/30/60 phút hoặc hết bài), tốc độ phát, khuếch đại âm lượng tới 150% có chống rè, chế độ chỉ nghe tiếng.
+
+### Tải xuống
+- Trình tải riêng của Velo: tệp lớn tải song song 4–8 luồng, đứt mạng thì tải tiếp từ chỗ dừng. Có thông báo tiến độ và tốc độ.
+- Tải video YouTube, MP4 và HLS (AES-128, fMP4).
+- Tải đúng tệp do trang tự tạo (`blob:`, `data:`) với đúng tên trang đặt.
+
+### Chặn quảng cáo và riêng tư
+- **Bộ lọc khoảng 104.000 quy tắc**, tự cập nhật, chạy được với bộ lọc tiếng Việt và quy tắc tùy chỉnh.
+  - Chặn yêu cầu mạng, kể cả yêu cầu qua Service Worker.
+  - Ẩn khung quảng cáo trên trang.
+  - Chặn mã đào coin và mã chống chặn quảng cáo.
+- **Chặn cửa sổ bật lên** và **chặn trang tự nhảy** sang web hoặc ứng dụng khác.
+- **DNS bảo mật (DoH)** chỉ chạy khi Velo đang mở, có nút kiểm tra đường DNS thật.
+- **Tab ẩn danh** chạy trên tiến trình riêng, tách hẳn cookie và dữ liệu.
+- **Kho mật khẩu mã hóa:**
+  - AES-256-GCM, khóa bọc bằng mật khẩu chính (Argon2id) và Android Keystore;
+  - mở bằng vân tay;
+  - chỉ tự điền đúng trang đã lưu.
+- Không telemetry, không cho phép sao lưu dữ liệu ra ngoài, chỉ tin chứng chỉ của hệ thống.
+
+### Đọc và đồng bộ
+- Chế độ đọc sạch (Giấy ấm / Đen OLED / Sáng), đọc bài thành tiếng.
+- Dịch trang, lưu trang ngoại tuyến hoặc PDF.
+- Đăng nhập Google để đồng bộ hai chiều lịch sử, lịch sử tìm kiếm và dấu trang qua Google Drive.
+- Gợi ý tìm kiếm, sao chép hoặc chia sẻ liên kết bằng 1 chạm. Đặt Velo làm trình duyệt mặc định.
+
+### Nhẹ và ổn định
+- **Mở nhanh:** bộ lọc quảng cáo được lưu sẵn dạng chỉ mục nhị phân, các lần mở sau nạp nhanh hơn khoảng 5 lần.
+- **Tải trang nhẹ:** mã chặn quảng cáo và trình phát chỉ gửi vào trang một lần cho mỗi trang. Nếu trang treo ở 100% mà không báo xong, Velo tự gỡ trạng thái đang tải.
+- **Lưu dữ liệu ghi gộp:**
+  - lịch sử, tab và dấu trang được giữ trong bộ nhớ;
+  - chỉ ghi xuống máy theo lô, và ghi ngay khi Velo vào nền.
+- **Tự giải phóng RAM:** khi Android báo thiếu bộ nhớ, tab nền được cho ngủ và bộ nhớ đệm được dọn. Tab đang xem và tab đang phát nhạc được giữ nguyên.
+- **Việc nền chạy qua một bộ điều phối chung,** ưu tiên thấp hơn giao diện.
+- **Báo lỗi khi app tắt đột ngột:** lần mở sau, Velo hỏi bạn có muốn gửi báo cáo lỗi kỹ thuật không.
+
+---
+
+## Cài đặt và cập nhật
+
+1. Tải tệp `Velo-<phiên bản>-vi.apk` ở [Releases](../../releases/latest).
+2. Mở tệp và cho phép cài từ nguồn này nếu Android hỏi.
+3. Bản mới cài đè lên bản cũ, dữ liệu được giữ nguyên.
+
+## Tự build
+
+Cần JDK 17 và Android SDK (platform 35, build-tools có `aapt2`, `d8`, `zipalign`, `apksigner`).
 
 ```bash
-python3 -B build_velo_apk.py
-python3 -B verify_velo_apk.py
+python3 -B build_velo_apk.py     # chạy toàn bộ test JVM, rồi biên dịch, đóng gói và ký
+python3 -B verify_velo_apk.py    # 8 bước kiểm định APK
 ```
 
-## Cấu hình Ký phát hành trên GitHub Secrets
+APK nằm ở `out/Velo-<VERSION>-vi.apk`.
 
-Thêm 4 khóa bí mật vào **Settings → Secrets and variables → Actions** trên GitHub để workflow tự động ký và xuất bản GitHub Releases:
-- `VELO_KEYSTORE_BASE64`: Nội dung base64 của keystore phát hành.
-- `VELO_KEYSTORE_PASSWORD`: Mật khẩu mở keystore.
-- `VELO_KEY_ALIAS`: Tên alias khóa ký.
-- `VELO_KEY_PASSWORD`: Mật khẩu khóa ký.
+- **Ký phát hành:** đặt các biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi build.
+- **Không có khóa:** APK được ký bằng khóa tạm. Bản này chỉ để thử, không cài đè được lên bản chính thức.
+
+### Các bước kiểm định (`verify_velo_apk.py`)
+1. Chữ ký APK v2/v3 hợp lệ.
+2. Mã gói và phiên bản khớp với `VERSION`.
+3. Dung lượng dưới 2 MB.
+4. Manifest an toàn (không sao lưu, chỉ tin chứng chỉ hệ thống, không telemetry).
+5. Đủ biểu tượng ở mọi mật độ màn hình.
+6. `classes.dex` và bộ lọc quảng cáo hợp lệ.
+7. Không có lỗi bị nuốt im lặng, không emoji, không `innerHTML` trong mã nguồn.
+8. Không có khóa ký hay mật khẩu trong kho mã.
+
+## Phát hành tự động
+
+Workflow `.github/workflows/android.yml` chạy khi có push lên `main`, tag `v*`, pull request hoặc khi chạy tay:
+
+- Build, chạy test và kiểm định APK.
+- Đính kèm APK vào lượt chạy.
+- Push lên `main` hoặc tag mới: tạo hoặc cập nhật GitHub Release `v<VERSION>`. Nội dung release lấy từ `CHANGELOG.md`.
+
+Thêm 4 secret trong **Settings → Secrets and variables → Actions**:
+
+| Secret | Nội dung |
+|---|---|
+| `VELO_KEYSTORE_BASE64` | Keystore phát hành mã hóa base64 |
+| `VELO_KEYSTORE_PASSWORD` | Mật khẩu keystore |
+| `VELO_KEY_ALIAS` | Alias khóa ký |
+| `VELO_KEY_PASSWORD` | Mật khẩu khóa ký |
+
+Nếu chưa có secret, CI vẫn build và kiểm định nhưng không phát hành.
+
+**Ra bản mới:**
+1. Tăng số trong `VERSION`.
+2. Thay `CHANGELOG.md` bằng mục của phiên bản mới (chỉ giữ phiên bản mới nhất).
+3. Push lên `main`.
+
+## Cấu trúc mã nguồn
+
+```
+app/
+  AndroidManifest.xml
+  src/com/netease/cloudmusic/   mã Java (mỗi tính năng một lớp riêng)
+  test/com/netease/cloudmusic/  test JVM (chạy bằng java -ea, không cần máy ảo)
+  res/                          tài nguyên giao diện, biểu tượng
+  assets/                       bộ lọc quảng cáo, logo chữ VELO (SVG)
+docs/ARCHITECTURE.md            sơ đồ các phần và quy tắc khi thêm tính năng
+scripts/                        sinh biểu tượng từ ảnh gốc trong scripts/brand
+build_velo_apk.py               build + test + ký
+verify_velo_apk.py              kiểm định APK
+```
+
+Màn hình trình duyệt (`VeloBrowserActivity`) chỉ điều phối. Mỗi phần có lớp riêng, ví dụ:
+- `PageTintController`: màu theo trang;
+- `FullscreenVideoLayer`: video toàn màn hình;
+- `BarsAutoHider`: tự ẩn thanh;
+- `MemoryGuard`: giải phóng RAM;
+- `VeloExecutors`: luồng nền;
+- `BrowserStorage`: lưu dữ liệu.
+
+Xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) trước khi sửa hoặc thêm tính năng.
+
+## Quy tắc đóng góp
+
+- Không thêm thư viện ngoài. Giữ APK dưới 2 MB.
+- Không tạo `new Thread(...)` hay pool riêng: dùng `VeloExecutors` (có test kiểm tra).
+- Không nuốt lỗi im lặng: mọi `catch` phải ghi log hoặc xử lý.
+- Phần logic thuần (tính toán, phân tích) đặt trong lớp không phụ thuộc Android, để kiểm bằng test JVM.
+- Mỗi thay đổi kèm test và phải qua `build_velo_apk.py` lẫn `verify_velo_apk.py`.
+
+## Ủng hộ
+
+Nếu thấy Velo hữu ích, bạn có thể ủng hộ tác giả bằng nút **Ủng hộ** trên trang chủ hoặc trong Cài đặt (VietQR).

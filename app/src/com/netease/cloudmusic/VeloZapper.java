@@ -286,7 +286,7 @@ public final class VeloZapper {
 
     private void saveRuleAsync(final String rule) {
         final android.content.Context app = act.getApplicationContext();
-        new Thread(new Runnable() {
+        VeloExecutors.io(new Runnable() {
             @Override
             public void run() {
                 synchronized (VeloZapper.class) {
@@ -306,18 +306,18 @@ public final class VeloZapper {
                     }
                 });
             }
-        }, "velo-zap-save").start();
+        });
     }
 
     static void removeRuleAsync(final android.content.Context app, final String rule) {
-        new Thread(new Runnable() {
+        VeloExecutors.io(new Runnable() {
             @Override
             public void run() {
                 synchronized (VeloZapper.class) {
                     ShieldsEngine.saveCustomRules(app, removeRule(ShieldsEngine.readCustomRules(app), rule));
                 }
             }
-        }, "velo-zap-undo").start();
+        });
     }
 
     static String unquote(String v) {

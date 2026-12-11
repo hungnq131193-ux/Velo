@@ -68,11 +68,7 @@ public final class VeloVideoBridge {
         boolean isPipCropMode();
     }
 
-    public interface FullscreenWebViewProvider {
-        WebView getActiveWebView();
-    }
-
-    private static final class TabMediaState {
+    static final class TabMediaState {
         volatile String bridgeToken = JsBridgeGuard.newSessionToken();
         volatile String originKey = "";
         volatile String normPageKey = "";
@@ -289,8 +285,20 @@ public final class VeloVideoBridge {
         boolean barOn = VeloConfig.isVideoBarEnabled(ctx);
         boolean bgOn = VeloConfig.isBgPlayEnabled(ctx);
         String shieldJs = ShieldsScriptlets.getPageScriptlet(ctx);
-        return VeloVideoScriptBuilder.buildContentScript(token, barOn, bgOn, shieldJs);
+        String key = token + '|' + barOn + '|' + bgOn + '|' + shieldJs.hashCode() + '|' + shieldJs.length();
+        synchronized (CONTENT_SCRIPT_LOCK) {
+            if (!key.equals(contentScriptKey)) {
+                contentScript = VeloVideoScriptBuilder.buildContentScript(token, barOn, bgOn, shieldJs);
+                contentScriptKey = key;
+            }
+            return contentScript;
+        }
     }
+
+    /** The ~40 KB content script only changes with the tab token / settings: build it once per change. */
+    private static final Object CONTENT_SCRIPT_LOCK = new Object();
+    private static String contentScriptKey;
+    private static String contentScript;
 
     /** Sub-frame script (embedded players), registered once per WebView as a document-start script. */
     public static String buildFrameScript(Context ctx) {
@@ -514,94 +522,12 @@ public final class VeloVideoBridge {
                 st.pipTransitionActive);
     }
 
-    public static FrameLayout createFullscreenVideoContainer(final Context ctx,
-                                                             final FullscreenWebViewProvider provider) {
-        return new FrameLayout(ctx) {
-            private boolean fsCand = false;
-            private boolean fsSeeking = false;
-            private float downX = 0f;
-            private float downY = 0f;
-            private int pendingSteps = 0;
-
-            @Override
-            public boolean dispatchTouchEvent(MotionEvent ev) {
-                if (ev == null) {
-                    return super.dispatchTouchEvent(ev);
-                }
-                WebView wv = provider != null ? provider.getActiveWebView() : null;
-                TabMediaState st = wv != null ? STATES.get(wv) : null;
-                int a = ev.getActionMasked();
-                int slopX = VeloTheme.dp(ctx, 22);
-                int slopY = VeloTheme.dp(ctx, 14);
-
-                if (a == MotionEvent.ACTION_DOWN) {
-                    fsSeeking = false;
-                    pendingSteps = 0;
-                    downX = ev.getX();
-                    downY = ev.getY();
-                    int h = getHeight();
-                    fsCand = h > VeloTheme.dp(ctx, 120)
-                            && downY > VeloTheme.dp(ctx, 20)
-                            && downY < (h - VeloTheme.dp(ctx, 56));
-                    return super.dispatchTouchEvent(ev);
-                }
-                if (a == MotionEvent.ACTION_POINTER_DOWN) {
-                    fsCand = false;
-                    if (fsSeeking) {
-                        fsSeeking = false;
-                        hideNativeSeekHud(ctx, 100L);
-                    }
-                    return super.dispatchTouchEvent(ev);
-                }
-                if (a == MotionEvent.ACTION_MOVE) {
-                    if (!fsCand || (st != null && st.jsSeekClaimed)) {
-                        fsCand = false;
-                        return super.dispatchTouchEvent(ev);
-                    }
-                    float dx = ev.getX() - downX;
-                    float dy = ev.getY() - downY;
-                    if (!fsSeeking) {
-                        if (Math.abs(dy) > slopY && Math.abs(dy) > Math.abs(dx)) {
-                            fsCand = false;
-                            return super.dispatchTouchEvent(ev);
-                        }
-                        if (Math.abs(dx) > slopX && Math.abs(dx) > Math.abs(dy) * 1.35f) {
-                            fsSeeking = true;
-                            MotionEvent cancel = MotionEvent.obtain(ev);
-                            cancel.setAction(MotionEvent.ACTION_CANCEL);
-                            super.dispatchTouchEvent(cancel);
-                            cancel.recycle();
-                        } else {
-                            return super.dispatchTouchEvent(ev);
-                        }
-                    }
-                    float w = Math.max((float) VeloTheme.dp(ctx, 240), (float) getWidth());
-                    int steps = Math.max(-24, Math.min(24, Math.round((dx / w) * 12f)));
-                    pendingSteps = steps;
-                    int sec = steps * 5;
-                    showNativeSeekHud(ctx, (sec >= 0 ? "Tua +" : "Tua ") + sec + "s");
-                    return true;
-                }
-                if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    if (fsSeeking) {
-                        int commit = (a == MotionEvent.ACTION_UP) ? pendingSteps : 0;
-                        fsSeeking = false;
-                        fsCand = false;
-                        pendingSteps = 0;
-                        hideNativeSeekHud(ctx, 500L);
-                        if (commit != 0 && wv != null) {
-                            dispatchIframeSeekKeys(wv, commit);
-                        }
-                        return true;
-                    }
-                    fsCand = false;
-                }
-                return super.dispatchTouchEvent(ev);
-            }
-        };
+    /** Media state of a tab's WebView (null when the page has no video script yet). */
+    static TabMediaState stateFor(WebView webView) {
+        return webView != null ? STATES.get(webView) : null;
     }
 
-    private static void dispatchIframeSeekKeys(WebView webView, int steps) {
+    static void dispatchIframeSeekKeys(WebView webView, int steps) {
         if (webView == null || steps == 0) {
             return;
         }

@@ -329,7 +329,7 @@ public class VeloShieldsActivity extends Activity {
 
     private void triggerOnlineUpdate() {
         Toast.makeText(this, "Đang tải bộ lọc mới...", Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
+        VeloExecutors.net(new Runnable() {
             @Override
             public void run() {
                 final int count = ShieldsEngine.updateListsOnlineSync(VeloShieldsActivity.this);
@@ -345,7 +345,7 @@ public class VeloShieldsActivity extends Activity {
                     }
                 });
             }
-        }, "VeloShieldsUpdate").start();
+        });
     }
 
     private void showCustomRulesDialog() {

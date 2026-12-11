@@ -66,7 +66,7 @@ public final class VeloFileDownloader {
         Toast.makeText(ctx, "Đang tải xuống: " + guessedName, Toast.LENGTH_SHORT).show();
 
         final Handler ui = new Handler(Looper.getMainLooper());
-        Thread worker = new Thread(new Runnable() {
+        Thread worker = VeloExecutors.newThread("VeloFileDl", new Runnable() {
             @Override
             public void run() {
                 try {
@@ -112,7 +112,7 @@ public final class VeloFileDownloader {
                     }
                 });
             }
-        }, "VeloFileDl");
+        });
         worker.setDaemon(true);
         worker.start();
     }

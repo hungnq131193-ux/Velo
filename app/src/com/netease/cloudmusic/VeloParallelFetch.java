@@ -87,7 +87,7 @@ final class VeloParallelFetch {
         final Part p0 = new Part(ch, 0L, part0End, first, opener, done, cancel, failure, total, progress, live);
         final java.util.List<Part> all = new java.util.ArrayList<Part>();
         all.add(p0);
-        Thread t0 = new Thread(p0, "VeloDl-0");
+        Thread t0 = VeloExecutors.newThread("VeloDl-0", p0);
         t0.setDaemon(true);
         t0.setPriority(Thread.NORM_PRIORITY - 1);
         t0.start();
@@ -108,7 +108,7 @@ final class VeloParallelFetch {
                             opener, done, cancel, failure, total, progress, live);
                     live.incrementAndGet();
                     all.add(p);
-                    extra[i - 1] = new Thread(p, "VeloDl-" + i);
+                    extra[i - 1] = VeloExecutors.newThread("VeloDl-" + i, p);
                     extra[i - 1].setDaemon(true);
                     extra[i - 1].setPriority(Thread.NORM_PRIORITY - 1);
                     extra[i - 1].start();

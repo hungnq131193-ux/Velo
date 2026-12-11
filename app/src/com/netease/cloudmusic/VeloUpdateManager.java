@@ -381,7 +381,7 @@ public final class VeloUpdateManager {
         Toast.makeText(act, "Đang kiểm tra bản cập nhật từ GitHub...", Toast.LENGTH_SHORT).show();
         final Handler ui = new Handler(Looper.getMainLooper());
 
-        Thread t = new Thread(new Runnable() {
+        Thread t = VeloExecutors.newThread("VeloOtaCheck", new Runnable() {
             @Override
             public void run() {
                 try {
@@ -409,7 +409,7 @@ public final class VeloUpdateManager {
                     }
                 });
             }
-        }, "VeloOtaCheck");
+        });
         t.setDaemon(true);
         t.start();
     }
@@ -495,7 +495,7 @@ public final class VeloUpdateManager {
         }
         final String curVer = getCurrentInstalledVersion(act);
         final Handler ui = new Handler(Looper.getMainLooper());
-        Thread t = new Thread(new Runnable() {
+        Thread t = VeloExecutors.newThread("VeloOtaAutoCheck", new Runnable() {
             @Override
             public void run() {
                 try {
@@ -535,7 +535,7 @@ public final class VeloUpdateManager {
                     }
                 });
             }
-        }, "VeloOtaAutoCheck");
+        });
         t.setDaemon(true);
         t.start();
     }
@@ -806,7 +806,7 @@ public final class VeloUpdateManager {
                 .create();
         progressDlg.show();
 
-        Thread dlThread = new Thread(new Runnable() {
+        Thread dlThread = VeloExecutors.newThread("VeloOtaDownload", new Runnable() {
             @Override
             public void run() {
                 File targetFile = VeloOtaFileProvider.getTargetApkFile(act.getApplicationContext());
@@ -844,7 +844,7 @@ public final class VeloUpdateManager {
                     }
                 });
             }
-        }, "VeloOtaDownload");
+        });
         dlThread.setDaemon(true);
         dlThread.start();
     }

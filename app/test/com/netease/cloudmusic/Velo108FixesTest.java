@@ -173,7 +173,7 @@ public class Velo108FixesTest {
     }
 
     private static void testDesktopViewportOverride() {
-        String js = VeloBrowserActivity.buildDesktopViewportJs(VeloBrowserActivity.DESKTOP_VIEWPORT_WIDTH);
+        String js = VeloDesktopMode.buildDesktopViewportJs(VeloDesktopMode.DESKTOP_VIEWPORT_WIDTH);
         assert js.contains("width=1024") && js.contains("meta[name=") && js.contains("MutationObserver");
         assert js.contains("__veloDeskVp") : "Must be idempotent across repeated injections";
     }
@@ -243,9 +243,9 @@ public class Velo108FixesTest {
 
     private static void testDesktopFitUsesRealPageWidth() {
         // 1080px screen, 1320px-wide desktop site: zoom must fit 1320, not just the 1024 viewport.
-        float s = VeloBrowserActivity.computeDesktopFitScale(1080, 1320);
+        float s = VeloDesktopMode.computeDesktopFitScale(1080, 1320);
         assert Math.abs(s - 1080f / 1320f) < 0.001f : "scale " + s;
-        assert Math.abs(VeloBrowserActivity.computeDesktopFitScale(1080, 600) - 1080f / 1024f) < 0.001f
+        assert Math.abs(VeloDesktopMode.computeDesktopFitScale(1080, 600) - 1080f / 1024f) < 0.001f
                 : "Never narrower than the desktop viewport";
     }
 

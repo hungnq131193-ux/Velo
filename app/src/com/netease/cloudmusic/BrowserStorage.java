@@ -84,16 +84,19 @@ public final class BrowserStorage {
     private static final long TOMBSTONE_TTL_MS = 180L * 24L * 3600L * 1000L;
 
     /** Single background thread for disk writes requested from the UI thread. */
-    private static final java.util.concurrent.ExecutorService IO =
-            java.util.concurrent.Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
-                @Override
-                public Thread newThread(Runnable r) {
-                    Thread t = new Thread(r, "VeloStorageIO");
-                    t.setDaemon(true);
-                    t.setPriority(Thread.NORM_PRIORITY - 1);
-                    return t;
-                }
-            });
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor IO = newStorageThread();
+
+    private static java.util.concurrent.ScheduledThreadPoolExecutor newStorageThread() {
+        java.util.concurrent.ScheduledThreadPoolExecutor ex = new java.util.concurrent.ScheduledThreadPoolExecutor(1,
+                new java.util.concurrent.ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        return VeloExecutors.newThread("VeloStorageIO", r);
+                    }
+                });
+        ex.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+        return ex;
+    }
     private static final java.util.concurrent.atomic.AtomicReference<Object[]> PENDING_TABS =
             new java.util.concurrent.atomic.AtomicReference<Object[]>(null);
 
@@ -354,14 +357,8 @@ public final class BrowserStorage {
 
     public void clearHistory() {
         synchronized (LOCK) {
-            File f = new File(baseDir, "velo_history.tsv");
-            if (f.exists() && !f.delete()) {
-                writeLinesAtomic(f, Collections.<String>emptyList());
-            }
-            File sf = new File(baseDir, "velo_searches.tsv");
-            if (sf.exists() && !sf.delete()) {
-                writeLinesAtomic(sf, Collections.<String>emptyList());
-            }
+            writeLinesAtomic(new File(baseDir, "velo_history.tsv"), Collections.<String>emptyList());
+            writeLinesAtomic(new File(baseDir, "velo_searches.tsv"), Collections.<String>emptyList());
             addTombstone(new Tombstone(Tombstone.KIND_HISTORY_CLEAR_ALL, "", System.currentTimeMillis()));
         }
     }
@@ -999,10 +996,7 @@ public final class BrowserStorage {
             if (baseDir == null) {
                 return;
             }
-            File f = new File(baseDir, "velo_downloads.tsv");
-            if (f.exists() && !f.delete()) {
-                writeLinesAtomic(f, Collections.<String>emptyList());
-            }
+            writeLinesAtomic(new File(baseDir, "velo_downloads.tsv"), Collections.<String>emptyList());
         }
     }
 
@@ -1071,9 +1065,57 @@ public final class BrowserStorage {
         }
     }
 
+    // ------------------------------------------------------------------ cached files + write-behind
+    //
+    // Every list (history, searches, bookmarks, downloads, tombstones…) used to be re-read from disk and
+    // re-written with fsync on every change. Now each file is read once and kept in memory; a change
+    // updates memory at once and is written to disk FLUSH_DELAY_MS later, so a burst of visits / title
+    // updates costs one write. flushPending() writes everything right away (app goes to the background).
+    // A file changed on disk by another process (incognito reads, sync) is noticed by its size/mtime.
+
+    static final long FLUSH_DELAY_MS = 800L;
+
+    private static final class CachedFile {
+        final File file;
+        List<String> lines;
+        long length;
+        long modified;
+        boolean dirty;
+
+        CachedFile(File file) {
+            this.file = file;
+        }
+    }
+
+    private static final Object FILE_LOCK = new Object();
+    private static final Map<String, CachedFile> FILES = new java.util.HashMap<String, CachedFile>();
+    private static java.util.concurrent.ScheduledFuture<?> pendingFlush;
+
     private static List<String> readLines(File f) {
+        if (f == null) {
+            return new ArrayList<String>();
+        }
+        synchronized (FILE_LOCK) {
+            CachedFile c = FILES.get(f.getAbsolutePath());
+            if (c != null && (c.dirty || (f.length() == c.length && f.lastModified() == c.modified))) {
+                return new ArrayList<String>(c.lines);
+            }
+            List<String> lines = readLinesFromDisk(f);
+            if (c == null) {
+                c = new CachedFile(f);
+                FILES.put(f.getAbsolutePath(), c);
+            }
+            c.lines = lines;
+            c.length = f.length();
+            c.modified = f.lastModified();
+            c.dirty = false;
+            return new ArrayList<String>(lines);
+        }
+    }
+
+    private static List<String> readLinesFromDisk(File f) {
         List<String> out = new ArrayList<String>();
-        if (f == null || !f.isFile()) {
+        if (!f.isFile()) {
             return out;
         }
         try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
@@ -1087,6 +1129,86 @@ public final class BrowserStorage {
             VeloLog.w(TAG, "Failed reading " + f.getName(), e);
         }
         return out;
+    }
+
+    /** Writes every changed file now (call when the app leaves the foreground or memory is low). */
+    public static void flushPending() {
+        List<CachedFile> dirty = new ArrayList<CachedFile>();
+        synchronized (FILE_LOCK) {
+            if (pendingFlush != null) {
+                pendingFlush.cancel(false);
+                pendingFlush = null;
+            }
+            for (CachedFile c : FILES.values()) {
+                if (c.dirty) {
+                    dirty.add(c);
+                }
+            }
+        }
+        for (CachedFile c : dirty) {
+            flushOne(c);
+        }
+    }
+
+    /** {@link #flushPending()} on the storage thread (never blocks the UI). */
+    public static void flushPendingAsync() {
+        IO.execute(new Runnable() {
+            @Override
+            public void run() {
+                flushPending();
+            }
+        });
+    }
+
+    /** Drops the in-memory copies (after flushing). Used when memory is low. */
+    public static void trimMemory() {
+        flushPending();
+        synchronized (FILE_LOCK) {
+            java.util.Iterator<CachedFile> it = FILES.values().iterator();
+            while (it.hasNext()) {
+                if (!it.next().dirty) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
+    private static final Object WRITE_LOCK = new Object();
+
+    private static void flushOne(CachedFile c) {
+        synchronized (WRITE_LOCK) {
+            flushOneLocked(c);
+        }
+    }
+
+    private static void flushOneLocked(CachedFile c) {
+        List<String> snapshot;
+        synchronized (FILE_LOCK) {
+            if (!c.dirty) {
+                return;
+            }
+            snapshot = c.lines;
+            c.dirty = false;
+        }
+        writeLinesToDisk(c.file, snapshot);
+        synchronized (FILE_LOCK) {
+            if (!c.dirty) {
+                c.length = c.file.length();
+                c.modified = c.file.lastModified();
+            }
+        }
+    }
+
+    private static void scheduleFlushLocked() {
+        if (pendingFlush != null && !pendingFlush.isDone()) {
+            return;
+        }
+        pendingFlush = IO.schedule(new Runnable() {
+            @Override
+            public void run() {
+                flushPending();
+            }
+        }, FLUSH_DELAY_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     private static final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong> GENERATIONS =
@@ -1124,6 +1246,19 @@ public final class BrowserStorage {
             return;
         }
         bumpGeneration(target.getName());
+        synchronized (FILE_LOCK) {
+            CachedFile c = FILES.get(target.getAbsolutePath());
+            if (c == null) {
+                c = new CachedFile(target);
+                FILES.put(target.getAbsolutePath(), c);
+            }
+            c.lines = Collections.unmodifiableList(new ArrayList<String>(lines));
+            c.dirty = true;
+            scheduleFlushLocked();
+        }
+    }
+
+    private static void writeLinesToDisk(File target, List<String> lines) {
         File parent = target.getParentFile();
         if (parent != null && !parent.exists() && !parent.mkdirs()) {
             VeloLog.i(TAG, "Parent dir exists check: " + parent);

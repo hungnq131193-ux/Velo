@@ -349,12 +349,12 @@ public class VeloDnsVpnService extends VpnService {
             RUNNING.set(true);
 
             final ParcelFileDescriptor activePfd = pfd;
-            this.readerThread = new Thread(new Runnable() {
+            this.readerThread = VeloExecutors.newThread("VeloSecureDns-TunReader", new Runnable() {
                 @Override
                 public void run() {
                     runTunLoop(activePfd);
                 }
-            }, "VeloSecureDns-TunReader");
+            });
             this.readerThread.setDaemon(true);
             this.readerThread.start();
         } catch (PackageManager.NameNotFoundException | RuntimeException e) {

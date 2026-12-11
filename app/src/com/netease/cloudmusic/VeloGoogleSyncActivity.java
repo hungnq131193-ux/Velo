@@ -392,7 +392,7 @@ public class VeloGoogleSyncActivity extends Activity {
 
     private void triggerManualCloudSync() {
         Toast.makeText(this, "Đang sao lưu lên Google Drive...", Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
+        VeloExecutors.net(new Runnable() {
             @Override
             public void run() {
                 final boolean cloudOk = VeloGoogleSyncManager.syncNowBlocking(VeloGoogleSyncActivity.this, storage);
@@ -411,7 +411,7 @@ public class VeloGoogleSyncActivity extends Activity {
                     }
                 });
             }
-        }, "VeloManualCloudSync").start();
+        });
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -805,7 +805,7 @@ public class VeloGoogleSyncActivity extends Activity {
         if (requestCode == REQ_BIND_NEW_DRIVE_SYNC || requestCode == REQ_RESTORE_EXISTING_DRIVE_SYNC) {
             VeloGoogleSyncManager.bindCloudDriveUri(this, uri);
             final boolean isRestore = (requestCode == REQ_RESTORE_EXISTING_DRIVE_SYNC);
-            new Thread(new Runnable() {
+            VeloExecutors.net(new Runnable() {
                 @Override
                 public void run() {
                     final boolean ok = VeloGoogleSyncManager.syncNowBlocking(VeloGoogleSyncActivity.this, storage);
@@ -829,7 +829,7 @@ public class VeloGoogleSyncActivity extends Activity {
                         }
                     });
                 }
-            }, "VeloBindCloudDrive").start();
+            });
         }
     }
 
