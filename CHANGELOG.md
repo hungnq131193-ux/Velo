@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.0.5 (2026-12-11)
+
+Biểu tượng mới:
+- Logo Velo mới (nền đá cẩm thạch đen, chữ VELO) cho biểu tượng ứng dụng, biểu tượng tròn, biểu tượng thích ứng, trang tab mới, lối tắt màn hình chính và danh sách ứng dụng gần đây.
+- Lối tắt Velo đã ghim từ bản cũ tự đổi sang logo mới.
+
+Menu ⋮:
+- Dạng lưới biểu tượng 4 cột thay cho danh sách dọc; mục đang bật (trang cho máy tính, làm tối trang, đang dịch) được tô màu, số quảng cáo đã chặn hiện trên biểu tượng.
+
+Video:
+- Trình phát nhúng trong khung của trang khác (đa số trang xem phim) giờ cũng có nhấn giữ 2×, vuốt tua, thanh nổi (tốc độ, tải về, toàn màn hình) và được nhận diện để tải.
+- Tải video gửi đúng trang gốc của trình phát, đỡ lỗi bị từ chối tải.
+- Nút toàn màn hình trên thanh nổi dùng toàn màn hình của chính trang nên phát được mọi định dạng trang phát được.
+- Trình phát Cinema gặp luồng không đọc được thì tự quay về phát tiếp trên trang tại đúng vị trí, không còn báo lỗi giải mã.
+
+Tải lại trang:
+- Sửa lỗi app tự tắt rồi mở lại (và tải lại mọi trang) khi DNS bảo mật đang bật: dịch vụ DNS đóng kết nối ngay trên luồng giao diện.
+- Khi hệ thống tắt bộ hiển thị trang để lấy bộ nhớ, Velo dựng lại đúng tab đó thay vì cả app bị tắt.
+- Mở lại app sau khi hệ thống dọn bộ nhớ: về đúng tab đang xem, giữ lịch sử Quay lại, không mở thêm tab trùng với liên kết lúc đầu.
+- Tab được khôi phục (mở lại app, tab nền bị cho ngủ) lấy trang từ bộ nhớ đệm nếu có, không tải lại toàn bộ từ mạng. Máy nhiều RAM giữ 6 tab chạy nền thay vì 4.
+
+DNS bảo mật:
+- Nút kiểm tra giờ kiểm tra đúng đường DNS mà trang web dùng (trước đây chỉ thử kết nối tới nhà cung cấp nên có thể báo thành công dù DNS bảo mật chưa chạy).
+- Thêm nút mở trang kiểm tra của Cloudflare; thẻ DNS ở trang tab mới báo "Chưa chạy" khi đã bật nhưng chưa hoạt động.
+
 ## v1.0.4 (2026-12-11)
 
 Nghe nhạc & xem video (⋮ → "Âm thanh & phát nhạc"):

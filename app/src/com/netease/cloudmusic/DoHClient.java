@@ -333,11 +333,35 @@ public final class DoHClient {
         return readHttpResponse(conn.in);
     }
 
+    /**
+     * Closes pooled connections on a worker thread: closing a TLS socket writes close_notify, which is
+     * network I/O and crashed the app (NetworkOnMainThreadException) when the service reloaded its client.
+     */
     public void closeAll() {
+        final java.util.List<PooledTlsConn> drained = new java.util.ArrayList<PooledTlsConn>();
         PooledTlsConn c;
         while ((c = dohPool.poll()) != null) {
-            c.close();
+            drained.add(c);
         }
+        if (drained.isEmpty()) {
+            return;
+        }
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                for (PooledTlsConn conn : drained) {
+                    conn.close();
+                }
+            }
+        }, "VeloDoH-close");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** True when this client talks to the same DoH endpoint (no need to rebuild it). */
+    public boolean sameEndpoint(SecureDnsConfig.Endpoint other) {
+        return other != null && endpoint.host.equals(other.host) && endpoint.port == other.port
+                && endpoint.path.equals(other.path);
     }
 
     private static void closeSocketSafely(Socket s) {

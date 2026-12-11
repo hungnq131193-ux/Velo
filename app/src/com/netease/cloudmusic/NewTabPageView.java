@@ -161,21 +161,26 @@ public final class NewTabPageView extends ScrollView {
         container.addView(topAccountRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Brand: gradient logo mark + wordmark
+        // Brand: the Velo logo tile (dark marble + "VELO"), drawn from resources/drawable-nodpi.
         LinearLayout brandRow = new LinearLayout(ctx);
         brandRow.setOrientation(LinearLayout.HORIZONTAL);
         brandRow.setGravity(Gravity.CENTER);
-        TextView mark = VeloTheme.text(ctx, "V", 36f, 0xFFFFFFFF, true);
-        mark.setGravity(Gravity.CENTER);
-        mark.setBackground(VeloTheme.gradient(0xFF3557E8, 0xFF7B5CF0, VeloTheme.dp(ctx, 20)));
+        android.widget.ImageView mark = new android.widget.ImageView(ctx);
+        mark.setImageResource(ctx.getResources().getIdentifier("velo_logo", "drawable", ctx.getPackageName()));
+        mark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        mark.setContentDescription("Velo");
         if (android.os.Build.VERSION.SDK_INT >= 21) {
+            final float corner = VeloTheme.dp(ctx, 22);
+            mark.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override
+                public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), corner);
+                }
+            });
+            mark.setClipToOutline(true);
             mark.setElevation(VeloTheme.dp(ctx, 6));
         }
-        brandRow.addView(mark, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 66), VeloTheme.dp(ctx, 66)));
-        TextView brand = VeloTheme.text(ctx, "Velo", 46f, VeloTheme.textPrimary(ctx, false), true);
-        brand.setLetterSpacing(-0.02f);
-        brand.setPadding(VeloTheme.dp(ctx, 16), 0, 0, 0);
-        brandRow.addView(brand);
+        brandRow.addView(mark, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 92), VeloTheme.dp(ctx, 92)));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = VeloTheme.dp(ctx, 30);

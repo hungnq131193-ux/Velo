@@ -87,7 +87,19 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private static final int REQ_VOICE_SEARCH = 4101;
     private static final int REQ_FILE_CHOOSER = 4102;
-    private static final int MAX_LIVE_WEBVIEWS = 4;
+    private static final int MAX_LIVE_WEBVIEWS_DEFAULT = 4;
+    /** Phones with a large app heap keep more background tabs alive (fewer reloads on tab switch). */
+    private int maxLiveWebViews() {
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (am != null && !am.isLowRamDevice() && am.getMemoryClass() >= 256) {
+                return 6;
+            }
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "memory class read skipped", e);
+        }
+        return MAX_LIVE_WEBVIEWS_DEFAULT;
+    }
 
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
@@ -119,6 +131,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean ytDark;
         /** Scroll position to restore once the page has loaded (undo of a closed tab). */
         int pendingScrollY;
+        /** Back/forward history saved when the tab's WebView was released (hibernate, process death). */
+        Bundle webState;
+        /** The next load may come from the HTTP cache without revalidation (restore, not a fresh visit). */
+        boolean cacheFirst;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -271,9 +287,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         registerPipReceiver();
         VeloVideoBridge.syncBrowserPipState(this, null, null);
 
-        restoreOrInitTabs(getIntent());
+        pendingTabStates = savedInstanceState != null && !isIncognitoMode()
+                ? savedInstanceState.getBundle(KEY_TAB_STATES) : null;
+        pendingActiveTabId = savedInstanceState != null ? savedInstanceState.getString(KEY_ACTIVE_TAB_ID) : null;
+        // A recreated activity gets its original launch intent again: that link was already opened.
+        restoreOrInitTabs(savedInstanceState != null ? null : getIntent());
+        pendingTabStates = null;
         if (savedInstanceState == null && !isIncognitoMode()) {
             VeloHomeShortcut.offerOnce(this);
+        } else {
+            VeloHomeShortcut.applyTaskIcon(this);
         }
     }
 
@@ -1124,12 +1147,75 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         return flags;
     }
 
+    private static final String KEY_TAB_STATES = "velo_tab_states";
+    private static final String KEY_ACTIVE_TAB_ID = "velo_active_tab";
+    private String pendingActiveTabId;
+    /** Saved WebView histories handed from onCreate's bundle to restoreOrInitTabs. */
+    private Bundle pendingTabStates;
+    /** Stay well under the ~1 MB binder limit for the whole saved instance state. */
+    private static final int MAX_SAVED_TAB_STATE_BYTES = 400 * 1024;
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (isIncognitoMode()) {
+            return;
+        }
+        Bundle all = new Bundle();
+        int total = 0;
+        // Active tab first: it is the one the user comes back to.
+        List<BrowserTab> order = new ArrayList<BrowserTab>(tabs);
+        BrowserTab act = activeTab();
+        if (act != null) {
+            order.remove(act);
+            order.add(0, act);
+        }
+        for (BrowserTab t : order) {
+            Bundle b = t.webState;
+            if (t.webView != null) {
+                try {
+                    Bundle live = new Bundle();
+                    if (t.webView.saveState(live) != null) {
+                        b = live;
+                    }
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "saveState for instance state skipped", e);
+                }
+            }
+            if (b == null) {
+                continue;
+            }
+            android.os.Parcel parcel = android.os.Parcel.obtain();
+            int size;
+            try {
+                b.writeToParcel(parcel, 0);
+                size = parcel.dataSize();
+            } finally {
+                parcel.recycle();
+            }
+            if (total + size > MAX_SAVED_TAB_STATE_BYTES) {
+                continue;
+            }
+            total += size;
+            all.putBundle(t.id, b);
+        }
+        outState.putBundle(KEY_TAB_STATES, all);
+        if (act != null) {
+            outState.putString(KEY_ACTIVE_TAB_ID, act.id);
+        }
+        VeloLog.i(TAG, "saved tab histories: " + all.size() + " (" + total + " bytes)");
+    }
+
     private void restoreOrInitTabs(Intent launchIntent) {
         String incomingUrl = extractIntentUrl(launchIntent);
         if (!isIncognitoMode()) {
             List<BrowserStorage.TabState> saved = storage.loadTabs();
             for (BrowserStorage.TabState st : saved) {
-                tabs.add(new BrowserTab(st.id, st.url, st.title, VeloConfig.isDesktopDefault(this)));
+                BrowserTab bt = new BrowserTab(st.id, st.url, st.title, VeloConfig.isDesktopDefault(this));
+                if (pendingTabStates != null) {
+                    bt.webState = pendingTabStates.getBundle(bt.id);
+                }
+                tabs.add(bt);
             }
         }
         if (tabs.isEmpty()) {
@@ -1142,7 +1228,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             activeTabIndex = tabs.size() - 1;
         } else {
             activeTabIndex = tabs.size() - 1;
+            // Recreated after the system killed the app: come back to the tab that was open.
+            if (pendingActiveTabId != null) {
+                for (int i = 0; i < tabs.size(); i++) {
+                    if (pendingActiveTabId.equals(tabs.get(i).id)) {
+                        activeTabIndex = i;
+                        break;
+                    }
+                }
+            }
         }
+        pendingActiveTabId = null;
         switchToTab(activeTabIndex);
     }
 
@@ -1263,7 +1359,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             wv.onResume();
             wv.setVisibility(View.VISIBLE);
             if (TextUtils.isEmpty(wv.getUrl())) {
-                wv.loadUrl(cur.url);
+                restoreTabContent(cur, wv);
             }
             uncoverViewportAfterFrame(wv);
         }
@@ -1689,11 +1785,74 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         finish();
     }
 
+    /**
+     * First load of a tab whose WebView was (re)created: restore its history when saved and read the page
+     * from the HTTP cache when it is there, instead of downloading everything again.
+     */
+    private void restoreTabContent(BrowserTab tab, WebView wv) {
+        if (!isIncognitoMode()) {
+            wv.getSettings().setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+            tab.cacheFirst = true;
+        }
+        Bundle state = tab.webState;
+        tab.webState = null;
+        if (state != null) {
+            try {
+                android.webkit.WebBackForwardList restored = wv.restoreState(state);
+                VeloLog.i(TAG, "restore tab history: entries=" + (restored != null ? restored.getSize() : -1));
+                if (restored != null && restored.getSize() > 0) {
+                    return;
+                }
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "WebView restoreState failed", e);
+            }
+        }
+        wv.loadUrl(tab.url);
+    }
+
+    /** Back to normal cache rules once the restored page is up, or before a fresh navigation/reload. */
+    private void endCacheFirst(BrowserTab tab) {
+        if (tab != null && tab.cacheFirst && tab.webView != null && !isIncognitoMode()) {
+            tab.cacheFirst = false;
+            tab.webView.getSettings().setCacheMode(WebSettings.LOAD_DEFAULT);
+        }
+    }
+
+    /** The renderer was killed (memory) or crashed: rebuild this tab instead of letting the app die. */
+    private void onTabRendererGone(BrowserTab tab, WebView dead) {
+        if (tab == null || tab.webView != dead) {
+            return;
+        }
+        tab.webView = null;
+        VeloMediaService.clearFor(dead);
+        if (dead.getParent() instanceof ViewGroup) {
+            ((ViewGroup) dead.getParent()).removeView(dead);
+        }
+        try {
+            dead.destroy();
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "destroy after renderer gone", e);
+        }
+        if (tab == activeTab()) {
+            switchToTab(activeTabIndex);
+        }
+    }
+
     private void destroyTabWebView(BrowserTab tab) {
         if (tab != null && tab.webView != null) {
             WebView wv = tab.webView;
             tab.webView = null;
             VeloMediaService.clearFor(wv);
+            if (!isIncognitoMode()) {
+                try {
+                    Bundle b = new Bundle();
+                    if (wv.saveState(b) != null) {
+                        tab.webState = b;
+                    }
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "WebView saveState skipped", e);
+                }
+            }
             if (wv.getParent() instanceof ViewGroup) {
                 ((ViewGroup) wv.getParent()).removeView(wv);
             }
@@ -2052,7 +2211,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             case OverflowMenu.ACTION_RELOAD_OR_STOP:
                 if (cur != null && cur.webView != null && !cur.isNtp()) {
                     if (cur.loading) cur.webView.stopLoading();
-                    else cur.webView.reload();
+                    else {
+                        endCacheFirst(cur);
+                        cur.webView.reload();
+                    }
                 } else if (cur != null && cur.isNtp()) {
                     ntpView.rebuild();
                 }
@@ -2404,6 +2566,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         wv.onResume();
         wv.setVisibility(View.VISIBLE);
+        endCacheFirst(cur);
         VeloVideoBridge.onMainFrameNavigation(wv, cur.url);
         wv.loadUrl(cur.url);
         persistNormalTabs();
@@ -2424,6 +2587,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     public void reloadCurrentTab() {
         BrowserTab cur = activeTab();
+        endCacheFirst(cur);
         if (cur != null && cur.webView != null && !cur.isNtp()) {
             cur.webView.reload();
         }
@@ -2502,6 +2666,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 new String[]{"https://accounts.google.com"});
 
         VeloVideoBridge.attachToWebView(wv, this);
+        // Embedded players live in (often cross-origin) iframes that evaluateJavascript never reaches.
+        VeloWebViewCompat.addDocumentStartScript(wv, VeloVideoBridge.buildFrameScript(this), new String[]{"*"});
         tab.translator = VeloTranslator.attach(wv, new VeloTranslator.Listener() {
             @Override
             public void onSourceLanguage(WebView view, String lang) {
@@ -2717,8 +2883,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
 
             @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                VeloLog.w(TAG, "Renderer gone (crash=" + (detail != null && detail.didCrash()) + "), rebuilding tab", null);
+                onTabRendererGone(tab, view);
+                return true;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 tab.loading = false;
+                endCacheFirst(tab);
                 if (tab.isNtp()) {
                     if (tab == activeTab()) {
                         VeloMotion.progressHideNow(loadProgressBar);
@@ -4244,7 +4418,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private void hibernateExcessBackgroundTabs() {
         int n = tabs.size();
-        if (n <= MAX_LIVE_WEBVIEWS) {
+        int maxLive = maxLiveWebViews();
+        if (n <= maxLive) {
             return;
         }
         boolean[] live = new boolean[n];
@@ -4256,7 +4431,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             awake[i] = t.loading || (t.webView != null && VeloVideoBridge.shouldKeepWebViewAwake(this, t.webView));
             seq[i] = t.lastUsedSeq;
         }
-        int victimIdx = selectTabIndexToHibernate(n, activeTabIndex, live, awake, seq, MAX_LIVE_WEBVIEWS);
+        int victimIdx = selectTabIndexToHibernate(n, activeTabIndex, live, awake, seq, maxLive);
         if (victimIdx >= 0 && victimIdx < n) {
             destroyTabWebView(tabs.get(victimIdx));
         }
@@ -4357,6 +4532,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             setIntent(new Intent(this, VeloBrowserActivity.class)); // don't reopen the launch URL as a new tab
             VeloMotion.recreateWithFade(this);
             return;
+        }
+        int resumeMs = VeloCinemaPlayerActivity.pendingPageResumeMs;
+        if (resumeMs >= 0) {
+            VeloCinemaPlayerActivity.pendingPageResumeMs = -1;
+            BrowserTab rt = activeTab();
+            if (rt != null && rt.webView != null) {
+                rt.webView.evaluateJavascript("(window.__veloResumeFromCinema&&window.__veloResumeFromCinema("
+                        + resumeMs + "))", null);
+            }
         }
         if (!isInPipCompat()) {
             endPipPresentation();

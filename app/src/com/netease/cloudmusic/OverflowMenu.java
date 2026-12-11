@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * Top-right overflow menu (`⋮`):
  * - Top 5-icon Quick Action Bar (Forward, Bookmark, Downloads, Site Info, Reload/Stop)
- * - Clean Vertical Menu List (New Tab, Incognito, History, Downloads, Bookmarks, Find, Desktop checkbox, Shields, DNS, Settings)
+ * - 4-column icon grid (icon tile + two-line label); toggles show an accent tile when on
  */
 public final class OverflowMenu {
 
@@ -116,7 +116,8 @@ public final class OverflowMenu {
         card.setBackground(VeloTheme.rounded(ctx, cardBg, 24f, dark ? 1 : 0, border));
         card.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 8));
 
-        int width = VeloTheme.dp(ctx, 284);
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int width = Math.min(screenW - VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 360));
         final PopupWindow popup = new AnimatedPopup(card, width);
         // The popup background carries the rounded shape so the elevation shadow follows it.
         popup.setBackgroundDrawable(card.getBackground());
@@ -149,49 +150,36 @@ public final class OverflowMenu {
                 isLoading ? "Dừng tải" : QUICK_LABELS.get(4),
                 textPri, true, popup, cb, ACTION_RELOAD_OR_STOP));
         card.addView(quickBar);
+        card.addView(dividerView(ctx, border));
 
-        // 2. Scrollable vertical list
+        // 2. Icon grid (4 columns, scrolls when the screen is short)
         ScrollView scroll = new ScrollView(ctx);
         scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout list = new LinearLayout(ctx);
-        list.setOrientation(LinearLayout.VERTICAL);
-
-        list.addView(menuRow(ctx, dark, VeloIcons.PLUS, "Tab mới", null, textPri, textSec, popup, cb, ACTION_NEW_TAB));
-        list.addView(menuRow(ctx, dark, VeloIcons.INCOGNITO, "Tab ẩn danh mới", null, textPri, textSec, popup, cb, ACTION_NEW_INCOGNITO_TAB));
-        list.addView(dividerView(ctx, border));
-        list.addView(menuRow(ctx, dark, VeloIcons.CLOCK, "Lịch sử", null, textPri, textSec, popup, cb, ACTION_HISTORY));
-        list.addView(menuRow(ctx, dark, VeloIcons.DOWNLOAD, "Tệp đã tải xuống", null, textPri, textSec, popup, cb, ACTION_DOWNLOADS));
-        list.addView(menuRow(ctx, dark, VeloIcons.BOOKMARK, "Dấu trang", null, textPri, textSec, popup, cb, ACTION_BOOKMARKS));
-        list.addView(dividerView(ctx, border));
-        list.addView(menuRow(ctx, dark, VeloIcons.FIND, "Tìm trong trang", null, textPri, textSec, popup, cb, ACTION_FIND_IN_PAGE));
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        GridBuilder grid = new GridBuilder(ctx, dark, incognito, popup, cb);
+        grid.add(VeloIcons.PLUS, "Tab mới", ACTION_NEW_TAB);
+        grid.add(VeloIcons.INCOGNITO, "Tab ẩn danh mới", ACTION_NEW_INCOGNITO_TAB);
+        grid.add(VeloIcons.CLOCK, "Lịch sử", ACTION_HISTORY);
+        grid.add(VeloIcons.BOOKMARK, "Dấu trang", ACTION_BOOKMARKS);
+        grid.add(VeloIcons.FIND, "Tìm trong trang", ACTION_FIND_IN_PAGE);
         if (onWebPage) {
-            list.addView(menuRow(ctx, dark, VeloIcons.TRANSLATE, isTranslated ? "Xem bản gốc" : "Dịch trang",
-                    null, textPri, textSec, popup, cb, ACTION_TRANSLATE));
+            grid.addToggle(VeloIcons.TRANSLATE, isTranslated ? "Xem bản gốc" : "Dịch trang",
+                    isTranslated, ACTION_TRANSLATE);
+            grid.add(VeloIcons.BOOK, "Chế độ đọc", ACTION_READER);
         }
+        grid.addToggle(VeloIcons.MONITOR, "Trang web cho máy tính", isDesktopSite, ACTION_TOGGLE_DESKTOP);
+        grid.addToggle(VeloIcons.MOON, "Làm tối trang web", webDarkOn, ACTION_TOGGLE_WEB_DARK);
+        grid.add(VeloIcons.VOLUME, "Âm thanh & phát nhạc", ACTION_MEDIA);
+        grid.add(VeloIcons.PAGE, "Lưu trang & ngoại tuyến", ACTION_SAVE_PAGE);
+        grid.addBadge(VeloIcons.SHIELD, "Chặn quảng cáo", formatBadge(blockedCount), ACTION_SHIELDS);
         if (onWebPage) {
-            list.addView(menuRow(ctx, dark, VeloIcons.BOOK, "Chế độ đọc",
-                    null, textPri, textSec, popup, cb, ACTION_READER));
+            grid.add(VeloIcons.TARGET, "Ẩn phần tử trên trang", ACTION_ZAPPER);
         }
-        list.addView(toggleRow(ctx, dark, VeloIcons.MONITOR, "Trang web cho máy tính", isDesktopSite,
-                textPri, textSec, accent, popup, cb, ACTION_TOGGLE_DESKTOP));
-        list.addView(toggleRow(ctx, dark, VeloIcons.MOON, "Làm tối trang web", webDarkOn,
-                textPri, textSec, accent, popup, cb, ACTION_TOGGLE_WEB_DARK));
-        list.addView(dividerView(ctx, border));
-        list.addView(menuRow(ctx, dark, VeloIcons.VOLUME, "Âm thanh & phát nhạc", null, textPri, textSec, popup, cb, ACTION_MEDIA));
-        list.addView(menuRow(ctx, dark, VeloIcons.PAGE, "Lưu trang & ngoại tuyến", null, textPri, textSec, popup, cb, ACTION_SAVE_PAGE));
-        list.addView(dividerView(ctx, border));
-        list.addView(menuRow(ctx, dark, VeloIcons.SHIELD, "Chặn quảng cáo",
-                String.valueOf(blockedCount), textPri, accent, popup, cb, ACTION_SHIELDS));
-        if (onWebPage) {
-            list.addView(menuRow(ctx, dark, VeloIcons.TARGET, "Ẩn phần tử trên trang",
-                    null, textPri, textSec, popup, cb, ACTION_ZAPPER));
-        }
-        list.addView(menuRow(ctx, dark, VeloIcons.DNS, "DNS bảo mật", null, textPri, textSec, popup, cb, ACTION_SECURE_DNS));
-        list.addView(menuRow(ctx, dark, VeloIcons.SETTINGS, "Cài đặt", null, textPri, textSec, popup, cb, ACTION_SETTINGS));
-
-        scroll.addView(list);
+        grid.add(VeloIcons.DNS, "DNS bảo mật", ACTION_SECURE_DNS);
+        grid.add(VeloIcons.SETTINGS, "Cài đặt", ACTION_SETTINGS);
+        scroll.addView(grid.finish());
         int maxMenuH = Math.round(ctx.getResources().getDisplayMetrics().heightPixels * 0.72f);
-        int scrollH = maxMenuH >= VeloTheme.dp(ctx, 540)
+        int scrollH = maxMenuH >= VeloTheme.dp(ctx, 520)
                 ? ViewGroup.LayoutParams.WRAP_CONTENT
                 : maxMenuH;
         card.addView(scroll, new LinearLayout.LayoutParams(
@@ -373,6 +361,130 @@ public final class OverflowMenu {
             }
         });
         return row;
+    }
+
+    static String formatBadge(long n) {
+        if (n <= 0) return null;
+        if (n < 1000) return String.valueOf(n);
+        if (n < 1000000) return (n / 1000) + "K";
+        return (n / 1000000) + "M";
+    }
+
+    /** Builds the grid rows: each cell is a rounded icon tile with the label under it. */
+    private static final class GridBuilder {
+        private static final int COLUMNS = 4;
+        private final Context ctx;
+        private final boolean dark;
+        private final PopupWindow popup;
+        private final Callback cb;
+        private final int textPri;
+        private final int accent;
+        private final int tileBg;
+        private final int tileOnBg;
+        private final LinearLayout root;
+        private LinearLayout row;
+        private int inRow = 0;
+
+        GridBuilder(Context ctx, boolean dark, boolean incognito, PopupWindow popup, Callback cb) {
+            this.ctx = ctx;
+            this.dark = dark;
+            this.popup = popup;
+            this.cb = cb;
+            this.textPri = VeloTheme.textPrimary(ctx, incognito);
+            this.accent = VeloTheme.accent(ctx, incognito);
+            this.tileBg = dark ? 0x1AFFFFFF : 0x0D17191F;
+            this.tileOnBg = VeloTheme.accentSoft(ctx, incognito);
+            root = new LinearLayout(ctx);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setPadding(0, VeloTheme.dp(ctx, 4), 0, VeloTheme.dp(ctx, 2));
+        }
+
+        void add(String icon, String label, int action) {
+            cell(icon, label, false, null, action);
+        }
+
+        void addToggle(String icon, String label, boolean on, int action) {
+            cell(icon, label, on, null, action);
+        }
+
+        void addBadge(String icon, String label, String badge, int action) {
+            cell(icon, label, false, badge, action);
+        }
+
+        private void cell(String icon, String label, boolean on, String badge, final int action) {
+            if (row == null || inRow == COLUMNS) {
+                row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setBaselineAligned(false);
+                root.addView(row, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                inRow = 0;
+            }
+            LinearLayout c = new LinearLayout(ctx);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setGravity(Gravity.CENTER_HORIZONTAL);
+            c.setPadding(VeloTheme.dp(ctx, 2), VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 2), VeloTheme.dp(ctx, 6));
+            c.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 16f, dark));
+            c.setContentDescription(label);
+
+            android.widget.FrameLayout tile = new android.widget.FrameLayout(ctx);
+            tile.setBackground(VeloTheme.rounded(ctx, on ? tileOnBg : tileBg, 16f, 0, 0));
+            ImageView ic = new ImageView(ctx);
+            ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 22, on ? accent : textPri));
+            android.widget.FrameLayout.LayoutParams ilp = new android.widget.FrameLayout.LayoutParams(
+                    VeloTheme.dp(ctx, 24), VeloTheme.dp(ctx, 24), Gravity.CENTER);
+            tile.addView(ic, ilp);
+            if (on) {
+                View dot = new View(ctx);
+                dot.setBackground(VeloTheme.rounded(ctx, accent, 4f, 0, 0));
+                android.widget.FrameLayout.LayoutParams dlp = new android.widget.FrameLayout.LayoutParams(
+                        VeloTheme.dp(ctx, 7), VeloTheme.dp(ctx, 7), Gravity.TOP | Gravity.END);
+                dlp.topMargin = VeloTheme.dp(ctx, 6);
+                dlp.rightMargin = VeloTheme.dp(ctx, 6);
+                tile.addView(dot, dlp);
+            }
+            if (badge != null) {
+                TextView b = VeloTheme.text(ctx, badge, 9.5f, 0xFFFFFFFF, true);
+                b.setPadding(VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 1), VeloTheme.dp(ctx, 5), VeloTheme.dp(ctx, 1));
+                b.setBackground(VeloTheme.rounded(ctx, accent, 8f, 0, 0));
+                android.widget.FrameLayout.LayoutParams blp = new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP | Gravity.END);
+                tile.addView(b, blp);
+            }
+            c.addView(tile, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 50), VeloTheme.dp(ctx, 50)));
+
+            TextView tv = VeloTheme.text(ctx, label, 11.5f, on ? accent : textPri, false);
+            tv.setGravity(Gravity.CENTER_HORIZONTAL);
+            tv.setMaxLines(2);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tv.setLineSpacing(0f, 0.95f);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = VeloTheme.dp(ctx, 6);
+            c.addView(tv, tlp);
+
+            c.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    popup.dismiss();
+                    if (cb != null) cb.onMenuAction(action);
+                }
+            });
+            VeloMotion.pressFeedback(c);
+            row.addView(c, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            inRow++;
+        }
+
+        View finish() {
+            if (row != null) {
+                while (inRow < COLUMNS) {
+                    row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+                    inRow++;
+                }
+            }
+            return root;
+        }
     }
 
     private static View dividerView(Context ctx, int color) {

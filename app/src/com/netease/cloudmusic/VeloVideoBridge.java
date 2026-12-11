@@ -92,6 +92,14 @@ public final class VeloVideoBridge {
         volatile Rect lastIframeScreenRect = null;
         /** Screen rect of the cropped video area handed to the system as the PiP source-rect hint. */
         volatile Rect pipCropScreenRect = null;
+        /** Media URL -> the Referer it was requested with (embedded players often need their own frame URL). */
+        final Map<String, String> mediaReferers = Collections.synchronizedMap(
+                new java.util.LinkedHashMap<String, String>(16, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<String, String> e) {
+                        return size() > 48;
+                    }
+                });
         final VideoUiCallback callback;
 
         TabMediaState(VideoUiCallback callback) {
@@ -264,6 +272,7 @@ public final class VeloVideoBridge {
                 st.tabSniffedPrio = 0;
                 st.lastScreenRect = null;
                 st.lastIframeScreenRect = null;
+                st.mediaReferers.clear();
                 if (st.callback != null) {
                     st.callback.onVideoAvailableChanged(webView, ytVideo);
                 }
@@ -283,6 +292,30 @@ public final class VeloVideoBridge {
         return VeloVideoScriptBuilder.buildContentScript(token, barOn, bgOn, shieldJs);
     }
 
+    /** Sub-frame script (embedded players), registered once per WebView as a document-start script. */
+    public static String buildFrameScript(Context ctx) {
+        if (ctx == null) {
+            return "";
+        }
+        return VeloVideoScriptBuilder.buildFrameScript(VeloConfig.isVideoBarEnabled(ctx), VeloConfig.isBgPlayEnabled(ctx));
+    }
+
+    /** Referer to send when fetching {@code mediaUrl}: the one the page used, else the page URL. */
+    static String refererFor(WebView webView, String mediaUrl, String pageUrl) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        return refererFor(st, mediaUrl, pageUrl);
+    }
+
+    private static String refererFor(TabMediaState st, String mediaUrl, String pageUrl) {
+        if (st != null && !TextUtils.isEmpty(mediaUrl)) {
+            String r = st.mediaReferers.get(mediaUrl);
+            if (!TextUtils.isEmpty(r)) {
+                return r;
+            }
+        }
+        return pageUrl;
+    }
+
     public static boolean isKnownHlsStream(String url) {
         return SNIFFER.isKnownHlsUrl(url);
     }
@@ -293,6 +326,7 @@ public final class VeloVideoBridge {
         }
         String secFetchDest = null;
         String accept = null;
+        String referer = null;
         Map<String, String> hdrs = req.getRequestHeaders();
         if (hdrs != null && !hdrs.isEmpty()) {
             for (Map.Entry<String, String> e : hdrs.entrySet()) {
@@ -301,18 +335,20 @@ public final class VeloVideoBridge {
                     secFetchDest = e.getValue();
                 } else if ("Accept".equalsIgnoreCase(k)) {
                     accept = e.getValue();
+                } else if ("Referer".equalsIgnoreCase(k)) {
+                    referer = e.getValue();
                 }
             }
         }
-        recordSniffedResource(webView, req.getUrl().toString(), pageUrl, secFetchDest, accept);
+        recordSniffedResource(webView, req.getUrl().toString(), pageUrl, secFetchDest, accept, referer);
     }
 
     public static void onResourceRequest(final WebView webView, String resourceUrl, String pageUrl) {
-        recordSniffedResource(webView, resourceUrl, pageUrl, null, null);
+        recordSniffedResource(webView, resourceUrl, pageUrl, null, null, null);
     }
 
     private static void recordSniffedResource(final WebView webView, String resourceUrl, String pageUrl,
-                                              String secFetchDest, String accept) {
+                                              String secFetchDest, String accept, String referer) {
         if (resourceUrl == null) {
             return;
         }
@@ -323,6 +359,9 @@ public final class VeloVideoBridge {
         if (webView != null) {
             final TabMediaState st = STATES.get(webView);
             if (st != null) {
+                if (!TextUtils.isEmpty(referer)) {
+                    st.mediaReferers.put(resourceUrl, referer);
+                }
                 boolean notifyUi = !st.hasVideo;
                 st.hasVideo = true;
                 if (TextUtils.isEmpty(st.tabSniffedUrl) || prio >= st.tabSniffedPrio) {
@@ -377,11 +416,11 @@ public final class VeloVideoBridge {
                     if (st != null) {
                         st.tabSniffedUrl = probed;
                     }
-                    VeloCinemaPlayerActivity.triggerDownload(ctx, probed, pageUrl, ua, title, incognito);
+                    VeloCinemaPlayerActivity.triggerDownload(ctx, probed, refererFor(st, probed, pageUrl), ua, title, incognito);
                 } else {
                     String retry = resolveTabVideoStream(st, pageUrl, probed);
                     if (!TextUtils.isEmpty(retry)) {
-                        VeloCinemaPlayerActivity.triggerDownload(ctx, retry, pageUrl, ua, title, incognito);
+                        VeloCinemaPlayerActivity.triggerDownload(ctx, retry, refererFor(st, retry, pageUrl), ua, title, incognito);
                     } else {
                         Toast.makeText(ctx, "Trang này dùng luồng video mã hóa (DRM/MSE), không có tệp tải trực tiếp",
                                 Toast.LENGTH_SHORT).show();
@@ -1115,7 +1154,7 @@ public final class VeloVideoBridge {
                             if (wv != null) {
                                 wv.evaluateJavascript("(function(){var v=document.querySelector('video');if(v)v.pause();})();", null);
                             }
-                            VeloCinemaPlayerActivity.launch(act, sniffedUrl, pageUrl, userAgent, title, 0, incognito);
+                            VeloCinemaPlayerActivity.launch(act, sniffedUrl, refererFor(st, sniffedUrl, pageUrl), userAgent, title, 0, incognito);
                         } else if (wv != null) {
                             wv.evaluateJavascript("if(window.__veloOpenCinema)window.__veloOpenCinema();", null);
                         }
@@ -1159,7 +1198,7 @@ public final class VeloVideoBridge {
                         if (isYoutubePage) {
                             VeloYoutubeExtractor.promptAndDownload(act, pageUrl, title, incognito);
                         } else if (!TextUtils.isEmpty(sniffedUrl)) {
-                            VeloCinemaPlayerActivity.triggerDownload(act, sniffedUrl, pageUrl, userAgent, title, incognito);
+                            VeloCinemaPlayerActivity.triggerDownload(act, sniffedUrl, refererFor(st, sniffedUrl, pageUrl), userAgent, title, incognito);
                         } else {
                             downloadOrProbeLiveDom(act, wv, st, pageUrl, userAgent, title, incognito);
                         }
@@ -1304,6 +1343,78 @@ public final class VeloVideoBridge {
                     }
                 }
             });
+        }
+
+        /**
+         * Relay from a sub-frame (embedded player) through the top-frame script. {@code kind}: det, state,
+         * hls, act (download) or orient. {@code frameUrl} becomes the Referer for that frame's media.
+         */
+        @JavascriptInterface
+        public void onFrameMedia(final String token, final String kind, final String src, final String arg,
+                                 final String pageUrl, final String frameUrl, final String title) {
+            if ("act".equals(kind)) {
+                rememberFrameMedia(src, frameUrl);
+                if ("download".equals(arg)) {
+                    onAction(token, "download", src, pageUrl, title, 0);
+                }
+                return;
+            }
+            if ("orient".equals(kind)) {
+                int mode = 0;
+                try {
+                    mode = Integer.parseInt(arg);
+                } catch (NumberFormatException e) {
+                    return;
+                }
+                setOrientation(token, pageUrl, mode);
+                return;
+            }
+            mainHandler().post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!JsBridgeGuard.canNotify(state.bridgeToken, token, webView.getUrl(), pageUrl)) {
+                        return;
+                    }
+                    String media = "";
+                    if ("hls".equals(kind)) {
+                        media = resolveAgainstPage(frameUrl, src);
+                        if (TextUtils.isEmpty(media)) {
+                            return;
+                        }
+                        SNIFFER.recordConfirmedHlsPlaylist(media, pageUrl);
+                        if (TextUtils.isEmpty(state.tabSniffedUrl) || state.tabSniffedPrio <= 3) {
+                            state.tabSniffedUrl = media;
+                            state.tabSniffedPrio = 3;
+                        }
+                    } else if ("det".equals(kind) || "state".equals(kind)) {
+                        media = src;
+                        if ("state".equals(kind)) {
+                            state.playing = "1".equals(arg);
+                        }
+                        if (VeloVideoSniffer.isDirectHttpMediaUrl(media)) {
+                            state.domSrc = media;
+                            state.tabSniffedUrl = media;
+                            state.tabSniffedPrio = Math.max(state.tabSniffedPrio, 3);
+                        }
+                    } else {
+                        return;
+                    }
+                    rememberFrameMedia(media, frameUrl);
+                    if (!TextUtils.isEmpty(title)) state.title = title;
+                    state.hasVideo = true;
+                    if (state.callback != null) {
+                        state.callback.onVideoAvailableChanged(webView, true);
+                    }
+                }
+            });
+        }
+
+        private void rememberFrameMedia(String media, String frameUrl) {
+            if (!TextUtils.isEmpty(media) && !TextUtils.isEmpty(frameUrl)
+                    && (frameUrl.startsWith("http://") || frameUrl.startsWith("https://"))
+                    && !state.mediaReferers.containsKey(media)) {
+                state.mediaReferers.put(media, frameUrl);
+            }
         }
 
         @JavascriptInterface
@@ -1466,7 +1577,7 @@ public final class VeloVideoBridge {
                     }
                     boolean inc = state.callback != null && state.callback.isIncognito();
                     String ua = webView.getSettings().getUserAgentString();
-                    VeloCinemaPlayerActivity.launch(webView.getContext(), resolved, pageUrl, ua, title, posMs, inc);
+                    VeloCinemaPlayerActivity.launch(webView.getContext(), resolved, refererFor(state, resolved, pageUrl), ua, title, posMs, inc);
                 }
             });
             return true;
@@ -1499,7 +1610,7 @@ public final class VeloVideoBridge {
                             downloadOrProbeLiveDom(ctx, webView, state, pageUrl, ua, title, inc);
                             return;
                         }
-                        VeloCinemaPlayerActivity.triggerDownload(ctx, resolved, pageUrl, ua, title, inc);
+                        VeloCinemaPlayerActivity.triggerDownload(ctx, resolved, refererFor(state, resolved, pageUrl), ua, title, inc);
                     }
                 }
             });
