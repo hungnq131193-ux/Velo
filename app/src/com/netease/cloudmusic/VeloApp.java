@@ -124,6 +124,7 @@ public final class VeloApp extends Application implements Application.ActivityLi
     @Override
     public void onCreate() {
         super.onCreate();
+        VeloCrashLog.install(this);
         incognitoProcess = detectIncognitoProcess(this);
         if (!incognitoProcess) {
             mainAppContext = getApplicationContext();

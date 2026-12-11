@@ -15,8 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -41,7 +39,7 @@ public final class VeloTranslator {
             "Tiếng Hàn", "Tiếng Pháp", "Tiếng Đức", "Tiếng Tây Ban Nha", "Tiếng Nga", "Tiếng Thái", "Tiếng Indonesia"
     };
 
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(3);
+    private static final java.util.concurrent.Executor POOL = VeloExecutors.net();
 
     public interface Listener {
         /** Source language detected for the first translated batch (e.g. "en"). */

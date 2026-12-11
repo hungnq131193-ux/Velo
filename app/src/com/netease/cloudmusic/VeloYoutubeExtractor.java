@@ -309,7 +309,7 @@ public final class VeloYoutubeExtractor {
         final Handler ui = new Handler(Looper.getMainLooper());
         final Context appCtx = ctx.getApplicationContext();
 
-        Thread extractor = new Thread(new Runnable() {
+        Thread extractor = VeloExecutors.newThread("VeloYtExtract", new Runnable() {
             @Override
             public void run() {
                 final ExtractionResult res = fetchYoutubeStreamsSync(videoId);
@@ -345,7 +345,7 @@ public final class VeloYoutubeExtractor {
                     }
                 });
             }
-        }, "VeloYtExtract");
+        });
         extractor.setDaemon(true);
         extractor.start();
     }
@@ -504,7 +504,7 @@ public final class VeloYoutubeExtractor {
         Toast.makeText(appCtx, "Đang tải xuống: " + fileName, Toast.LENGTH_SHORT).show();
 
         final Handler ui = new Handler(Looper.getMainLooper());
-        Thread worker = new Thread(new Runnable() {
+        Thread worker = VeloExecutors.newThread("VeloYtDownloader", new Runnable() {
             @Override
             public void run() {
                 try {
@@ -515,7 +515,7 @@ public final class VeloYoutubeExtractor {
                 executeYoutubeDownload(appCtx, ui, storage, status, notifId, fileName,
                         opt, ts, incognito);
             }
-        }, "VeloYtDownloader");
+        });
         worker.setDaemon(true);
         worker.start();
     }
@@ -571,7 +571,7 @@ public final class VeloYoutubeExtractor {
         Toast.makeText(ctx, "Đang tải nhanh: " + fileName, Toast.LENGTH_SHORT).show();
 
         final Handler ui = new Handler(Looper.getMainLooper());
-        Thread worker = new Thread(new Runnable() {
+        Thread worker = VeloExecutors.newThread("VeloFastVideoDl", new Runnable() {
             @Override
             public void run() {
                 try {
@@ -620,7 +620,7 @@ public final class VeloYoutubeExtractor {
                     }
                 }
             }
-        }, "VeloFastVideoDl");
+        });
         worker.setDaemon(true);
         worker.start();
     }
@@ -649,7 +649,7 @@ public final class VeloYoutubeExtractor {
             } else {
                 // Download HD video (4 parallel sockets) AND M4A audio CONCURRENTLY!
                 final AtomicReference<Throwable> audioErr = new AtomicReference<Throwable>(null);
-                Thread audioThread = new Thread(new Runnable() {
+                Thread audioThread = VeloExecutors.newThread("VeloYtAudioDl", new Runnable() {
                     @Override
                     public void run() {
                         try {
@@ -661,7 +661,7 @@ public final class VeloYoutubeExtractor {
                             audioErr.set(t);
                         }
                     }
-                }, "VeloYtAudioDl");
+                });
                 audioThread.setDaemon(true);
                 audioThread.start();
 
@@ -981,7 +981,7 @@ public final class VeloYoutubeExtractor {
             if (slices.length == 1) {
                 job.run();
             } else {
-                Thread wt = new Thread(job, "VeloRangeW" + idx);
+                Thread wt = VeloExecutors.newThread("VeloRangeW" + idx, job);
                 wt.setDaemon(true);
                 wt.start();
                 workers.add(wt);

@@ -211,7 +211,7 @@ public final class VeloMediaService extends Service {
             return;
         }
         artworkUrlLoading = url;
-        new Thread(new Runnable() {
+        VeloExecutors.net(new Runnable() {
             @Override
             public void run() {
                 final Bitmap bmp = fetchBitmap(url);
@@ -229,7 +229,7 @@ public final class VeloMediaService extends Service {
                     }
                 });
             }
-        }, "velo-media-art").start();
+        });
     }
 
     private static Bitmap fetchBitmap(String url) {

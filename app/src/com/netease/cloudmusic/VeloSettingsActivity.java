@@ -246,6 +246,16 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        body.addView(makeSwitchCard("Màu thanh theo trang web",
+                "Thanh địa chỉ, thanh công cụ và thanh trạng thái đổi màu mượt theo màu của trang đang xem.",
+                VeloConfig.isPageTint(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setPageTint(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
         body.addView(makeSwitchCard("Tự ẩn thanh địa chỉ khi đọc trang",
                 "Cuộn xuống: thanh địa chỉ và thanh công cụ trượt đi, trang rộng hơn. Vuốt lên: hiện lại ngay.",
                 VeloConfig.isAutoHideBars(this),
@@ -253,6 +263,30 @@ public class VeloSettingsActivity extends Activity {
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean checked) {
                         VeloConfig.setAutoHideBars(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
+        body.addView(makeActionCard(VeloIcons.VIDEO,
+                "Chất lượng YouTube",
+                VeloYoutubeHd.LABELS[Math.max(0, Math.min(VeloYoutubeHd.LABELS.length - 1,
+                        VeloConfig.getYoutubeQuality(this)))],
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(final View cardView) {
+                        new AlertDialog.Builder(VeloSettingsActivity.this)
+                                .setTitle("Chất lượng YouTube (dữ liệu di động tối đa 720p)")
+                                .setSingleChoiceItems(VeloYoutubeHd.LABELS, VeloConfig.getYoutubeQuality(VeloSettingsActivity.this),
+                                        new DialogInterface.OnClickListener() {
+                                            @Override
+                                            public void onClick(DialogInterface dlg, int which) {
+                                                VeloConfig.setYoutubeQuality(VeloSettingsActivity.this, which);
+                                                if (cardView.getTag() instanceof TextView) {
+                                                    ((TextView) cardView.getTag()).setText(VeloYoutubeHd.LABELS[which]);
+                                                }
+                                                dlg.dismiss();
+                                            }
+                                        })
+                                .show();
                     }
                 }));
 

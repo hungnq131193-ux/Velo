@@ -23,8 +23,18 @@ public final class ShieldsScriptlets {
         if (!shieldsOn && !blockPopups) {
             return "";
         }
-        return buildPageScriptletSource(cleanUrls, blockPopups);
+        int key = (cleanUrls ? 1 : 0) | (blockPopups ? 2 : 0);
+        Object[] c = cachedScriptlet;
+        if (c != null && (Integer) c[0] == key) {
+            return (String) c[1];
+        }
+        String built = buildPageScriptletSource(cleanUrls, blockPopups);
+        cachedScriptlet = new Object[]{key, built};
+        return built;
     }
+
+    /** {key, source}: one reference so a reader never pairs a key with another key's source. */
+    private static volatile Object[] cachedScriptlet;
 
     public static String buildPageScriptletSource(boolean cleanUrls) {
         return buildPageScriptletSource(cleanUrls, true);

@@ -30,7 +30,7 @@ public final class VeloVault {
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(new ThreadFactory() {
         @Override
         public Thread newThread(Runnable r) {
-            Thread t = new Thread(r, "VeloVault");
+            Thread t = VeloExecutors.newThread("VeloVault", r);
             t.setPriority(Thread.NORM_PRIORITY - 1);
             return t;
         }

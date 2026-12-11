@@ -61,7 +61,7 @@ public final class OmniboxOverlay extends LinearLayout {
     private final ImageView clearOrMicBtn;
     private final LinearLayout suggestionsBox;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
-    private int querySeq = 0;
+    private volatile int querySeq = 0;
     private String activePageUrl = "";
     private String activePageTitle = "";
 
@@ -253,7 +253,7 @@ public final class OmniboxOverlay extends LinearLayout {
             return;
         }
         preloadRunning = true;
-        new Thread(new Runnable() {
+        VeloExecutors.io(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -281,7 +281,7 @@ public final class OmniboxOverlay extends LinearLayout {
                     }
                 });
             }
-        }, "VeloSuggestPreload").start();
+        });
     }
 
     private void adoptCache(SuggestCache c) {
@@ -422,7 +422,7 @@ public final class OmniboxOverlay extends LinearLayout {
             final List<BrowserStorage.HistoryItem> h = cachedHistory;
             final List<BrowserStorage.SearchItem> q = cachedSearches;
             final String clip = null;
-            new Thread(new Runnable() {
+            VeloExecutors.io(new Runnable() {
                 @Override
                 public void run() {
                     final List<RowItem> local = matchLocal(trimmed, clip, b, h, q, incognito);
@@ -435,7 +435,7 @@ public final class OmniboxOverlay extends LinearLayout {
                         }
                     });
                 }
-            }, "VeloSuggestFilter").start();
+            });
             return;
         }
         final List<RowItem> local = collectLocalMatches(trimmed);
@@ -456,9 +456,10 @@ public final class OmniboxOverlay extends LinearLayout {
             @Override
             public void run() {
                 if (seq != querySeq) return;
-                new Thread(new Runnable() {
+                VeloExecutors.net(new Runnable() {
                     @Override
                     public void run() {
+                        if (seq != querySeq) return; // typed on while waiting in the queue
                         final List<String> remote = fetchRemoteSuggest(trimmed, googleCookie);
                         if (remote.isEmpty()) return;
                         uiHandler.post(new Runnable() {
@@ -484,7 +485,7 @@ public final class OmniboxOverlay extends LinearLayout {
                             }
                         });
                     }
-                }, "VeloSuggest").start();
+                });
             }
         }, trimmed.isEmpty() ? 40L : 140L);
     }

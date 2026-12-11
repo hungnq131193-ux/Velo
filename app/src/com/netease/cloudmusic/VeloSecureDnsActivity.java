@@ -323,7 +323,7 @@ public class VeloSecureDnsActivity extends Activity {
             @Override
             public void run() {
                 if (gen != probeGen) return;
-                new Thread(new Runnable() {
+                VeloExecutors.net(new Runnable() {
                     @Override
                     public void run() {
                         final boolean ok = DoHClient.probeEndpoint(ep);
@@ -338,7 +338,7 @@ public class VeloSecureDnsActivity extends Activity {
                             }
                         });
                     }
-                }, "VeloDohProbe").start();
+                });
             }
         }, 450L);
     }
@@ -401,7 +401,7 @@ public class VeloSecureDnsActivity extends Activity {
             return;
         }
         statusTv.setText("Đang kiểm tra đường DNS thực tế của Velo qua " + ep.label + "...");
-        new Thread(new Runnable() {
+        VeloExecutors.net(new Runnable() {
             @Override
             public void run() {
                 long t0 = System.currentTimeMillis();
@@ -439,7 +439,7 @@ public class VeloSecureDnsActivity extends Activity {
                     }
                 });
             }
-        }, "VeloDohLiveTest").start();
+        });
     }
 
     private void activateOrRequestVpn() {

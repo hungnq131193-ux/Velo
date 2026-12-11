@@ -251,6 +251,28 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_AUTO_HIDE_BARS, on).apply();
     }
 
+    private static final String KEY_YT_QUALITY = "yt_quality_v111";
+
+    /** Index into {@link VeloYoutubeHd#LABELS}. */
+    public static int getYoutubeQuality(Context ctx) {
+        return prefs(ctx).getInt(KEY_YT_QUALITY, VeloYoutubeHd.DEFAULT_INDEX);
+    }
+
+    public static void setYoutubeQuality(Context ctx, int index) {
+        prefs(ctx).edit().putInt(KEY_YT_QUALITY, index).apply();
+    }
+
+    private static final String KEY_PAGE_TINT = "page_tint_v111";
+
+    /** Address bar, bottom bar and status bar take the colour of the page being shown. */
+    public static boolean isPageTint(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_PAGE_TINT, true);
+    }
+
+    public static void setPageTint(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_PAGE_TINT, on).apply();
+    }
+
     public static int getToolbarPositionIndex(Context ctx) {
         return getToolbarLayout(ctx);
     }

@@ -224,7 +224,7 @@ public final class VeloHlsDownloader {
                 "Đang chuẩn bị luồng video", incognito);
         Toast.makeText(ctx, "Đang tải & ghép luồng video: " + initialName, Toast.LENGTH_SHORT).show();
 
-        Thread worker = new Thread(new Runnable() {
+        Thread worker = VeloExecutors.newThread("VeloHlsMerger", new Runnable() {
             @Override
             public void run() {
                 try {
@@ -235,7 +235,7 @@ public final class VeloHlsDownloader {
                 executeHlsMerge(appCtx, ui, storage, status, notifId, playlistUrl, referer, userAgent,
                         cookie, initialName, ts, incognito);
             }
-        }, "VeloHlsMerger");
+        });
         worker.setDaemon(true);
         worker.start();
     }
@@ -310,7 +310,7 @@ public final class VeloHlsDownloader {
             ExecutorService pool = Executors.newFixedThreadPool(poolThreads, new ThreadFactory() {
                 @Override
                 public Thread newThread(Runnable r) {
-                    Thread t = new Thread(r, "VeloHlsSegW");
+                    Thread t = VeloExecutors.newThread("VeloHlsSegW", r);
                     t.setDaemon(true);
                     return t;
                 }

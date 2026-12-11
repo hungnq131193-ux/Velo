@@ -90,9 +90,11 @@ public final class ShieldsEngine {
         if (disabled != null) {
             MATCHER.setDisabledSites(disabled);
         }
-        Thread loader = new Thread(new Runnable() {
+        Thread loader = VeloExecutors.newThread("VeloShieldsInit", new Runnable() {
             @Override
             public void run() {
+                // the first page waits for these rules: load them at normal priority
+                VeloExecutors.setPriority(android.os.Process.THREAD_PRIORITY_DEFAULT);
                 try {
                     reloadRulesSync(appContext);
                 } finally {
@@ -100,7 +102,7 @@ public final class ShieldsEngine {
                 }
                 autoSyncOnInstallIfNeeded(appContext);
             }
-        }, "VeloShieldsInit");
+        });
         loader.setDaemon(true);
         loader.start();
     }
@@ -164,6 +166,12 @@ public final class ShieldsEngine {
         return null;
     }
 
+    /** Drops small per-page caches (memory pressure). The rules themselves stay loaded. */
+    public static void trimMemory() {
+        cachedLastCssUrl = "";
+        cachedLastCssB64 = "";
+    }
+
     public static boolean areRulesLoaded() {
         return INIT_LATCH.getCount() == 0L;
     }
@@ -173,6 +181,53 @@ public final class ShieldsEngine {
 
     public static long getLastLoadMs() {
         return lastLoadMs;
+    }
+
+    /** Binary copy of the parsed rules (see ShieldsMatcher#writeIndex). */
+    static final String INDEX_CACHE_FILE = "shields_index.bin";
+    private static volatile boolean lastLoadFromCache = false;
+
+    public static boolean wasLastLoadFromCache() {
+        return lastLoadFromCache;
+    }
+
+    /**
+     * Identifies the rule sources an index was built from: app build (bundled asset), the downloaded
+     * list and the user's custom rules. Any change makes the saved index stale.
+     */
+    static String indexSourceKey(Context ctx, File liveOrNull, File custom) {
+        long appStamp = 0L;
+        try {
+            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            appStamp = pi.lastUpdateTime ^ ((long) pi.versionCode << 40);
+        } catch (Throwable skipped) {
+            // keep 0: the other parts still change with the files
+        }
+        return buildIndexSourceKey(appStamp, liveOrNull != null, liveOrNull != null ? liveOrNull.length() : 0L,
+                liveOrNull != null ? liveOrNull.lastModified() : 0L,
+                custom != null && custom.isFile() ? custom.length() : 0L,
+                custom != null && custom.isFile() ? custom.lastModified() : 0L);
+    }
+
+    static String buildIndexSourceKey(long appStamp, boolean live, long liveLen, long liveMod, long custLen, long custMod) {
+        return "f" + ShieldsMatcher.INDEX_FORMAT + "|a" + appStamp + "|" + (live ? "l" + liveLen + ":" + liveMod : "asset")
+                + "|c" + custLen + ":" + custMod;
+    }
+
+    private static synchronized void saveIndexCache(File target, String key) {
+        File tmp = new File(target.getAbsolutePath() + ".tmp");
+        try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+            MATCHER.writeIndex(out, key);
+        } catch (IOException | RuntimeException e) {
+            VeloLog.w(TAG, "Could not save the rule index", e);
+            // noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            return;
+        }
+        if (!tmp.renameTo(target)) {
+            // noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+        }
     }
 
     public static synchronized void reloadRulesSync(Context ctx) {
@@ -189,23 +244,44 @@ public final class ShieldsEngine {
             }
             migrateLegacyRuleFiles(ctx.getFilesDir());
             File liveFile = new File(ctx.getFilesDir(), LIVE_RULES_FILE);
-            if (liveFile.isFile() && liveFile.length() > 100_000L) {
-                try (InputStream liveIn = new FileInputStream(liveFile)) {
-                    MATCHER.loadRulesFromStream(liveIn, true);
-                }
-            } else {
-                try (InputStream assetIn = ctx.getAssets().open(ASSET_RULES)) {
-                    MATCHER.loadRulesFromStream(assetIn, true);
-                }
-            }
+            boolean useLive = liveFile.isFile() && liveFile.length() > 100_000L;
             File customFile = new File(ctx.getFilesDir(), CUSTOM_RULES_FILE);
-            if (customFile.isFile() && customFile.length() > 0) {
-                try (InputStream custIn = new FileInputStream(customFile)) {
-                    MATCHER.loadRulesFromStream(custIn, false);
+            final String key = indexSourceKey(ctx, useLive ? liveFile : null, customFile);
+            final File indexFile = new File(ctx.getFilesDir(), INDEX_CACHE_FILE);
+            boolean fromCache = false;
+            if (indexFile.isFile()) {
+                try (InputStream idxIn = new FileInputStream(indexFile)) {
+                    fromCache = MATCHER.readIndex(idxIn, key);
+                } catch (IOException e) {
+                    fromCache = false;
                 }
             }
+            if (!fromCache) {
+                if (useLive) {
+                    try (InputStream liveIn = new FileInputStream(liveFile)) {
+                        MATCHER.loadRulesFromStream(liveIn, true);
+                    }
+                } else {
+                    try (InputStream assetIn = ctx.getAssets().open(ASSET_RULES)) {
+                        MATCHER.loadRulesFromStream(assetIn, true);
+                    }
+                }
+                if (customFile.isFile() && customFile.length() > 0) {
+                    try (InputStream custIn = new FileInputStream(customFile)) {
+                        MATCHER.loadRulesFromStream(custIn, false);
+                    }
+                }
+                VeloExecutors.idle(new Runnable() {
+                    @Override
+                    public void run() {
+                        saveIndexCache(indexFile, key);
+                    }
+                });
+            }
+            lastLoadFromCache = fromCache;
             lastLoadMs = System.currentTimeMillis() - t0;
-            VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " filter rules in " + lastLoadMs + "ms");
+            VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " filter rules in " + lastLoadMs + "ms"
+                    + (lastLoadFromCache ? " (saved index)" : " (parsed)"));
             cachedLastCssUrl = "";
             cachedLastCssB64 = "";
         } catch (IOException e) {

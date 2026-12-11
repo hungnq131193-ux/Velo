@@ -346,14 +346,14 @@ public final class DoHClient {
         if (drained.isEmpty()) {
             return;
         }
-        Thread t = new Thread(new Runnable() {
+        Thread t = VeloExecutors.newThread("VeloDoH-close", new Runnable() {
             @Override
             public void run() {
                 for (PooledTlsConn conn : drained) {
                     conn.close();
                 }
             }
-        }, "VeloDoH-close");
+        });
         t.setDaemon(true);
         t.start();
     }

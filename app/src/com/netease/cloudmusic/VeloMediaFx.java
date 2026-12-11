@@ -190,7 +190,7 @@ public final class VeloMediaFx {
                 + "return ok+','+no;};"
                 // audio only: hide the picture (layout and player controls stay) + lowest YouTube quality
                 + "function ytq(){try{var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange){"
-                + "if(fx.ao)p.setPlaybackQualityRange('tiny','tiny');else p.setPlaybackQualityRange('auto','auto');}}catch(e){}}"
+                + "if(fx.ao)p.setPlaybackQualityRange('tiny','tiny');else if(W.__veloHd)W.__veloHd.force();else p.setPlaybackQualityRange('auto','auto');}}catch(e){}}"
                 + "function aoEl(el){if(!el||el.tagName!=='VIDEO')return;try{if(fx.ao){if(!el.__veloAo){el.__veloAo=1;el.style.setProperty('opacity','0','important');}}"
                 + "else if(el.__veloAo){el.__veloAo=0;el.style.removeProperty('opacity');}}catch(e){}}"
                 + "fx.audioOnly=function(on){fx.ao=!!on;var m=medias();for(var i=0;i<m.length;i++)aoEl(m[i]);ytq();};"

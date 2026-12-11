@@ -250,7 +250,7 @@ public final class VeloDownloadNotifier {
         notifyProgress(appCtx, notifId, fileName, -1, -1L, -1L, "Đang bắt đầu tải", incognito);
 
         if (POLLER_RUNNING.compareAndSet(false, true)) {
-            Thread poller = new Thread(new Runnable() {
+            Thread poller = VeloExecutors.newThread("VeloDmNotifyPoller", new Runnable() {
                 @Override
                 public void run() {
                     try {
@@ -260,7 +260,7 @@ public final class VeloDownloadNotifier {
                     }
                     pollSystemDownloadsLoop(appCtx);
                 }
-            }, "VeloDmNotifyPoller");
+            });
             poller.setDaemon(true);
             poller.start();
         }

@@ -1,0 +1,72 @@
+package com.netease.cloudmusic;
+
+import android.content.ComponentCallbacks2;
+
+/**
+ * What Velo gives back when Android asks for memory ({@code onTrimMemory}). Pure policy, so it is unit
+ * tested; {@link VeloBrowserActivity} applies it (hibernates background tabs, drops tab thumbnails and
+ * in-memory caches).
+ *
+ * <p>After a warning the lower tab budget stays for {@link #PRESSURE_HOLD_MS}, so the next tab switches
+ * do not immediately bring all WebViews back.
+ */
+public final class MemoryGuard {
+
+    public static final long PRESSURE_HOLD_MS = 90_000L;
+
+    private int pressureBudget = Integer.MAX_VALUE;
+    private long pressureUntilMs = 0L;
+
+    /** How many tabs may keep a live WebView after a trim at {@code level} (normal limit = normalMax). */
+    public static int liveTabBudget(int level, int normalMax) {
+        int max = Math.max(1, normalMax);
+        switch (level) {
+            case ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE:
+                return Math.max(2, max - 1);
+            case ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW:
+            case ComponentCallbacks2.TRIM_MEMORY_BACKGROUND:
+                return Math.min(max, 2);
+            case ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL:
+            case ComponentCallbacks2.TRIM_MEMORY_MODERATE:
+            case ComponentCallbacks2.TRIM_MEMORY_COMPLETE:
+                return 1;
+            default:
+                // UI_HIDDEN and unknown levels: the system is not short of memory, keep the tabs
+                return max;
+        }
+    }
+
+    /** Tab thumbnails (bitmaps for the tab grid) are dropped only when memory is really short. */
+    public static boolean shouldDropThumbnails(int level) {
+        return level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+                || level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE;
+    }
+
+    /** In-memory caches (storage lists, CSS, suggestion data) are flushed and dropped from LOW upwards. */
+    public static boolean shouldTrimCaches(int level) {
+        return level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW;
+    }
+
+    /** Records a trim; returns the live-tab budget to enforce now. */
+    public synchronized int onTrim(int level, int normalMax, long nowMs) {
+        int b = liveTabBudget(level, normalMax);
+        if (b < normalMax) {
+            pressureBudget = Math.min(effectiveBudgetLocked(normalMax, nowMs), b);
+            pressureUntilMs = nowMs + PRESSURE_HOLD_MS;
+        }
+        return effectiveBudgetLocked(normalMax, nowMs);
+    }
+
+    /** The live-tab limit to use now: lowered for a while after memory pressure. */
+    public synchronized int effectiveBudget(int normalMax, long nowMs) {
+        return effectiveBudgetLocked(normalMax, nowMs);
+    }
+
+    private int effectiveBudgetLocked(int normalMax, long nowMs) {
+        if (nowMs >= pressureUntilMs) {
+            pressureBudget = Integer.MAX_VALUE;
+            return normalMax;
+        }
+        return Math.min(normalMax, pressureBudget);
+    }
+}

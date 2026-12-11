@@ -317,7 +317,7 @@ public final class VeloGoogleSyncManager {
         }
         lastEmailProbeMs = now;
         final Context app = ctx.getApplicationContext();
-        Thread t = new Thread(new Runnable() {
+        Thread t = VeloExecutors.newThread("VeloGoogleAccountProbe", new Runnable() {
             @Override
             public void run() {
                 final String email;
@@ -338,7 +338,7 @@ public final class VeloGoogleSyncManager {
                     });
                 }
             }
-        }, "VeloGoogleAccountProbe");
+        });
         t.setDaemon(true);
         t.start();
     }
@@ -553,7 +553,7 @@ public final class VeloGoogleSyncManager {
             return;
         }
         final Context appCtx = ctx.getApplicationContext();
-        Thread t = new Thread(new Runnable() {
+        Thread t = VeloExecutors.newThread("VeloGoogleCloudSync", new Runnable() {
             @Override
             public void run() {
                 try {
@@ -562,7 +562,7 @@ public final class VeloGoogleSyncManager {
                     CLOUD_SYNC_BUSY.set(false);
                 }
             }
-        }, "VeloGoogleCloudSync");
+        });
         t.setDaemon(true);
         t.start();
     }

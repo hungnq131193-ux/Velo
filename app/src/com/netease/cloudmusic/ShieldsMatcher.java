@@ -733,6 +733,332 @@ public final class ShieldsMatcher {
         this.index = next;
     }
 
+    // ------------------------------------------------------------------ compiled index cache
+    //
+    // Parsing ~100k text rules takes most of a cold start's ad-block wait. The parsed index is saved
+    // once in a compact binary form (string table + rule table + the index's maps as id lists) and read
+    // back on later starts, which skips every split / trim / option parse. ShieldsEngine decides when
+    // the cache is valid (same rule sources); a stale or broken cache is ignored and rebuilt.
+
+    static final int INDEX_FORMAT = 1;
+    private static final int INDEX_MAGIC = 0x56534958; // "VSIX"
+
+    /** Saves the current index. {@code sourceKey} identifies the rule files it was built from. */
+    public void writeIndex(java.io.OutputStream os, String sourceKey) throws IOException {
+        CompiledIndex c = this.index;
+        java.util.IdentityHashMap<NetRule, Integer> ruleIds = new java.util.IdentityHashMap<NetRule, Integer>();
+        List<NetRule> rules = new ArrayList<NetRule>();
+        for (List<NetRule> l : allRuleLists(c)) {
+            for (NetRule r : l) {
+                if (!ruleIds.containsKey(r)) {
+                    ruleIds.put(r, rules.size());
+                    rules.add(r);
+                }
+            }
+        }
+        Map<String, Integer> strIds = new HashMap<String, Integer>(65536);
+        List<String> strs = new ArrayList<String>(65536);
+        // pass 1: collect strings
+        for (NetRule r : rules) {
+            str(strIds, strs, r.pattern);
+            strArr(strIds, strs, r.pathSegments);
+            strArr(strIds, strs, r.includeDomains);
+            strArr(strIds, strs, r.excludeDomains);
+            strArr(strIds, strs, r.denyAllowDomains);
+        }
+        for (java.util.Collection<String> col : allStringCollections(c)) {
+            for (String x : col) {
+                str(strIds, strs, x);
+            }
+        }
+        for (Map<String, ?> m : allKeyedMaps(c)) {
+            for (Map.Entry<String, ?> e : m.entrySet()) {
+                str(strIds, strs, e.getKey());
+                if (e.getValue() instanceof java.util.Collection) {
+                    for (Object o : (java.util.Collection<?>) e.getValue()) {
+                        if (o instanceof String) {
+                            str(strIds, strs, (String) o);
+                        }
+                    }
+                }
+            }
+        }
+        java.io.DataOutputStream out = new java.io.DataOutputStream(new java.io.BufferedOutputStream(os, 65536));
+        out.writeInt(INDEX_MAGIC);
+        out.writeInt(INDEX_FORMAT);
+        out.writeUTF(sourceKey == null ? "" : sourceKey);
+        out.writeInt(strs.size());
+        for (String x : strs) {
+            byte[] b = x.getBytes(StandardCharsets.UTF_8);
+            out.writeInt(b.length);
+            out.write(b);
+        }
+        out.writeInt(rules.size());
+        for (NetRule r : rules) {
+            out.writeInt(sid(strIds, r.pattern));
+            writeIds(out, strIds, r.pathSegments);
+            int flags = (r.domainAnchor ? 1 : 0) | (r.thirdPartyOnly ? 2 : 0) | (r.firstPartyOnly ? 4 : 0)
+                    | (r.popupOnly ? 8 : 0) | (r.important ? 16 : 0);
+            out.writeByte(flags);
+            out.writeInt(r.typeMask);
+            writeIds(out, strIds, r.includeDomains);
+            writeIds(out, strIds, r.excludeDomains);
+            writeIds(out, strIds, r.denyAllowDomains);
+        }
+        // sets / lists of strings, in a fixed order
+        for (java.util.Collection<String> col : allStringCollections(c)) {
+            out.writeInt(col.size());
+            for (String x : col) {
+                out.writeInt(strIds.get(x));
+            }
+        }
+        // rule lists
+        for (List<NetRule> l : plainRuleLists(c)) {
+            out.writeInt(l.size());
+            for (NetRule r : l) {
+                out.writeInt(ruleIds.get(r));
+            }
+        }
+        // String -> List<NetRule> maps
+        for (Map<String, List<NetRule>> m : ruleMaps(c)) {
+            out.writeInt(m.size());
+            for (Map.Entry<String, List<NetRule>> e : m.entrySet()) {
+                out.writeInt(strIds.get(e.getKey()));
+                out.writeInt(e.getValue().size());
+                for (NetRule r : e.getValue()) {
+                    out.writeInt(ruleIds.get(r));
+                }
+            }
+        }
+        // String -> collection of String maps
+        for (Map<String, ? extends java.util.Collection<String>> m : stringMaps(c)) {
+            out.writeInt(m.size());
+            for (Map.Entry<String, ? extends java.util.Collection<String>> e : m.entrySet()) {
+                out.writeInt(strIds.get(e.getKey()));
+                out.writeInt(e.getValue().size());
+                for (String x : e.getValue()) {
+                    out.writeInt(strIds.get(x));
+                }
+            }
+        }
+        out.writeInt(c.totalRules);
+        out.writeInt(INDEX_MAGIC);
+        out.flush();
+    }
+
+    /** The source key stored in a saved index, or null when the stream is not a valid index header. */
+    public static String readIndexKey(java.io.InputStream is) {
+        try {
+            java.io.DataInputStream in = new java.io.DataInputStream(is);
+            if (in.readInt() != INDEX_MAGIC || in.readInt() != INDEX_FORMAT) {
+                return null;
+            }
+            return in.readUTF();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /**
+     * Replaces the index with a saved one. Returns false (and keeps the current index) when the data is
+     * not a complete index built from {@code expectedKey}.
+     */
+    public synchronized boolean readIndex(java.io.InputStream is, String expectedKey) {
+        try {
+            java.io.DataInputStream in = new java.io.DataInputStream(new java.io.BufferedInputStream(is, 65536));
+            if (in.readInt() != INDEX_MAGIC || in.readInt() != INDEX_FORMAT) {
+                return false;
+            }
+            String key = in.readUTF();
+            if (expectedKey != null && !expectedKey.equals(key)) {
+                return false;
+            }
+            int ns = in.readInt();
+            String[] strs = new String[ns];
+            byte[] buf = new byte[256];
+            for (int i = 0; i < ns; i++) {
+                int len = in.readInt();
+                if (len > buf.length) {
+                    buf = new byte[Math.max(len, buf.length * 2)];
+                }
+                in.readFully(buf, 0, len);
+                strs[i] = new String(buf, 0, len, StandardCharsets.UTF_8);
+            }
+            int nr = in.readInt();
+            NetRule[] rules = new NetRule[nr];
+            for (int i = 0; i < nr; i++) {
+                int pid = in.readInt();
+                String[] path = readStrArr(in, strs);
+                int flags = in.readByte();
+                int typeMask = in.readInt();
+                String[] inc = readStrArr(in, strs);
+                String[] exc = readStrArr(in, strs);
+                String[] deny = readStrArr(in, strs);
+                rules[i] = new NetRule(pid < 0 ? null : strs[pid], (flags & 1) != 0, path, (flags & 2) != 0,
+                        (flags & 4) != 0, (flags & 8) != 0, (flags & 16) != 0, typeMask, inc, exc, deny);
+            }
+            CompiledIndex c = new CompiledIndex();
+            for (java.util.Collection<String> col : allStringCollections(c)) {
+                int n = in.readInt();
+                for (int i = 0; i < n; i++) {
+                    col.add(strs[in.readInt()]);
+                }
+            }
+            for (List<NetRule> l : plainRuleLists(c)) {
+                int n = in.readInt();
+                for (int i = 0; i < n; i++) {
+                    l.add(rules[in.readInt()]);
+                }
+            }
+            for (Map<String, List<NetRule>> m : ruleMaps(c)) {
+                int n = in.readInt();
+                for (int i = 0; i < n; i++) {
+                    String k = strs[in.readInt()];
+                    int cnt = in.readInt();
+                    List<NetRule> l = new ArrayList<NetRule>(cnt);
+                    for (int j = 0; j < cnt; j++) {
+                        l.add(rules[in.readInt()]);
+                    }
+                    m.put(k, l);
+                }
+            }
+            readStringListMap(in, strs, c.domainCosmetics);
+            readStringSetMap(in, strs, c.domainCosmeticExceptions);
+            readStringListMap(in, strs, c.domainRawCss);
+            readStringListMap(in, strs, c.domainCookieCosmetics);
+            c.totalRules = in.readInt();
+            if (in.readInt() != INDEX_MAGIC) {
+                return false;
+            }
+            c.cachedGenericCssChunk = joinSelectorsCss(c.genericCosmetics);
+            c.cachedGenericCookieChunk = joinSelectorsCss(c.genericCookieCosmetics);
+            this.index = c;
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static void readStringListMap(java.io.DataInputStream in, String[] strs, Map<String, List<String>> m)
+            throws IOException {
+        int n = in.readInt();
+        for (int i = 0; i < n; i++) {
+            String k = strs[in.readInt()];
+            int cnt = in.readInt();
+            List<String> l = new ArrayList<String>(cnt);
+            for (int j = 0; j < cnt; j++) {
+                l.add(strs[in.readInt()]);
+            }
+            m.put(k, l);
+        }
+    }
+
+    private static void readStringSetMap(java.io.DataInputStream in, String[] strs, Map<String, Set<String>> m)
+            throws IOException {
+        int n = in.readInt();
+        for (int i = 0; i < n; i++) {
+            String k = strs[in.readInt()];
+            int cnt = in.readInt();
+            Set<String> l = new HashSet<String>(cnt * 2);
+            for (int j = 0; j < cnt; j++) {
+                l.add(strs[in.readInt()]);
+            }
+            m.put(k, l);
+        }
+    }
+
+    private static String[] readStrArr(java.io.DataInputStream in, String[] strs) throws IOException {
+        int n = in.readInt();
+        if (n < 0) {
+            return null;
+        }
+        String[] a = new String[n];
+        for (int i = 0; i < n; i++) {
+            a[i] = strs[in.readInt()];
+        }
+        return a;
+    }
+
+    private static void writeIds(java.io.DataOutputStream out, Map<String, Integer> ids, String[] arr) throws IOException {
+        if (arr == null) {
+            out.writeInt(-1);
+            return;
+        }
+        out.writeInt(arr.length);
+        for (String x : arr) {
+            out.writeInt(ids.get(x));
+        }
+    }
+
+    private static int sid(Map<String, Integer> ids, String x) {
+        return x == null ? -1 : ids.get(x);
+    }
+
+    private static void str(Map<String, Integer> ids, List<String> strs, String x) {
+        if (x != null && !ids.containsKey(x)) {
+            ids.put(x, strs.size());
+            strs.add(x);
+        }
+    }
+
+    private static void strArr(Map<String, Integer> ids, List<String> strs, String[] arr) {
+        if (arr != null) {
+            for (String x : arr) {
+                str(ids, strs, x);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<java.util.Collection<String>> allStringCollections(CompiledIndex c) {
+        return Arrays.<java.util.Collection<String>>asList(c.importantDomains, c.fastBlockDomains,
+                c.fastThirdPartyDomains, c.exceptionDomains, c.genericHideDomains, c.genericCosmetics,
+                c.exceptableGenericCosmetics, c.globalCosmeticExceptions, c.genericCookieCosmetics);
+    }
+
+    private static List<List<NetRule>> plainRuleLists(CompiledIndex c) {
+        List<List<NetRule>> l = new ArrayList<List<NetRule>>();
+        l.add(c.importantPatternRules);
+        l.add(c.fallbackSubstringRules);
+        l.add(c.exceptionPatternRules);
+        return l;
+    }
+
+    private static List<Map<String, List<NetRule>>> ruleMaps(CompiledIndex c) {
+        List<Map<String, List<NetRule>>> l = new ArrayList<Map<String, List<NetRule>>>();
+        l.add(c.importantDomainRules);
+        l.add(c.exceptionDomainRules);
+        l.add(c.conditionalDomainRules);
+        l.add(c.tokenBuckets);
+        return l;
+    }
+
+    /** Must match the read order in {@link #readIndex}. */
+    private static List<Map<String, ? extends java.util.Collection<String>>> stringMaps(CompiledIndex c) {
+        List<Map<String, ? extends java.util.Collection<String>>> l =
+                new ArrayList<Map<String, ? extends java.util.Collection<String>>>();
+        l.add(c.domainCosmetics);
+        l.add(c.domainCosmeticExceptions);
+        l.add(c.domainRawCss);
+        l.add(c.domainCookieCosmetics);
+        return l;
+    }
+
+    private static List<Map<String, ?>> allKeyedMaps(CompiledIndex c) {
+        List<Map<String, ?>> l = new ArrayList<Map<String, ?>>();
+        l.addAll(ruleMaps(c));
+        l.addAll(stringMaps(c));
+        return l;
+    }
+
+    private static List<List<NetRule>> allRuleLists(CompiledIndex c) {
+        List<List<NetRule>> l = plainRuleLists(c);
+        for (Map<String, List<NetRule>> m : ruleMaps(c)) {
+            l.addAll(m.values());
+        }
+        return l;
+    }
+
     private static void addDomainRule(Map<String, List<NetRule>> map, String host, NetRule rule) {
         List<NetRule> list = map.get(host);
         if (list == null) {

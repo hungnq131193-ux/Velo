@@ -85,10 +85,10 @@ public class Velo104FeaturesTest {
     }
 
     private static void testToolbarSwipeTarget() throws Exception {
-        assert VeloBrowserActivity.swipeTargetIndex(0, 3, -50f) == 1 : "swipe left = next";
-        assert VeloBrowserActivity.swipeTargetIndex(1, 3, 50f) == 0 : "swipe right = previous";
-        assert VeloBrowserActivity.swipeTargetIndex(2, 3, -50f) == -1 : "no wrap at the end";
-        assert VeloBrowserActivity.swipeTargetIndex(0, 3, 50f) == -1 : "no wrap at the start";
+        assert ToolbarSwipeController.swipeTargetIndex(0, 3, -50f) == 1 : "swipe left = next";
+        assert ToolbarSwipeController.swipeTargetIndex(1, 3, 50f) == 0 : "swipe right = previous";
+        assert ToolbarSwipeController.swipeTargetIndex(2, 3, -50f) == -1 : "no wrap at the end";
+        assert ToolbarSwipeController.swipeTargetIndex(0, 3, 50f) == -1 : "no wrap at the start";
         String a = src("VeloBrowserActivity.java");
         assert a.contains("public boolean dispatchTouchEvent(MotionEvent ev)");
         assert a.contains("cancel.setAction(MotionEvent.ACTION_CANCEL);") : "toolbar buttons get a cancel";
