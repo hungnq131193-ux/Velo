@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Back: the screen underneath comes forward again (reverse of velo_screen_exit). -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:interpolator="@interpolator/velo_emphasized" android:shareInterpolator="true">
+    android:interpolator="@interpolator/velo_emphasized" android:shareInterpolator="true"
+    android:zAdjustment="bottom">
+    <scale android:fromXScale="0.96" android:toXScale="1" android:fromYScale="0.96" android:toYScale="1"
+        android:pivotX="50%" android:pivotY="50%" android:duration="250"/>
     <translate android:fromXDelta="-3%p" android:toXDelta="0" android:duration="250"/>
     <alpha android:fromAlpha="0.85" android:toAlpha="1" android:duration="250"/>
 </set>

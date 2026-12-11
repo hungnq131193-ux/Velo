@@ -45,9 +45,14 @@ public final class VeloConfig {
             "https://www.startpage.com/do/dsearch?query=%s"
     };
 
+    public static final int LAYOUT_TOP_MERGED = 0;
+    public static final int LAYOUT_BOTTOM_MERGED = 1;
+    public static final int LAYOUT_SPLIT = 2;
+
     public static final String[] TOOLBAR_POSITION_LABELS = {
-            "Ở trên đầu trang (Gộp mặc định)",
-            "Ở dưới cuối trang (Địa chỉ vẫn ở trên đầu)"
+            "Một thanh gộp ở trên",
+            "Một thanh gộp ở dưới (dễ bấm một tay)",
+            "Địa chỉ ở trên, nút công cụ ở dưới"
     };
 
     private VeloConfig() {
@@ -167,12 +172,39 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_DESKTOP_DEFAULT, desktop).apply();
     }
 
+    private static final String KEY_TOOLBAR_LAYOUT = "toolbar_layout_v107";
+
+    /**
+     * 0 = address bar + buttons in one bar at the top, 1 = the same single bar at the bottom,
+     * 2 = address bar on top and a separate button bar at the bottom. Before 1.0.7 there was only
+     * top / split; split users move to the single bottom bar (what they asked for).
+     */
+    public static int getToolbarLayout(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        int v = p.getInt(KEY_TOOLBAR_LAYOUT, -1);
+        if (v < 0 || v > 2) {
+            v = p.getBoolean(KEY_TOOLBAR_BOTTOM, false) ? LAYOUT_BOTTOM_MERGED : LAYOUT_TOP_MERGED;
+        }
+        return v;
+    }
+
+    public static void setToolbarLayout(Context ctx, int layout) {
+        int v = layout >= 0 && layout <= 2 ? layout : LAYOUT_TOP_MERGED;
+        prefs(ctx).edit().putInt(KEY_TOOLBAR_LAYOUT, v).putBoolean(KEY_TOOLBAR_BOTTOM, v != LAYOUT_TOP_MERGED).apply();
+    }
+
+    /** True when a bar sits at the bottom of the screen (single bottom bar or the split layout). */
     public static boolean isBottomToolbar(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_TOOLBAR_BOTTOM, false);
+        return getToolbarLayout(ctx) != LAYOUT_TOP_MERGED;
+    }
+
+    /** True for the single combined bar at the bottom. */
+    public static boolean isMergedBottomToolbar(Context ctx) {
+        return getToolbarLayout(ctx) == LAYOUT_BOTTOM_MERGED;
     }
 
     public static void setBottomToolbar(Context ctx, boolean bottom) {
-        prefs(ctx).edit().putBoolean(KEY_TOOLBAR_BOTTOM, bottom).apply();
+        setToolbarLayout(ctx, bottom ? LAYOUT_SPLIT : LAYOUT_TOP_MERGED);
     }
 
     private static final String KEY_WEB_DARK_FORCE = "web_dark_force_v109";
@@ -208,8 +240,19 @@ public final class VeloConfig {
         }
     }
 
+    private static final String KEY_AUTO_HIDE_BARS = "auto_hide_bars_v107";
+
+    /** Address bar / toolbar slide away while reading a page and come back on a swipe up. */
+    public static boolean isAutoHideBars(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_AUTO_HIDE_BARS, true);
+    }
+
+    public static void setAutoHideBars(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_AUTO_HIDE_BARS, on).apply();
+    }
+
     public static int getToolbarPositionIndex(Context ctx) {
-        return isBottomToolbar(ctx) ? 1 : 0;
+        return getToolbarLayout(ctx);
     }
 
     /** Secure DNS is opt-in: off until the user turns it on in "DNS bảo mật". */

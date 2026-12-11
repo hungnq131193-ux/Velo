@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.0.7 (2026-12-11)
+
+Giao diện "Velo Warp":
+- Trang tab mới có nền chiều sâu (đen xanh khi tối, xám băng khi sáng), hào quang "thở" chậm sau logo và các tia sáng mảnh tỏa về bốn góc; lớp sáng lệch nhịp nhẹ khi cuộn. Vẽ trực tiếp bằng gradient, không thêm ảnh; hào quang ngừng chạy khi bị che, khi tắt hiệu ứng hoặc khi bật tiết kiệm pin.
+- Chạm ô tìm kiếm: hào quang và tia sáng phóng ra rồi tắt dần trong 180 ms, quay lại khi đóng tìm kiếm.
+- Đổi tab: tab cũ lùi về sau, tab mới lướt vào; vệt sáng mảnh quét ngang mép trang khi đổi tab hoặc bắt đầu tải trang.
+- Mở cài đặt, tệp tải xuống, kho mật khẩu: màn hình phía sau thu nhỏ nhẹ và lùi sang trái, trở lại khi nhấn Quay lại. Bảng chọn từ dưới lên làm trang phía sau lùi nhẹ.
+- Đường cong chuyển động mới: bứt tốc ngay đầu, hãm êm ở cuối.
+- Trang tab mới có trời sao lấp lánh và mưa sao băng rơi chéo (0,4–1,2 giây một vệt, thỉnh thoảng 2–3 vệt cùng lúc).
+
+Thanh địa chỉ và thanh công cụ:
+- Tự ẩn khi cuộn xuống đọc trang, vuốt lên là hiện lại; trang trượt cùng thanh nên nội dung không bị giật. Bật/tắt trong Cài đặt ("Tự ẩn thanh địa chỉ khi đọc trang").
+- Thiết kế lại gọn hơn: thanh thấp hơn, ô địa chỉ dạng viên thuốc có viền mảnh, tên trang ở giữa, biểu tượng nhỏ gọn.
+- Tự ẩn hoạt động cả trên trang cuộn trong khung riêng (trang dạng ứng dụng, mạng xã hội, diễn đàn); trang tự cuộn (chat, bảng tin chạy) không làm ẩn thanh.
+- Thanh gộp (ở trên hoặc ở dưới) giờ là: Quay lại | ô địa chỉ | Trang chủ | Tab | Menu; ô địa chỉ ngắn lại để nhường chỗ nút Quay lại (Tiến tới nằm trong Menu).
+- Bố cục mới "Một thanh gộp ở dưới": nút và ô địa chỉ chung một thanh ở cuối màn hình. Ba lựa chọn trong Cài đặt → Vị trí thanh công cụ; ai đang dùng kiểu thanh dưới cũ được chuyển sang thanh gộp ở dưới.
+
+Tải xuống:
+- Tệp từ 4 MB tải song song 4–8 luồng khi máy chủ cho phép, luồng đứt tự nối lại từ chỗ dừng; máy chủ không hỗ trợ thì tự tải một luồng như cũ. Thông báo hiện số luồng đang chạy.
+
+Trình duyệt mặc định:
+- Velo khai báo đầy đủ là trình duyệt web với hệ thống và có mục "Trình duyệt mặc định" trong Cài đặt để đặt Velo mở mọi liên kết.
+
 ## v1.0.6 (2026-12-11)
 
 Tải xuống:

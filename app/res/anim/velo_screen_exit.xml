@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Screen underneath drifts 3% to the left and dims slightly. -->
+<!-- Micro-parallax: the screen underneath recedes (scale 0.96), drifts 3% left and dims slightly. -->
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:interpolator="@interpolator/velo_emphasized" android:shareInterpolator="true">
+    android:interpolator="@interpolator/velo_emphasized" android:shareInterpolator="true"
+    android:zAdjustment="bottom">
+    <scale android:fromXScale="1" android:toXScale="0.96" android:fromYScale="1" android:toYScale="0.96"
+        android:pivotX="50%" android:pivotY="50%" android:duration="250"/>
     <translate android:fromXDelta="0" android:toXDelta="-3%p" android:duration="250"/>
     <alpha android:fromAlpha="1" android:toAlpha="0.85" android:duration="250"/>
 </set>
