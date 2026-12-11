@@ -93,8 +93,9 @@ public class VeloDnsVpnService extends VpnService {
         if (ctx == null || !VeloConfig.isDnsEnabled(ctx)) {
             return "Đang tắt";
         }
-        if (!RUNNING.get() && !isVpnPermissionGranted(ctx)) {
-            return "Chạm để kích hoạt";
+        if (!RUNNING.get()) {
+            // Enabled in settings but the tunnel is not up: pages use the network's normal DNS.
+            return isVpnPermissionGranted(ctx) ? "Chưa chạy • chạm để bật" : "Chạm để kích hoạt";
         }
         if (VeloConfig.getDnsMode(ctx) == SecureDnsConfig.MODE_AUTOMATIC) {
             SecureDnsConfig.Endpoint ep = detectOpportunisticEndpoint(ctx);
@@ -290,6 +291,10 @@ public class VeloDnsVpnService extends VpnService {
             return;
         }
         DoHClient old = this.dohClient;
+        if (old != null && old.sameEndpoint(ep)) {
+            ACTIVE_PROVIDER_LABEL = ep.label;
+            return; // keep the warm connections
+        }
         this.dohClient = createProtectedClient(ep);
         ACTIVE_PROVIDER_LABEL = ep.label;
         if (old != null) {

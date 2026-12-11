@@ -20,6 +20,16 @@ public final class VeloVideoScriptBuilder {
         return s.replace("\\", "\\\\").replace("'", "\\'");
     }
 
+    /**
+     * Document-start script for every sub-frame (registered with origin rule "*"). Embedded players
+     * (cross-origin iframes) get hold-2x, swipe-seek and the video bar; detection and download requests are
+     * relayed to the top frame by postMessage, where the token-holding script forwards them to the app.
+     */
+    public static String buildFrameScript(boolean barEnabled, boolean bgEnabled) {
+        return "(function(){if(window.top===window.self)return;"
+                + buildContentScript("", barEnabled, bgEnabled, null) + "})();";
+    }
+
     public static String buildContentScript(String bridgeToken, boolean barEnabled,
                                             boolean bgEnabled, String shieldScriptlet) {
         String prefix = shieldScriptlet != null ? shieldScriptlet : "";
@@ -33,9 +43,20 @@ public final class VeloVideoScriptBuilder {
         return prefix + "(function(){"
                 + "if(window.__veloMediaBooted)return;window.__veloMediaBooted=true;"
                 + "var IS_TOP=(window.top===window.self);"
-                + "var BRIDGE=window.__veloBridge;if(!IS_TOP)BRIDGE=null;"
+                + "var BRIDGE=window.__veloBridge;"
                 + "var TOKEN='" + tok + "';"
-                + "var BAR_ON=" + (barEnabled ? "true" : "false") + "&&IS_TOP;"
+                // Sub-frames talk to the app through the top frame (relay below).
+                + "function absU(u){try{return new URL(String(u||''),location.href).href;}catch(e){return String(u||'');}}"
+                + "if(!IS_TOP){var _rp=function(m,a){try{window.top.postMessage({__veloRelay:1,m:m,a:a,f:location.href},'*');}catch(e){}};"
+                + "BRIDGE={onVideoDetected:function(t,s){_rp('det',[absU(s)]);},"
+                + "onMediaState:function(t,p,s){_rp('state',[p?'1':'0',absU(s)]);},"
+                + "onHlsPlaylist:function(t,u){_rp('hls',[absU(u)]);},"
+                + "onAction:function(t,a,s){_rp('act',[String(a||''),absU(s)]);},"
+                + "setOrientation:function(t,u,m){_rp('orient',[String(m)]);}};}"
+                + "else{window.addEventListener('message',function(e){var d=e.data;if(!d||d.__veloRelay!==1||e.source===window)return;"
+                + "var B=window.__veloBridge;if(!B||!B.onFrameMedia)return;var a=d.a||[];"
+                + "try{B.onFrameMedia(TOKEN,String(d.m||''),String(a[1]!==undefined?a[1]:(a[0]||'')),String(a[0]||''),location.href,String(d.f||''),document.title||'');}catch(err){}},false);}"
+                + "var BAR_ON=" + (barEnabled ? "true" : "false") + ";"
                 + "var BG_ON=" + (bgEnabled ? "true" : "false") + ";"
                 + "var NS='http://www.w3.org/2000/svg';"
                 + "var activeVid=null,bar=null,hideT=null,fsForced=false,scanT=null;"
@@ -179,6 +200,18 @@ public final class VeloVideoScriptBuilder {
                 + "return false;};"
                 + "window.__veloEnterMini=function(){var v=activeVid||findBestDomVideo();if(v)enterInAppMini(v);};"
                 + "window.__veloOpenCinema=function(){var v=activeVid||findBestDomVideo();openCinemaFor(v);};"
+                // In-page fullscreen keeps the page's own (Chromium) decoder: it plays every stream the page plays.
+                + "function pageFullscreen(v){if(!v)return;if(miniVid)exitInAppMini();fsForced=true;"
+                + "try{if(BRIDGE)BRIDGE.setOrientation(TOKEN,location.href,1);}catch(e){}"
+                + "var host=v,el=v;try{for(var i=0;i<4&&el&&el.parentElement;i++){el=el.parentElement;var r1=el.getBoundingClientRect(),r2=v.getBoundingClientRect();"
+                + "if(Math.abs(r1.width-r2.width)<4&&Math.abs(r1.height-r2.height)<60)host=el;else break;}}catch(e){}"
+                + "try{var rq=host.requestFullscreen||host.webkitRequestFullscreen;if(rq){var pr=rq.call(host);if(pr&&pr.catch)pr.catch(function(){try{v.requestFullscreen();}catch(e2){}});}"
+                + "else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen();}catch(e){}}"
+                + "function resumeInFrames(pos){try{var fs=document.getElementsByTagName('iframe');for(var i=0;i<fs.length;i++){try{fs[i].contentWindow.postMessage({__veloCmd:'resume',p:pos},'*');}catch(e){}}}catch(e){}}"
+                + "if(!IS_TOP){window.addEventListener('message',function(e){var d=e.data;if(d&&d.__veloCmd==='resume'&&e.source===window.parent){if(!window.__veloResumeFromCinema(+d.p||0))resumeInFrames(+d.p||0);}},false);}"
+                + "window.__veloResumeFromCinema=function(pos){var v=activeVid||findBestDomVideo();if(!v){resumeInFrames(pos);return false;}"
+                + "try{if(pos>0&&isFinite(v.duration)&&v.duration>pos/1000)v.currentTime=pos/1000;}catch(e){}"
+                + "veloExplicitPause=false;try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}return true;};"
                 + "function openCinemaFor(v){"
                 + "var s=v?bestSrc(v):'';var pos=v?Math.floor((v.currentTime||0)*1000):0;"
                 + "if(miniVid)exitInAppMini();"
@@ -393,8 +426,8 @@ public final class VeloVideoScriptBuilder {
                 + "b.appendChild(mkSvg(pathD,18));"
                 + "b.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();fn();},true);"
                 + "return b;}"
-                + "bar.appendChild(mkBtn('" + pMini + "','Thu nhỏ',false,function(){if(activeVid)enterInAppMini(activeVid);}));"
-                + "bar.appendChild(mkBtn('" + pFs + "','Toàn màn',false,function(){if(activeVid)openCinemaFor(activeVid);}));"
+                + "(IS_TOP?bar.appendChild(mkBtn('" + pMini + "','Thu nhỏ',false,function(){if(activeVid)enterInAppMini(activeVid);})):0);"
+                + "bar.appendChild(mkBtn('" + pFs + "','Toàn màn',false,function(){if(activeVid)pageFullscreen(activeVid);}));"
                 + "bar.appendChild(mkBtn('" + pRot + "','Xoay',false,function(){try{if(BRIDGE)BRIDGE.setOrientation(TOKEN,location.href,2);}catch(e){}}));"
                 + "var spd=document.createElement('span');spd.setAttribute('aria-label','Tốc độ phát');spd.textContent='1\u00d7';"
                 + "spd.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:30px;padding:0 4px;border-radius:15px;cursor:pointer;color:#E8EAED;font:600 12px/1 Roboto,-apple-system,sans-serif;';"

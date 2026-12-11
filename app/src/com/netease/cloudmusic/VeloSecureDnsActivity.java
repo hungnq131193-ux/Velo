@@ -268,6 +268,19 @@ public class VeloSecureDnsActivity extends Activity {
             }
         });
         diagCard.addView(probeBtn, pblp);
+        TextView webCheck = VeloTheme.text(this, "Mở trang kiểm tra của Cloudflare", 13f,
+                VeloTheme.accent(this, false), true);
+        webCheck.setGravity(Gravity.CENTER);
+        webCheck.setPadding(dp(14), dp(10), dp(14), dp(4));
+        webCheck.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                Intent open = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://one.one.one.one/help/"));
+                open.setClass(VeloSecureDnsActivity.this, VeloBrowserActivity.class);
+                startActivity(open);
+            }
+        });
+        diagCard.addView(webCheck);
         body.addView(diagCard, dlp);
 
         scroll.addView(body);
@@ -371,34 +384,57 @@ public class VeloSecureDnsActivity extends Activity {
         }
     }
 
+    /**
+     * Checks the path pages really use: a lookup through the system resolver must be answered by the
+     * tunnel (its query counter moves). A direct DoH request alone would pass even with the tunnel down.
+     */
     private void runLiveDohTest() {
         final SecureDnsConfig.Endpoint ep = VeloDnsVpnService.resolveEffectiveEndpoint(this);
         if (ep == null) {
-            statusTv.setText("URL DoH tùy chỉnh chưa hợp lệ.");
+            statusTv.setText(VeloConfig.isDnsEnabled(this) ? "URL DoH tùy chỉnh chưa hợp lệ."
+                    : "DNS bảo mật đang tắt: trang web dùng DNS của nhà mạng.");
             return;
         }
-        statusTv.setText("Đang kiểm tra phân giải vnexpress.net qua " + ep.host + "...");
+        if (!VeloDnsVpnService.isRunning()) {
+            statusTv.setText("DNS bảo mật CHƯA chạy nên trang web vẫn dùng DNS nhà mạng. Đang bật lại...");
+            activateOrRequestVpn();
+            return;
+        }
+        statusTv.setText("Đang kiểm tra đường DNS thực tế của Velo qua " + ep.label + "...");
         new Thread(new Runnable() {
             @Override
             public void run() {
                 long t0 = System.currentTimeMillis();
-                DoHClient client = new DoHClient(null, ep);
-                String ip;
+                int before = VeloDnsVpnService.getQueryCount();
+                String ip = null;
                 try {
-                    byte[] q = DnsPacketCodec.buildARecordQuery("vnexpress.net");
-                    ip = DnsPacketCodec.extractFirstIpv4Answer(client.resolveDoHOnly(q));
-                } finally {
-                    client.closeAll();
+                    String probe = "velo" + Long.toHexString(System.nanoTime()) + ".cloudflare.com";
+                    try {
+                        java.net.InetAddress.getAllByName(probe);
+                    } catch (java.net.UnknownHostException expected) {
+                        VeloLog.i(TAG, "probe name not found (expected): tunnel answered="
+                                + (VeloDnsVpnService.getQueryCount() > before));
+                    }
+                    java.net.InetAddress a = java.net.InetAddress.getByName("vnexpress.net");
+                    ip = a.getHostAddress();
+                } catch (java.net.UnknownHostException e) {
+                    VeloLog.w(TAG, "System lookup failed during DNS check", e);
                 }
+                final boolean viaTunnel = VeloDnsVpnService.getQueryCount() > before;
                 final long dt = System.currentTimeMillis() - t0;
                 final String finalIp = ip;
                 uiHandler.post(new Runnable() {
                     @Override
                     public void run() {
-                        if (finalIp != null) {
-                            statusTv.setText("Kết nối DoH thành công: " + ep.label + " -> " + finalIp + " (" + dt + " ms)");
+                        if (viaTunnel && finalIp != null) {
+                            statusTv.setText("Đang hoạt động: truy vấn của Velo được mã hóa qua " + ep.label
+                                    + " (vnexpress.net -> " + finalIp + ", " + dt + " ms).");
+                        } else if (viaTunnel) {
+                            statusTv.setText("Đường hầm DNS có trả lời nhưng " + ep.label
+                                    + " không phân giải được tên miền. Thử nhà cung cấp khác.");
                         } else {
-                            statusTv.setText("Không nhận được phản hồi từ " + ep.host);
+                            statusTv.setText("Truy vấn KHÔNG đi qua DNS bảo mật. Tắt DNS riêng tư / VPN khác "
+                                    + "trong Cài đặt máy rồi thử lại.");
                         }
                     }
                 });

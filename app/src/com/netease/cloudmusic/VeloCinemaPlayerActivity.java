@@ -160,6 +160,9 @@ public class VeloCinemaPlayerActivity extends Activity {
         }
     };
 
+    /** Set when the player gave up on a stream; the browser resumes the page's own video from here. */
+    public static volatile int pendingPageResumeMs = -1;
+
     public static void launch(Context ctx, String url, String referer, String ua, String title, int posMs) {
         launch(ctx, url, referer, ua, title, posMs, false);
     }
@@ -753,30 +756,21 @@ public class VeloCinemaPlayerActivity extends Activity {
             @Override
             public boolean onError(MediaPlayer mp, int what, int extra) {
                 loadingSpinner.setVisibility(View.GONE);
-                new AlertDialog.Builder(VeloCinemaPlayerActivity.this)
-                        .setTitle("Không giải mã trực tiếp được luồng này")
-                        .setMessage("Video dùng codec đặc biệt. Bạn có thể mở bằng trình phát ngoài (VLC/MX Player) hoặc tải về máy.")
-                        .setPositiveButton("Mở App ngoài", new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface d, int w) {
-                                openExternalPlayer();
-                                finish();
-                            }
-                        })
-                        .setNeutralButton("Tải video", new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface d, int w) {
-                                triggerDownload(VeloCinemaPlayerActivity.this, videoUrl, refererUrl, userAgent, videoTitle, incognitoSession);
-                                finish();
-                            }
-                        })
-                        .setNegativeButton("Đóng", new DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(DialogInterface d, int w) {
-                                finish();
-                            }
-                        })
-                        .show();
+                // The system MediaPlayer cannot decode many web streams (fMP4 HLS, DASH, odd codecs) that the
+                // page's own Chromium player handles: go back and keep playing in the page instead of a dead end.
+                int pos = startPosMs;
+                try {
+                    if (activePlayer != null) {
+                        pos = Math.max(pos, videoView.getCurrentPosition());
+                    }
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "position read skipped", e);
+                }
+                VeloLog.w(TAG, "MediaPlayer error what=" + what + " extra=" + extra + "; resuming in page", null);
+                pendingPageResumeMs = Math.max(0, pos);
+                Toast.makeText(VeloCinemaPlayerActivity.this,
+                        "Trình phát riêng không đọc được luồng này, tiếp tục phát trên trang", Toast.LENGTH_LONG).show();
+                finish();
                 return true;
             }
         });
