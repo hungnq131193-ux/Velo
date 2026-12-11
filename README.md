@@ -1,4 +1,4 @@
-# Velo Browser (`com.netease.cloudmusic`) — v1.0.3
+# Velo Browser (`com.netease.cloudmusic`) — v1.0.4
 
 Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động tức thì, lướt web mượt mà, tiết kiệm pin tối đa và không chứa thư viện theo dõi bên thứ ba):
 
@@ -16,6 +16,10 @@ Trình duyệt Android thuần nguyên bản siêu nhẹ (< 2 MB, khởi động
 4. **Kho mật khẩu mã hoá, mở bằng vân tay & hiệu ứng chuyển tiếp đồng bộ:**
    - Lưu và tự điền mật khẩu trên trang HTTPS; dữ liệu mã hoá AES-256-GCM trên máy, khoá bọc bằng mật khẩu chính (Argon2id) gắn email, mã khôi phục và khoá phần cứng Android Keystore (vân tay). Chỉ điền đúng trang đã lưu.
    - Mọi lớp giao diện (ô địa chỉ, menu, trình chuyển tab, hộp thoại đáy, chuyển màn hình) dùng chung một bộ thời lượng/đường cong; có tuỳ chọn Đầy đủ / Giảm / Tắt.
+5. **Nghe nhạc, đọc báo & thao tác một tay (1.0.4):**
+   - Hẹn giờ tắt nhạc (15/30/60 phút, hết bài), tốc độ phát, khuếch đại âm lượng 150% có giới hạn chống rè, chế độ chỉ nghe tiếng; nhấn giữ video để xem 2×.
+   - Chế độ đọc sạch (Giấy ấm / Đen OLED / Sáng) kèm đọc bài thành tiếng; lưu trang PDF hoặc bản ngoại tuyến.
+   - Vuốt ngang thanh công cụ để chuyển tab, hoàn tác đóng tab, mở liên kết trong tab nền, chạm để ẩn phần tử khó chịu trên trang.
 
 ## Build & Kiểm định cục bộ
 

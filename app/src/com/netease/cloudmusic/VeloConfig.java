@@ -275,6 +275,35 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_DNS_DECLINED, declined).apply();
     }
 
+    /** Web media volume boost in percent (100 = off). Only 100/125/150 are offered. */
+    public static int getMediaBoostPercent(Context ctx) {
+        return VeloMediaFx.sanitizeBoost(prefs(ctx).getInt("velo_media_boost_pct", 100));
+    }
+
+    public static void setMediaBoostPercent(Context ctx, int pct) {
+        prefs(ctx).edit().putInt("velo_media_boost_pct", VeloMediaFx.sanitizeBoost(pct)).apply();
+    }
+
+    /** Reader view: 0 = warm paper, 1 = OLED black, 2 = light. */
+    public static int getReaderTheme(Context ctx) {
+        int t = prefs(ctx).getInt("velo_reader_theme", 0);
+        return t >= 0 && t <= 2 ? t : 0;
+    }
+
+    public static void setReaderTheme(Context ctx, int theme) {
+        prefs(ctx).edit().putInt("velo_reader_theme", theme >= 0 && theme <= 2 ? theme : 0).apply();
+    }
+
+    /** Reader body text size in sp (15..26). */
+    public static int getReaderTextSize(Context ctx) {
+        int s = prefs(ctx).getInt("velo_reader_text_sp", 19);
+        return Math.max(15, Math.min(26, s));
+    }
+
+    public static void setReaderTextSize(Context ctx, int sp) {
+        prefs(ctx).edit().putInt("velo_reader_text_sp", Math.max(15, Math.min(26, sp))).apply();
+    }
+
     public static boolean isVideoBarEnabled(Context ctx) {
         return prefs(ctx).getBoolean(KEY_VIDEO_BAR_ENABLED, true);
     }

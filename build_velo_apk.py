@@ -207,7 +207,7 @@ def main():
     )
 
     print("[3/5] Compiling Android Java modules -> classes.dex (d8 --min-api 24)...", flush=True)
-    r_sources = sorted(glob.glob(os.path.join(gen_src, "com", "velo", "browser", "*.java")))
+    r_sources = sorted(glob.glob(os.path.join(gen_src, "**", "*.java"), recursive=True))
     run(
         [
             "javac",

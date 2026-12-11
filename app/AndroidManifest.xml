@@ -97,6 +97,18 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
+            android:name="com.netease.cloudmusic.VeloReaderActivity"
+            android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
+
+        <activity
+            android:name="com.netease.cloudmusic.VeloIncognitoReaderActivity"
+            android:process=":incognito"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
+
+        <activity
             android:name="com.netease.cloudmusic.VeloShieldsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"

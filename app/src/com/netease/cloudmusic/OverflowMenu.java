@@ -39,6 +39,10 @@ public final class OverflowMenu {
     public static final int ACTION_SETTINGS = 18;
     public static final int ACTION_TRANSLATE = 19;
     public static final int ACTION_TOGGLE_WEB_DARK = 20;
+    public static final int ACTION_READER = 21;
+    public static final int ACTION_MEDIA = 22;
+    public static final int ACTION_ZAPPER = 23;
+    public static final int ACTION_SAVE_PAGE = 24;
 
     public interface Callback {
         void onMenuAction(int actionId);
@@ -60,9 +64,13 @@ public final class OverflowMenu {
             "Dấu trang",
             "Tìm trong trang",
             "Dịch trang",
+            "Chế độ đọc",
             "Trang web cho máy tính",
             "Làm tối trang web",
+            "Âm thanh & phát nhạc",
+            "Lưu trang & ngoại tuyến",
             "Chặn quảng cáo",
+            "Ẩn phần tử trên trang",
             "DNS bảo mật",
             "Cài đặt"
     ));
@@ -160,13 +168,24 @@ public final class OverflowMenu {
             list.addView(menuRow(ctx, dark, VeloIcons.TRANSLATE, isTranslated ? "Xem bản gốc" : "Dịch trang",
                     null, textPri, textSec, popup, cb, ACTION_TRANSLATE));
         }
+        if (onWebPage) {
+            list.addView(menuRow(ctx, dark, VeloIcons.BOOK, "Chế độ đọc",
+                    null, textPri, textSec, popup, cb, ACTION_READER));
+        }
         list.addView(toggleRow(ctx, dark, VeloIcons.MONITOR, "Trang web cho máy tính", isDesktopSite,
                 textPri, textSec, accent, popup, cb, ACTION_TOGGLE_DESKTOP));
         list.addView(toggleRow(ctx, dark, VeloIcons.MOON, "Làm tối trang web", webDarkOn,
                 textPri, textSec, accent, popup, cb, ACTION_TOGGLE_WEB_DARK));
         list.addView(dividerView(ctx, border));
+        list.addView(menuRow(ctx, dark, VeloIcons.VOLUME, "Âm thanh & phát nhạc", null, textPri, textSec, popup, cb, ACTION_MEDIA));
+        list.addView(menuRow(ctx, dark, VeloIcons.PAGE, "Lưu trang & ngoại tuyến", null, textPri, textSec, popup, cb, ACTION_SAVE_PAGE));
+        list.addView(dividerView(ctx, border));
         list.addView(menuRow(ctx, dark, VeloIcons.SHIELD, "Chặn quảng cáo",
                 String.valueOf(blockedCount), textPri, accent, popup, cb, ACTION_SHIELDS));
+        if (onWebPage) {
+            list.addView(menuRow(ctx, dark, VeloIcons.TARGET, "Ẩn phần tử trên trang",
+                    null, textPri, textSec, popup, cb, ACTION_ZAPPER));
+        }
         list.addView(menuRow(ctx, dark, VeloIcons.DNS, "DNS bảo mật", null, textPri, textSec, popup, cb, ACTION_SECURE_DNS));
         list.addView(menuRow(ctx, dark, VeloIcons.SETTINGS, "Cài đặt", null, textPri, textSec, popup, cb, ACTION_SETTINGS));
 

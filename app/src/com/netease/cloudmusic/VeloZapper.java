@@ -1,0 +1,374 @@
+package com.netease.cloudmusic;
+
+import android.app.Activity;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.webkit.ValueCallback;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/**
+ * Element zapper: the user taps an annoying box on the page, widens/narrows the pick, and hides it. The
+ * pick is turned into a CSS selector and stored as a site cosmetic rule ({@code host##selector}) in the
+ * Shields custom rules, so it is hidden from the first frame on later visits and can be edited or removed
+ * under Chặn quảng cáo › Quy tắc riêng. In incognito the rule is not stored.
+ *
+ * The page side only draws a highlight and a transparent tap catcher (no innerHTML); the controls are
+ * native views so the page cannot interfere with them.
+ */
+public final class VeloZapper {
+
+    public interface Listener {
+        /** A rule was stored; {@code undo} removes it again. */
+        void onRuleSaved(String rule, Runnable undo);
+
+        void onZapperClosed();
+    }
+
+    private final Activity act;
+    private final FrameLayout host;
+    private final WebView webView;
+    private final String pageUrl;
+    private final boolean incognito;
+    private final Listener listener;
+    private LinearLayout bar;
+    private boolean active;
+
+    private VeloZapper(Activity act, FrameLayout host, WebView wv, String pageUrl, boolean incognito, Listener l) {
+        this.act = act;
+        this.host = host;
+        this.webView = wv;
+        this.pageUrl = pageUrl;
+        this.incognito = incognito;
+        this.listener = l;
+    }
+
+    public static VeloZapper start(Activity act, FrameLayout host, WebView wv, String pageUrl,
+                                   boolean incognito, Listener l) {
+        VeloZapper z = new VeloZapper(act, host, wv, pageUrl, incognito, l);
+        z.begin();
+        return z;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public WebView webView() {
+        return webView;
+    }
+
+    // ---------------------------------------------------------------- pure helpers (unit-tested)
+
+    /** Host the rule is stored for: the page host without a leading "www.", or "" when there is none. */
+    public static String ruleHost(String pageUrl) {
+        String h = UrlClassifier.extractHost(pageUrl);
+        if (h == null) {
+            return "";
+        }
+        h = h.toLowerCase(java.util.Locale.ROOT);
+        if (h.startsWith("www.")) {
+            h = h.substring(4);
+        }
+        return h.indexOf('.') > 0 ? h : "";
+    }
+
+    /** The cosmetic rule line, or null when the selector would be rejected by the rule parser. */
+    public static String buildRule(String host, String selector) {
+        if (host == null || host.isEmpty() || selector == null) {
+            return null;
+        }
+        String sel = selector.trim();
+        if (sel.isEmpty() || sel.indexOf('\n') >= 0 || sel.indexOf('\r') >= 0
+                || !ShieldsMatcher.isStandardCssSelector(sel)) {
+            return null;
+        }
+        return host + "##" + sel;
+    }
+
+    /** Custom rules text with {@code rule} appended once (keeps the user's own lines untouched). */
+    public static String appendRule(String rules, String rule) {
+        String base = rules != null ? rules : "";
+        for (String line : base.split("\n")) {
+            if (line.trim().equals(rule)) {
+                return base;
+            }
+        }
+        if (!base.isEmpty() && !base.endsWith("\n")) {
+            base += "\n";
+        }
+        return base + rule + "\n";
+    }
+
+    /** Custom rules text without the first line equal to {@code rule}. */
+    public static String removeRule(String rules, String rule) {
+        if (rules == null) {
+            return "";
+        }
+        String[] lines = rules.split("\n", -1);
+        StringBuilder sb = new StringBuilder(rules.length());
+        boolean removed = false;
+        for (int i = 0; i < lines.length; i++) {
+            if (!removed && lines[i].trim().equals(rule)) {
+                removed = true;
+                continue;
+            }
+            sb.append(lines[i]);
+            if (i < lines.length - 1) {
+                sb.append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    static final String PICKER_JS = "(function(){if(window.__veloZap)return 'on';var Z={el:null,stack:[]};"
+            + "var root=document.body||document.documentElement;if(!root)return '';"
+            + "var hl=document.createElement('div');hl.id='__velo_zap_hl';"
+            + "hl.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #E8453C;background:rgba(232,69,60,0.16);border-radius:4px;display:none;box-sizing:border-box;';"
+            + "var ov=document.createElement('div');ov.id='__velo_zap_ov';"
+            + "ov.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483646;background:transparent;touch-action:pan-x pan-y pinch-zoom;';"
+            + "root.appendChild(ov);root.appendChild(hl);"
+            + "function show(el){Z.el=el;if(!el||!el.isConnected){Z.el=null;hl.style.display='none';return;}var r=el.getBoundingClientRect();"
+            + "hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=Math.max(4,r.width)+'px';hl.style.height=Math.max(4,r.height)+'px';}"
+            + "function bad(el){return !el||el===document.documentElement||el===document.body||el===ov||el===hl;}"
+            + "ov.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();ov.style.pointerEvents='none';hl.style.display='none';"
+            + "var el=null;try{el=document.elementFromPoint(e.clientX,e.clientY);}catch(er){}ov.style.pointerEvents='auto';"
+            + "if(!bad(el)){Z.stack=[];show(el);}else show(Z.el);},true);"
+            + "function onScroll(){if(Z.el)show(Z.el);}window.addEventListener('scroll',onScroll,{passive:true});window.addEventListener('resize',onScroll,{passive:true});"
+            + "function esc(s){try{if(window.CSS&&CSS.escape)return CSS.escape(s);}catch(e){}return s.replace(/([^a-zA-Z0-9_-])/g,'\\\\$1');}"
+            + "function goodId(id){return !!id&&id.length<=40&&/^[A-Za-z][\\w-]*$/.test(id)&&!/\\d{4,}/.test(id);}"
+            + "function goodCls(c){return !!c&&c.length<=32&&/^[A-Za-z_-][\\w-]*$/.test(c)&&!/\\d{3,}/.test(c)"
+            + "&&!/^(active|show|shown|open|opened|visible|hidden|selected|hover|focus|fixed|sticky|is-|has-|js-)/i.test(c);}"
+            + "function part(el,forceNth){var t=el.tagName.toLowerCase();if(goodId(el.id))return t+'#'+esc(el.id);"
+            + "var cs=[],cl=el.classList||[];for(var i=0;i<cl.length&&cs.length<2;i++){if(goodCls(cl[i]))cs.push('.'+esc(cl[i]));}"
+            + "var s=t+cs.join(''),p=el.parentElement;if(p){var same=0,idx=0;for(var k=0;k<p.children.length;k++){var c=p.children[k];"
+            + "if(c.tagName===el.tagName){same++;if(c===el)idx=same;}}"
+            + "if(same>1&&(forceNth||!cs.length)){s+=':nth-of-type('+idx+')';}}return s;}"
+            + "function build(el,forceNth){var parts=[],cur=el,d=0,s='';"
+            + "while(cur&&cur.nodeType===1&&cur!==document.body&&cur!==document.documentElement&&d<8){var pt=part(cur,forceNth);parts.unshift(pt);s=parts.join(' > ');"
+            + "if(pt.indexOf('#')>=0)break;try{if(d>=1&&document.querySelectorAll(s).length===1)break;}catch(e){}cur=cur.parentElement;d++;}"
+            + "return s;}"
+            + "function ok(s,el){try{var l=document.querySelectorAll(s);return l.length===1&&l[0]===el;}catch(e){}return false;}"
+            + "function sel(el){var s=build(el,false);if(s.length<=200&&ok(s,el))return s;s=build(el,true);if(s.length<=200&&ok(s,el))return s;"
+            + "var ps=s.split(' > ');while(ps.length>1&&ps.join(' > ').length>200)ps.shift();s=ps.join(' > ');return ok(s,el)?s:'';}"
+            + "Z.widen=function(){if(!Z.el)return 0;var p=Z.el.parentElement;if(bad(p))return 0;Z.stack.push(Z.el);show(p);return 1;};"
+            + "Z.narrow=function(){var c=Z.stack.pop();if(c){show(c);return 1;}return 0;};"
+            + "Z.hide=function(){var el=Z.el;if(!el)return '';var s=sel(el);"
+            + "try{el.style.setProperty('display','none','important');}catch(e){}"
+            + "if(s){try{var st=document.getElementById('__velo_zap_css');if(!st){st=document.createElement('style');st.id='__velo_zap_css';(document.head||document.documentElement).appendChild(st);}"
+            + "st.textContent+=s+'{display:none!important}\\n';}catch(e){}}"
+            + "Z.stack=[];show(null);return s||'-';};"
+            + "Z.exit=function(){try{window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onScroll);}catch(e){}"
+            + "if(ov.parentNode)ov.parentNode.removeChild(ov);if(hl.parentNode)hl.parentNode.removeChild(hl);window.__veloZap=null;};"
+            + "window.__veloZap=Z;return 'on';})();";
+
+    // ---------------------------------------------------------------- native controls
+
+    private void begin() {
+        active = true;
+        webView.evaluateJavascript(PICKER_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String v) {
+                if (v == null || !v.contains("on")) {
+                    Toast.makeText(act, "Không thể chọn phần tử trên trang này", Toast.LENGTH_SHORT).show();
+                    stop();
+                }
+            }
+        });
+        buildBar();
+        Toast.makeText(act, "Chạm vào phần tử muốn ẩn", Toast.LENGTH_SHORT).show();
+    }
+
+    private void buildBar() {
+        bar = new LinearLayout(act);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClickable(true);
+        bar.setElevation(VeloTheme.dp(act, 10));
+        int p = VeloTheme.dp(act, 6);
+        bar.setPadding(p, p, p, p);
+        bar.setBackground(VeloTheme.rounded(act, VeloTheme.surfaceElevated(act, incognito), 22f,
+                1, VeloTheme.divider(act, incognito)));
+        bar.addView(button("Rộng hơn", false, new Runnable() {
+            @Override
+            public void run() {
+                js("window.__veloZap&&window.__veloZap.widen()", null);
+            }
+        }));
+        bar.addView(button("Hẹp hơn", false, new Runnable() {
+            @Override
+            public void run() {
+                js("window.__veloZap&&window.__veloZap.narrow()", null);
+            }
+        }));
+        bar.addView(button("Ẩn", true, new Runnable() {
+            @Override
+            public void run() {
+                hideSelected();
+            }
+        }));
+        bar.addView(button("Xong", false, new Runnable() {
+            @Override
+            public void run() {
+                stop();
+            }
+        }));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        int bottom = VeloTheme.dp(act, 24);
+        if (android.os.Build.VERSION.SDK_INT >= 23 && host.getRootWindowInsets() != null) {
+            bottom += host.getRootWindowInsets().getSystemWindowInsetBottom();
+        }
+        lp.bottomMargin = bottom + VeloTheme.dp(act, 56);
+        host.addView(bar, lp);
+        VeloMotion.show(bar, VeloMotion.SMALL_MS, 0.94f, 0f, null);
+    }
+
+    private TextView button(String label, boolean primary, final Runnable r) {
+        boolean dark = VeloTheme.isDark(act, incognito);
+        int accent = VeloTheme.accent(act, incognito);
+        TextView b = VeloTheme.text(act, label, 14f,
+                primary ? (dark ? 0xFF0B1A33 : 0xFFFFFFFF) : VeloTheme.textPrimary(act, incognito), true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(VeloTheme.dp(act, 14), 0, VeloTheme.dp(act, 14), 0);
+        b.setBackground(primary ? VeloTheme.rounded(act, accent, 18f, 0, 0)
+                : VeloTheme.ripple(act, VeloTheme.surfaceElevated(act, incognito), 18f, dark));
+        b.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                r.run();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                VeloTheme.dp(act, 40));
+        lp.leftMargin = VeloTheme.dp(act, 2);
+        lp.rightMargin = VeloTheme.dp(act, 2);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void js(String code, ValueCallback<String> cb) {
+        try {
+            webView.evaluateJavascript(code, cb);
+        } catch (RuntimeException e) {
+            VeloLog.w("VeloZapper", "script failed", e);
+        }
+    }
+
+    private void hideSelected() {
+        js("window.__veloZap?window.__veloZap.hide():''", new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String v) {
+                String selector = unquote(v);
+                if (TextUtils.isEmpty(selector)) {
+                    Toast.makeText(act, "Chạm vào một phần tử trước", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                final String rule = buildRule(ruleHost(pageUrl), "-".equals(selector) ? null : selector);
+                if (rule == null) {
+                    Toast.makeText(act, "Đã ẩn tạm thời (phần tử này không lưu thành quy tắc được)",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (incognito) {
+                    Toast.makeText(act, "Đã ẩn (tab ẩn danh không lưu quy tắc)", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                saveRuleAsync(rule);
+            }
+        });
+    }
+
+    private void saveRuleAsync(final String rule) {
+        final android.content.Context app = act.getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (VeloZapper.class) {
+                    ShieldsEngine.saveCustomRules(app, appendRule(ShieldsEngine.readCustomRules(app), rule));
+                }
+                act.runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (listener != null) {
+                            listener.onRuleSaved(rule, new Runnable() {
+                                @Override
+                                public void run() {
+                                    removeRuleAsync(app, rule);
+                                }
+                            });
+                        }
+                    }
+                });
+            }
+        }, "velo-zap-save").start();
+    }
+
+    static void removeRuleAsync(final android.content.Context app, final String rule) {
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (VeloZapper.class) {
+                    ShieldsEngine.saveCustomRules(app, removeRule(ShieldsEngine.readCustomRules(app), rule));
+                }
+            }
+        }, "velo-zap-undo").start();
+    }
+
+    static String unquote(String v) {
+        if (v == null || "null".equals(v)) {
+            return "";
+        }
+        String s = v.trim();
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+            s = s.substring(1, s.length() - 1);
+        }
+        // evaluateJavascript returns a JSON string literal
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < s.length()) {
+                char n = s.charAt(++i);
+                switch (n) {
+                    case 'n': sb.append('\n'); break;
+                    case 't': sb.append('\t'); break;
+                    case 'r': sb.append('\r'); break;
+                    case 'u':
+                        if (i + 4 < s.length()) {
+                            try {
+                                sb.append((char) Integer.parseInt(s.substring(i + 1, i + 5), 16));
+                                i += 4;
+                            } catch (NumberFormatException e) {
+                                sb.append(n);
+                            }
+                        }
+                        break;
+                    default: sb.append(n); break;
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    public void stop() {
+        if (!active) {
+            return;
+        }
+        active = false;
+        js("window.__veloZap&&window.__veloZap.exit()", null);
+        if (bar != null && bar.getParent() == host) {
+            host.removeView(bar);
+        }
+        bar = null;
+        if (listener != null) {
+            listener.onZapperClosed();
+        }
+    }
+}

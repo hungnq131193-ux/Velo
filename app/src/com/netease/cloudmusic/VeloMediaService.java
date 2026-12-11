@@ -101,6 +101,7 @@ public final class VeloMediaService extends Service {
         }
         sessionWebView = new WeakReference<WebView>(webView);
         current = info;
+        VeloMediaFx.onMediaInfo(info);
         currentAtElapsed = SystemClock.elapsedRealtime();
         maybeLoadArtwork(ctx.getApplicationContext(), info.artworkUrl);
         if (instance != null) {
@@ -134,6 +135,26 @@ public final class VeloMediaService extends Service {
             if (instance != null) {
                 instance.shutdown();
             }
+        }
+    }
+
+    /** Runs a script in the tab that owns the media controls (no-op without one). */
+    static void evalInSession(String js) {
+        WebView wv = sessionWebView.get();
+        if (wv == null || js == null) {
+            return;
+        }
+        try {
+            wv.evaluateJavascript(js, null);
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "Session script failed", e);
+        }
+    }
+
+    /** Re-renders the media notification (e.g. after the sleep timer changed). */
+    static void refreshNotification() {
+        if (instance != null && current != null) {
+            instance.refresh();
         }
     }
 
@@ -476,6 +497,10 @@ public final class VeloMediaService extends Service {
         Bitmap art = info.artworkUrl != null && info.artworkUrl.equals(artworkUrlLoaded) ? artworkBitmap : null;
         if (art != null) {
             b.setLargeIcon(art);
+        }
+        String sleep = VeloMediaFx.notificationLabel();
+        if (sleep != null) {
+            b.setSubText(sleep);
         }
         b.addAction(action(info.hasPrev ? PREV_PATH : VeloIcons.REWIND,
                 info.hasPrev ? "Bài trước" : "Lùi 10 giây", ACTION_PREV, 9311));

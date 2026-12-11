@@ -75,6 +75,9 @@ public final class VeloIcons {
     public static final String EXTERNAL = VeloVideoGlyphs.EXTERNAL;
     public static final String EDIT = "M16.2 3.8l4 4L7.8 20.2H3.8v-4zM13.6 6.4l4 4";
     public static final String TRANSLATE = "M3.8 5.6h9.4M8.5 3.6v2M11.4 5.6c-.9 3.6-3.4 6.4-6.6 8M6.6 8.6c1.2 2.2 3 3.9 5.2 4.8M12.6 20.4l3.8-9.2 3.8 9.2M14 17.2h4.8";
+    public static final String BOOK = "M3.8 5.4c2.9-.9 5.8-.5 8.2 1.3v13.1c-2.4-1.8-5.3-2.2-8.2-1.3zM20.2 5.4c-2.9-.9-5.8-.5-8.2 1.3v13.1c2.4-1.8 5.3-2.2 8.2-1.3z";
+    public static final String TARGET = "M12 4.6a7.4 7.4 0 1 0 0 14.8 7.4 7.4 0 0 0 0-14.8zM12 2.4v4M12 17.6v4M2.4 12h4M17.6 12h4M12 11.2v1.6";
+    public static final String PAGE = "M6.4 3.4h7.4l4.6 4.6v12.6H6.4zM13.6 3.6v4.6h4.6M9.2 13h5.6M9.2 16.4h5.6";
     public static final String USER = "M12 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2zM4.8 19.6c0-3.3 3.2-5.8 7.2-5.8s7.2 2.5 7.2 5.8";
 
     private VeloIcons() {
@@ -133,6 +136,9 @@ public final class VeloIcons {
         m.put("EXTERNAL", EXTERNAL);
         m.put("EDIT", EDIT);
         m.put("USER", USER);
+        m.put("BOOK", BOOK);
+        m.put("TARGET", TARGET);
+        m.put("PAGE", PAGE);
         return Collections.unmodifiableMap(m);
     }
 
