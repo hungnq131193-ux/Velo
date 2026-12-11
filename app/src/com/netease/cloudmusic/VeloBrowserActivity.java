@@ -116,6 +116,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         volatile String pendingHttpUpgradeHost;
         WebView webView;
         String defaultMobileUa;
+        boolean xhrShimAtStart;
         Bitmap thumbnail;
         /** Incremented when the (reused) thumbnail bitmap gets new pixels. */
         long thumbVersion;
@@ -3162,6 +3163,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         VeloWebViewCompat.addDocumentStartScript(wv, VeloVideoBridge.buildFrameScript(this), new String[]{"*"});
         // Pages often revoke a blob: URL right after clicking its download link, before Velo reads it.
         VeloWebViewCompat.addDocumentStartScript(wv, BLOB_KEEP_JS, new String[]{"*"});
+        // WebView replaces the page's X-Requested-With on XHRs with the package name; relay those requests.
+        wv.addJavascriptInterface(VeloXhrRelay.bridge(), VeloXhrRelay.JS_NAME);
+        tab.xhrShimAtStart = VeloWebViewCompat.addDocumentStartScript(wv, VeloXhrRelay.SHIM_JS, new String[]{"*"});
         tab.translator = VeloTranslator.attach(wv, new VeloTranslator.Listener() {
             @Override
             public void onSourceLanguage(WebView view, String lang) {
@@ -3254,7 +3258,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return ShieldsEngine.createBlockedResponse(request);
                 }
                 VeloVideoBridge.onResourceRequest(view, request, pageUrl);
-                return null;
+                return VeloXhrRelay.maybeRelay(request, pageUrl,
+                        tab.desktopMode ? DESKTOP_UA : tab.defaultMobileUa);
             }
 
             @Override
@@ -3466,7 +3471,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
 
             @Override
-            public void onReceivedSslError(final WebView view, final SslErrorHandler handler, SslError error) {
+            public void onReceivedSslError(final WebView view, final SslErrorHandler handler, final SslError error) {
                 String failing = (error != null && !TextUtils.isEmpty(error.getUrl())) ? error.getUrl() : tab.url;
                 if (UrlClassifier.shouldFallbackToHttpsNotice(tab.pendingHttpUpgradeHost, failing)) {
                     if (handler != null) {
@@ -3501,6 +3506,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         .setNegativeButton("Vẫn tiếp tục", new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int w) {
+                                VeloXhrRelay.rememberAcceptedCertificate(failing,
+                                        error != null ? error.getCertificate() : null);
                                 handler.proceed();
                             }
                         })
@@ -3889,6 +3896,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     private void injectShieldsAndMediaScripts(WebView view, String url) {
+        BrowserTab owner = tabForWebView(view);
+        if (owner == null || !owner.xhrShimAtStart) {
+            view.evaluateJavascript(VeloXhrRelay.SHIM_JS, null);
+        }
         injectPageExtras(view, url);
         injectCosmeticCss(view, url);
         String mediaJs = VeloVideoBridge.buildInjectedScriptForWebView(this, view);
