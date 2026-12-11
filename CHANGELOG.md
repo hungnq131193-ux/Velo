@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.0.4 (2026-12-11)
+
+Nghe nhạc & xem video (⋮ → "Âm thanh & phát nhạc"):
+- Hẹn giờ tắt nhạc: 15 / 30 / 60 phút hoặc "Hết bài này". Giờ tắt hiện trên thông báo điều khiển nhạc; hết giờ thì tạm dừng mọi tab đang phát.
+- Tốc độ phát 0.75× – 2× cho nhạc/video của trang.
+- Khuếch đại âm lượng 125% / 150% có bộ giới hạn chống rè. Chỉ áp dụng cho nguồn âm thanh mà trang cho phép xử lý; trang chặn thì Velo báo và giữ nguyên âm thanh gốc.
+- "Chỉ nghe tiếng": ẩn hình video, YouTube chuyển về chất lượng hình thấp nhất để đỡ tốn dữ liệu và pin.
+- Nhấn giữ trên video đang phát để xem nhanh 2×, thả tay về tốc độ cũ. Thanh nổi của video có thêm nút đổi tốc độ (1× → 1.25× → 1.5× → 2× → 0.75×).
+
+Thao tác tab:
+- Vuốt ngang trên thanh địa chỉ hoặc thanh dưới để chuyển sang tab bên cạnh (trái = tab sau, phải = tab trước).
+- Đóng tab hiện thanh "Hoàn tác" trong 5 giây; mở lại đúng vị trí cũ và cuộn về chỗ đang đọc.
+- Nhấn giữ liên kết: thêm "Mở trong tab nền". Nhấn giữ ảnh: "Xem hình ảnh trong tab mới", "Sao chép địa chỉ hình ảnh".
+
+Đọc báo:
+- Chế độ đọc (⋮ → "Chế độ đọc"): chỉ giữ tiêu đề, nội dung và ảnh của bài; nền Giấy ấm / Đen OLED / Sáng, chỉnh cỡ chữ.
+- Đọc bài thành tiếng bằng giọng đọc của máy (ưu tiên tiếng Việt), tô sáng và tự cuộn theo đoạn đang đọc, chạm một đoạn để đọc từ đó, tốc độ 0.8× – 1.5×.
+- Lưu trang (⋮ → "Lưu trang & ngoại tuyến"): lưu PDF qua hộp thoại in của hệ thống, hoặc lưu bản ngoại tuyến để đọc khi không có mạng; danh sách "Trang đã lưu ngoại tuyến" mở/xoá được. Tab ẩn danh chỉ lưu PDF.
+
+Chặn quảng cáo:
+- "Ẩn phần tử trên trang": chạm vào hộp quảng cáo/khung nổi, chọn Rộng hơn/Hẹp hơn rồi Ẩn. Velo nhớ theo tên miền và ẩn ngay từ lần tải sau; có "Hoàn tác". Quy tắc nằm trong Chặn quảng cáo → Quy tắc riêng, sửa hoặc xoá được. Tab ẩn danh chỉ ẩn tạm thời.
+
+Khác:
+- Sửa script build: lớp tài nguyên R giờ được biên dịch theo đúng tên gói.
+
 ## v1.0.3 (2026-12-11)
 
 Mượt hơn:

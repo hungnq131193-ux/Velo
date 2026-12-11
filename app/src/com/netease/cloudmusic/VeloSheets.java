@@ -44,6 +44,8 @@ public final class VeloSheets {
     public interface BrowserActions {
         void openUrlInCurrentTab(String url);
         void openUrlInNewTab(String url, boolean incognito);
+        /** Opens {@code url} in a new tab of the current mode without leaving the current page. */
+        void openUrlInBackgroundTab(String url);
         void reloadCurrentTab();
         void clearAllWebViewCaches();
         void onThemeChanged();
@@ -338,6 +340,14 @@ public final class VeloSheets {
             }
         }));
 
+        sheet.addView(sheetActionRow(act, incognito, VeloIcons.TABS, "Mở trong tab nền", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+                if (actions != null) actions.openUrlInBackgroundTab(targetUrl);
+            }
+        }));
+
         if (!incognito) {
             sheet.addView(sheetActionRow(act, false, VeloIcons.INCOGNITO, "Mở trong tab ẩn danh", new View.OnClickListener() {
                 @Override
@@ -355,6 +365,27 @@ public final class VeloSheets {
                 copyText(act, targetUrl);
             }
         }));
+
+        final boolean imageIsWeb = isImage && extra != null
+                && (extra.startsWith("https://") || extra.startsWith("http://"));
+        if (imageIsWeb && !extra.equals(targetUrl)) {
+            sheet.addView(sheetActionRow(act, incognito, VeloIcons.EXTERNAL, "Xem hình ảnh trong tab mới", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    if (actions != null) actions.openUrlInNewTab(extra, incognito);
+                }
+            }));
+        }
+        if (imageIsWeb) {
+            sheet.addView(sheetActionRow(act, incognito, VeloIcons.COPY, "Sao chép địa chỉ hình ảnh", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    copyText(act, extra);
+                }
+            }));
+        }
 
         if (isImage && !TextUtils.isEmpty(extra)) {
             sheet.addView(sheetActionRow(act, incognito, VeloIcons.DOWNLOAD, "Tải hình ảnh xuống", new View.OnClickListener() {

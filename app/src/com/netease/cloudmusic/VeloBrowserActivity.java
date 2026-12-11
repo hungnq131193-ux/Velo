@@ -31,6 +31,9 @@ import android.text.TextWatcher;
 import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -75,7 +78,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Material 3 top toolbar & overflow menu, multi-tab with live thumbnails,
  * Velo Shields adblocker, Secure DNS DoH, and True Video-Only Picture-in-Picture.
  */
-public class VeloBrowserActivity extends Activity implements VeloVideoBridge.VideoUiCallback, VeloSheets.BrowserActions {
+public class VeloBrowserActivity extends Activity implements VeloVideoBridge.VideoUiCallback, VeloSheets.BrowserActions,
+        VeloMediaFx.Host, VeloOfflinePages.Opener {
 
     private static final String TAG = "VeloBrowser";
     public static final String EXTRA_INITIAL_URL = "velo_initial_url";
@@ -113,6 +117,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         VeloTranslator.Bridge translator;
         /** YouTube page theme reported by the page (true = dark). */
         boolean ytDark;
+        /** Scroll position to restore once the page has loaded (undo of a closed tab). */
+        int pendingScrollY;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -253,6 +259,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             VeloDnsVpnService.ensureStartedOnLaunch(this);
         }
         storage = new BrowserStorage(getFilesDir());
+        VeloMediaFx.attachHost(this, this);
 
         // Window background = Velo background, so a cold start or theme switch never flashes white.
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(VeloTheme.bg(this, isIncognitoMode())));
@@ -1217,6 +1224,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         BrowserTab leaving = activeTab();
         int target = Math.max(0, Math.min(index, tabs.size() - 1));
         BrowserTab next = tabs.get(target);
+        if (zapper != null && (next.webView == null || zapper.webView() != next.webView)) {
+            zapper.stop();
+        }
         boolean realSwitch = leaving != null && leaving != next;
         // No capture here: previews are refreshed when a page finishes loading and when scrolling settles,
         // so switching never waits for (or races with) a screen copy.
@@ -1348,6 +1358,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return;
         }
         BrowserTab removed = tabs.remove(index);
+        final ClosedTab closed = removed.isNtp() ? null : new ClosedTab(removed, index);
         destroyTabWebView(removed);
         if (removed.thumbnail != null && !removed.thumbnail.isRecycled()) {
             removed.thumbnail.recycle();
@@ -1358,6 +1369,306 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         persistNormalTabs();
         if (!tabs.isEmpty()) {
             switchToTab(activeTabIndex);
+        }
+        if (closed != null && !(isIncognitoMode() && tabs.isEmpty())) {
+            showUndoBar("Đã đóng tab", new Runnable() {
+                @Override
+                public void run() {
+                    restoreClosedTab(closed);
+                }
+            });
+        }
+    }
+
+    /** What "Hoàn tác" needs to bring a closed tab back (no WebView or page memory is kept). */
+    private static final class ClosedTab {
+        final String url;
+        final String title;
+        final boolean desktop;
+        final int index;
+        final int scrollY;
+
+        ClosedTab(BrowserTab t, int index) {
+            this.url = t.url;
+            this.title = t.title;
+            this.desktop = t.desktopMode;
+            this.index = index;
+            this.scrollY = t.webView != null ? t.webView.getScrollY() : 0;
+        }
+    }
+
+    private void restoreClosedTab(ClosedTab c) {
+        if (c == null || isFinishing()) {
+            return;
+        }
+        // closing the last tab left a fresh New Tab page behind: the restored tab replaces it
+        if (tabs.size() == 1 && tabs.get(0).isNtp() && tabs.get(0).webView == null) {
+            tabs.clear();
+            activeTabIndex = 0;
+        }
+        BrowserTab t = new BrowserTab(null, c.url, c.title, c.desktop);
+        t.pendingScrollY = c.scrollY;
+        int idx = Math.max(0, Math.min(c.index, tabs.size()));
+        tabs.add(idx, t);
+        if (tabSwitcherOverlay != null && tabSwitcherOverlay.getVisibility() == View.VISIBLE && tabs.size() > 1) {
+            if (idx <= activeTabIndex) {
+                activeTabIndex++;
+            }
+            persistNormalTabs();
+            refreshToolbarForActiveTab();
+            refreshTabSwitcherCards();
+        } else {
+            persistNormalTabs();
+            switchToTab(idx);
+        }
+    }
+
+    // ------------------------------------------------------------------ snackbar ("Hoàn tác")
+
+    private View undoBar;
+    private Runnable undoBarTimeout;
+
+    private void showUndoBar(String message, final Runnable undo) {
+        hideUndoBar(false);
+        final LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClickable(true);
+        bar.setPadding(dp(16), dp(4), dp(6), dp(4));
+        bar.setMinimumHeight(dp(48));
+        bar.setElevation(dp(8));
+        bar.setBackground(VeloTheme.rounded(this, 0xF0303134, 14f, 0, 0));
+        TextView msg = VeloTheme.text(this, message, 14f, 0xFFF1F3F4, false);
+        bar.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView action = VeloTheme.text(this, "Hoàn tác", 14f, 0xFF8AB4F8, true);
+        action.setGravity(Gravity.CENTER);
+        action.setPadding(dp(14), 0, dp(14), 0);
+        action.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 12f, true));
+        action.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                hideUndoBar(false);
+                undo.run();
+            }
+        });
+        bar.addView(action, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        lp.leftMargin = dp(12);
+        lp.rightMargin = dp(12);
+        lp.bottomMargin = undoBarBottomMargin();
+        rootStack.addView(bar, lp);
+        undoBar = bar;
+        VeloMotion.show(bar, VeloMotion.SMALL_MS, 0.96f, 12f, null);
+        undoBarTimeout = new Runnable() {
+            @Override
+            public void run() {
+                hideUndoBar(true);
+            }
+        };
+        rootStack.postDelayed(undoBarTimeout, 5000L);
+    }
+
+    private void hideUndoBar(boolean animate) {
+        if (undoBarTimeout != null) {
+            rootStack.removeCallbacks(undoBarTimeout);
+            undoBarTimeout = null;
+        }
+        final View bar = undoBar;
+        undoBar = null;
+        if (bar == null) {
+            return;
+        }
+        if (animate && VeloMotion.enabled(this)) {
+            VeloMotion.hide(bar, VeloMotion.SMALL_MS, 0.96f, 12f, new Runnable() {
+                @Override
+                public void run() {
+                    rootStack.removeView(bar);
+                }
+            });
+        } else {
+            rootStack.removeView(bar);
+        }
+    }
+
+    private int undoBarBottomMargin() {
+        int m = dp(16);
+        if (bottomNavToolbar != null && bottomNavToolbar.isShown() && bottomNavToolbar.getHeight() > 0
+                && rootStack.getHeight() > 0) {
+            int[] b = new int[2];
+            int[] r = new int[2];
+            bottomNavToolbar.getLocationInWindow(b);
+            rootStack.getLocationInWindow(r);
+            return Math.max(m, (r[1] + rootStack.getHeight()) - b[1] + dp(8));
+        }
+        if (Build.VERSION.SDK_INT >= 23 && rootStack.getRootWindowInsets() != null) {
+            m += rootStack.getRootWindowInsets().getSystemWindowInsetBottom();
+        }
+        return m;
+    }
+
+    // ------------------------------------------------------------------ swipe the toolbar to change tab
+
+    private boolean barSwipeCandidate = false;
+    private boolean barSwipeActive = false;
+    private float barSwipeDownX;
+    private float barSwipeDownY;
+    private VelocityTracker barSwipeVelocity;
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev != null && handleToolbarSwipe(ev)) {
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private static boolean isInsideShown(View v, float x, float y) {
+        if (v == null || !v.isShown() || v.getWidth() == 0) {
+            return false;
+        }
+        int[] loc = new int[2];
+        v.getLocationInWindow(loc);
+        return x >= loc[0] && x < loc[0] + v.getWidth() && y >= loc[1] && y < loc[1] + v.getHeight();
+    }
+
+    private boolean toolbarSwipeAllowed() {
+        return tabs.size() > 1 && activeCustomVideoView == null && !isInPipCompat()
+                && viewportContainer != null
+                && (omniboxOverlay == null || omniboxOverlay.getVisibility() != View.VISIBLE)
+                && (tabSwitcherOverlay == null || tabSwitcherOverlay.getVisibility() != View.VISIBLE)
+                && (findBar == null || findBar.getVisibility() != View.VISIBLE)
+                && (zapper == null || !zapper.isActive());
+    }
+
+    /** Neighbour tab for a horizontal swipe: left = next tab, right = previous one (-1 at the ends). */
+    public static int swipeTargetIndex(int active, int count, float dx) {
+        int t = dx < 0 ? active + 1 : active - 1;
+        return t >= 0 && t < count ? t : -1;
+    }
+
+    private void releaseBarSwipeVelocity() {
+        if (barSwipeVelocity != null) {
+            barSwipeVelocity.recycle();
+            barSwipeVelocity = null;
+        }
+    }
+
+    private boolean handleToolbarSwipe(MotionEvent ev) {
+        int a = ev.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) {
+            barSwipeActive = false;
+            releaseBarSwipeVelocity();
+            barSwipeCandidate = toolbarSwipeAllowed()
+                    && (isInsideShown(topToolbar, ev.getX(), ev.getY())
+                    || isInsideShown(bottomNavToolbar, ev.getX(), ev.getY()));
+            if (barSwipeCandidate) {
+                barSwipeDownX = ev.getX();
+                barSwipeDownY = ev.getY();
+                barSwipeVelocity = VelocityTracker.obtain();
+                barSwipeVelocity.addMovement(ev);
+            }
+            return false;
+        }
+        if (!barSwipeCandidate) {
+            return false;
+        }
+        if (barSwipeVelocity != null) {
+            barSwipeVelocity.addMovement(ev);
+        }
+        float dx = ev.getX() - barSwipeDownX;
+        float dy = ev.getY() - barSwipeDownY;
+        if (a == MotionEvent.ACTION_POINTER_DOWN) {
+            boolean was = barSwipeActive;
+            barSwipeCandidate = false;
+            barSwipeActive = false;
+            releaseBarSwipeVelocity();
+            if (was) {
+                settleViewport();
+            }
+            return was;
+        }
+        if (a == MotionEvent.ACTION_MOVE) {
+            if (!barSwipeActive) {
+                if (Math.abs(dy) > dp(20) && Math.abs(dy) > Math.abs(dx)) {
+                    barSwipeCandidate = false;
+                    releaseBarSwipeVelocity();
+                    return false;
+                }
+                if (Math.abs(dx) > dp(24) && Math.abs(dx) > Math.abs(dy) * 1.6f) {
+                    barSwipeActive = true;
+                    // the buttons under the finger must not fire a click after the swipe
+                    MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    viewportContainer.animate().cancel();
+                } else {
+                    return false;
+                }
+            }
+            boolean hasTarget = swipeTargetIndex(activeTabIndex, tabs.size(), dx) >= 0;
+            if (VeloMotion.enabled(this)) {
+                viewportContainer.setTranslationX(dx * (hasTarget ? 0.3f : 0.08f));
+            }
+            return true;
+        }
+        if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            boolean was = barSwipeActive;
+            barSwipeCandidate = false;
+            barSwipeActive = false;
+            float vx = 0f;
+            if (barSwipeVelocity != null) {
+                barSwipeVelocity.computeCurrentVelocity(1000);
+                vx = barSwipeVelocity.getXVelocity();
+            }
+            releaseBarSwipeVelocity();
+            if (!was) {
+                return false;
+            }
+            boolean fling = Math.abs(dx) > dp(32) && Math.abs(vx) > dp(500) && Math.signum(vx) == Math.signum(dx);
+            int target = swipeTargetIndex(activeTabIndex, tabs.size(), dx);
+            if (a == MotionEvent.ACTION_UP && target >= 0 && (Math.abs(dx) > dp(84) || fling)) {
+                swipeToTab(target, dx < 0);
+            } else {
+                settleViewport();
+            }
+            return true;
+        }
+        return barSwipeActive;
+    }
+
+    private void settleViewport() {
+        if (viewportContainer == null) {
+            return;
+        }
+        viewportContainer.animate().cancel();
+        if (viewportContainer.getTranslationX() == 0f) {
+            return;
+        }
+        viewportContainer.animate().translationX(0f)
+                .setDuration(VeloMotion.duration(this, VeloMotion.SMALL_MS, true))
+                .setInterpolator(VeloMotion.DECELERATE).start();
+    }
+
+    private void swipeToTab(int target, boolean fromRight) {
+        viewportContainer.animate().cancel();
+        viewportContainer.setTranslationX(0f);
+        switchToTab(target);
+        viewportContainer.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        if (VeloMotion.enabled(this)) {
+            viewportContainer.setTranslationX((fromRight ? 1 : -1) * dp(56));
+            viewportContainer.setAlpha(0.55f);
+            viewportContainer.animate().translationX(0f).alpha(1f)
+                    .setDuration(VeloMotion.duration(this, VeloMotion.LARGE_MS, false))
+                    .setInterpolator(VeloMotion.EMPHASIZED)
+                    .withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            viewportContainer.setTranslationX(0f);
+                            viewportContainer.setAlpha(1f);
+                        }
+                    }).start();
         }
     }
 
@@ -1814,8 +2125,130 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 VeloSettingsActivity.launch(this, isIncognitoMode(),
                         cur != null && !cur.isNtp() ? cur.url : null);
                 break;
+            case OverflowMenu.ACTION_READER:
+                openReaderMode();
+                break;
+            case OverflowMenu.ACTION_MEDIA:
+                VeloMediaFx.showSheet(this, isIncognitoMode(), this);
+                break;
+            case OverflowMenu.ACTION_ZAPPER:
+                startZapper();
+                break;
+            case OverflowMenu.ACTION_SAVE_PAGE:
+                VeloOfflinePages.showSaveSheet(this, isIncognitoMode(),
+                        cur != null && !cur.isNtp() ? cur.webView : null,
+                        cur != null ? cur.title : "", cur != null ? cur.url : "", this);
+                break;
             default:
                 break;
+        }
+    }
+
+    // ------------------------------------------------------------------ 1.0.4 page tools
+
+    private VeloZapper zapper;
+
+    private void openReaderMode() {
+        final BrowserTab cur = activeTab();
+        if (cur == null || cur.isNtp() || cur.webView == null) {
+            Toast.makeText(this, "Mở một bài viết trước", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final WebView wv = cur.webView;
+        wv.evaluateJavascript(VeloReader.EXTRACT_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                if (isFinishing()) {
+                    return;
+                }
+                VeloReader.Article a = VeloReader.parse(value);
+                if (a == null || a.textChars() < VeloReader.MIN_CHARS) {
+                    Toast.makeText(VeloBrowserActivity.this, "Không tìm thấy nội dung bài viết trên trang này",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                if (TextUtils.isEmpty(a.url)) {
+                    a.url = cur.url;
+                }
+                if (TextUtils.isEmpty(a.title)) {
+                    a.title = cur.title;
+                }
+                a.userAgent = wv.getSettings().getUserAgentString();
+                VeloReader.open(VeloBrowserActivity.this, a, isIncognitoMode());
+            }
+        });
+    }
+
+    private void startZapper() {
+        BrowserTab cur = activeTab();
+        if (cur == null || cur.isNtp() || cur.webView == null) {
+            return;
+        }
+        if (zapper != null) {
+            zapper.stop();
+        }
+        zapper = VeloZapper.start(this, rootStack, cur.webView, cur.url, isIncognitoMode(), new VeloZapper.Listener() {
+            @Override
+            public void onRuleSaved(String rule, final Runnable undo) {
+                showUndoBar("Đã ẩn, lần sau cũng tự ẩn", new Runnable() {
+                    @Override
+                    public void run() {
+                        undo.run();
+                        BrowserTab t = activeTab();
+                        if (t != null && t.webView != null && !t.isNtp()) {
+                            t.webView.reload();
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onZapperClosed() {
+                zapper = null;
+            }
+        });
+    }
+
+    @Override
+    public void openUrlInBackgroundTab(String url) {
+        if (TextUtils.isEmpty(url)) {
+            return;
+        }
+        createNewTab(url, false);
+        Toast.makeText(this, "Đã mở trong tab nền", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void openOfflineFile(File file) {
+        if (file == null || !file.isFile()) {
+            Toast.makeText(this, "Không tìm thấy trang đã lưu", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        createNewTab(Uri.fromFile(file).toString(), true);
+    }
+
+    @Override
+    public void evalInActiveTab(String js, ValueCallback<String> cb) {
+        BrowserTab cur = activeTab();
+        if (cur == null || cur.webView == null || cur.isNtp()) {
+            if (cb != null) {
+                cb.onReceiveValue(null);
+            }
+            return;
+        }
+        cur.webView.evaluateJavascript(js, cb);
+    }
+
+    @Override
+    public void evalInAllTabs(String js) {
+        for (BrowserTab t : tabs) {
+            if (t.webView != null && !t.isNtp()) {
+                try {
+                    t.webView.evaluateJavascript(js, null);
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "tab script failed", e);
+                }
+            }
         }
     }
 
@@ -2047,7 +2480,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         s.setLoadWithOverviewMode(true);
         s.setSupportMultipleWindows(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
-        s.setAllowFileAccess(false);
+        // Only a tab opened on a saved offline page (inside the app's offline folder) may read file:// URLs.
+        s.setAllowFileAccess(VeloOfflinePages.isOfflineUrl(this, tab.url));
         s.setAllowContentAccess(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         if (inc) {
@@ -2234,6 +2668,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 tab.loading = true;
+                if (zapper != null && zapper.webView() == view) {
+                    zapper.stop();
+                }
                 if (!TextUtils.isEmpty(url) && !url.startsWith("data:") && !url.startsWith("about:")) {
                     tab.url = url;
                     ShieldsEngine.setLastActivePageUrl(url);
@@ -2297,7 +2734,22 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     if (!TextUtils.isEmpty(view.getTitle())) {
                         tab.title = view.getTitle();
                     }
-                    storage.recordHistoryAsync(tab.title, url, System.currentTimeMillis(), inc);
+                    if (!url.startsWith("file:")) {
+                        storage.recordHistoryAsync(tab.title, url, System.currentTimeMillis(), inc);
+                    }
+                    if (tab.pendingScrollY > 0) {
+                        final int y = tab.pendingScrollY;
+                        final WebView restoreWv = view;
+                        tab.pendingScrollY = 0;
+                        view.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (restoreWv.getScrollY() < y / 4) {
+                                    restoreWv.scrollTo(0, y);
+                                }
+                            }
+                        }, 350);
+                    }
                     String searched = UrlClassifier.extractSearchQuery(url);
                     if (!searched.isEmpty()) {
                         storage.recordSearchAsync(searched, System.currentTimeMillis(), inc);
@@ -2768,6 +3220,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         String mediaJs = VeloVideoBridge.buildInjectedScriptForWebView(this, view);
         if (!TextUtils.isEmpty(mediaJs)) {
             view.evaluateJavascript(mediaJs, null);
+        }
+        String fxJs = VeloMediaFx.pageScript(this);
+        if (!fxJs.isEmpty()) {
+            view.evaluateJavascript(fxJs, null);
         }
     }
 
@@ -3727,6 +4183,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             omniboxOverlay.hide();
             return;
         }
+        if (zapper != null && zapper.isActive()) {
+            zapper.stop();
+            return;
+        }
         if (tabSwitcherOverlay.getVisibility() == View.VISIBLE) {
             tabSwitcherOverlay.setVisibility(View.GONE);
             return;
@@ -3957,6 +4417,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
             pipReceiverRegistered = false;
         }
+        if (zapper != null) {
+            zapper.stop();
+        }
+        hideUndoBar(false);
         for (BrowserTab t : tabs) {
             destroyTabWebView(t);
         }
