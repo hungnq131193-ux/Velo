@@ -135,6 +135,41 @@ public final class NewTabPageView extends ScrollView {
         }
     }
 
+    /** "Ủng hộ" chip shown to the left of the Google account chip; opens the VietQR sheet. */
+    private View buildDonateChip(final Context ctx, boolean dark) {
+        LinearLayout chip = new LinearLayout(ctx);
+        chip.setTag("ntp_donate_btn");
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 4));
+        chip.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
+        View heart = new View(ctx);
+        android.graphics.drawable.LayerDrawable bg = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{
+                        VeloTheme.rounded(ctx, dark ? 0xFF4A2230 : 0xFFFDE4EA, 13f, 0, 0),
+                        VeloIcons.stroke(ctx, VeloDonate.HEART_ICON, 16, dark ? 0xFFFF8FA8 : 0xFFE5486B)});
+        int in = VeloTheme.dp(ctx, 5);
+        bg.setLayerInset(1, in, in, in, in);
+        heart.setBackground(bg);
+        chip.addView(heart, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 26), VeloTheme.dp(ctx, 26)));
+        TextView tv = VeloTheme.text(ctx, "Ủng hộ", 12.5f, VeloTheme.textPrimary(ctx, false), true);
+        tv.setPadding(VeloTheme.dp(ctx, 8), 0, 0, 0);
+        chip.addView(tv);
+        chip.setContentDescription("Ủng hộ tác giả");
+        chip.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                VeloDonate.show(ctx, false);
+            }
+        });
+        VeloMotion.pressFeedback(chip);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = VeloTheme.dp(ctx, 8);
+        chip.setLayoutParams(lp);
+        return chip;
+    }
+
     private void buildNormalBody(final Context ctx, boolean dark) {
         // Top row: account chip (right)
         LinearLayout topAccountRow = new LinearLayout(ctx);
@@ -171,6 +206,8 @@ public final class NewTabPageView extends ScrollView {
         gChip.addView(avatar, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 26), VeloTheme.dp(ctx, 26)));
         TextView gTv = VeloTheme.text(ctx, chipLabel, 12.5f, VeloTheme.textPrimary(ctx, false), true);
         gTv.setPadding(VeloTheme.dp(ctx, 8), 0, 0, 0);
+        gTv.setSingleLine(true);
+        gTv.setEllipsize(TextUtils.TruncateAt.END);
         gChip.addView(gTv);
         gChip.setOnClickListener(new OnClickListener() {
             @Override
@@ -179,6 +216,7 @@ public final class NewTabPageView extends ScrollView {
             }
         });
         VeloMotion.pressFeedback(gChip);
+        topAccountRow.addView(buildDonateChip(ctx, dark));
         topAccountRow.addView(gChip);
         container.addView(topAccountRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
