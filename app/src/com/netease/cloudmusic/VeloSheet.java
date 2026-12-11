@@ -34,9 +34,15 @@ public final class VeloSheet {
     private final boolean incognito;
     private boolean dismissing = false;
     private OnDismiss onDismiss;
+    private final android.app.Activity host;
 
     public VeloSheet(Context ctx, boolean incognito) {
         this.incognito = incognito;
+        Context c = ctx;
+        while (c instanceof android.content.ContextWrapper && !(c instanceof android.app.Activity)) {
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        host = c instanceof android.app.Activity ? (android.app.Activity) c : null;
         dialog = new Dialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         frame = new FrameLayout(ctx) {
@@ -70,6 +76,7 @@ public final class VeloSheet {
         dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(android.content.DialogInterface d) {
+                pushBack(false);
                 if (onDismiss != null) {
                     onDismiss.onDismissed();
                 }
@@ -192,6 +199,36 @@ public final class VeloSheet {
             }
         });
         animateIn(card);
+        pushBack(true);
+    }
+
+    /**
+     * Micro-parallax: the browser behind the sheet recedes to 96 % while the sheet is up, and comes back
+     * when it closes (scale only: the dim already darkens it, and a lasting alpha would cost an offscreen pass).
+     */
+    private void pushBack(boolean back) {
+        if (host == null || host.isFinishing()) {
+            return;
+        }
+        View root = host.findViewById(android.R.id.content);
+        if (root == null) {
+            return;
+        }
+        float to = back ? VeloMotionSpec.SHEET_BACK_SCALE : 1f;
+        if (root.getScaleX() == to && root.getScaleY() == to) {
+            return;
+        }
+        long d = VeloMotion.duration(host, VeloMotion.LARGE_MS, !back);
+        if (d <= 0 || !VeloMotion.spatial(host) || !root.isAttachedToWindow()) {
+            root.animate().cancel();
+            root.setScaleX(back && VeloMotion.spatial(host) ? to : 1f);
+            root.setScaleY(back && VeloMotion.spatial(host) ? to : 1f);
+            return;
+        }
+        root.setPivotX(root.getWidth() / 2f);
+        root.setPivotY(root.getHeight() / 2f);
+        VeloMotion.animate(root, d, back ? VeloMotion.EMPHASIZED : VeloMotion.DECELERATE, true)
+                .scaleX(to).scaleY(to).start();
     }
 
     /** Slide-up entrance for any sheet content view (also used by the older VeloSheets dialogs). */
@@ -234,6 +271,7 @@ public final class VeloSheet {
             }
             return;
         }
+        pushBack(false);
         card.animate().cancel();
         card.animate().translationY(VeloMotion.spatial(ctx) ? card.getHeight() : 0f)
                 .alpha(VeloMotion.spatial(ctx) ? 1f : 0f)

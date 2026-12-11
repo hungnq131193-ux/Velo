@@ -31,6 +31,8 @@ public final class NewTabPageView extends ScrollView {
         void onOpenUrl(String url);
         void onOpenShields();
         void onOpenDns();
+        /** True while an overlay (search, tab grid) covers the page: warp layers wait and breathing pauses. */
+        boolean isSearchOverlayOpen();
     }
 
     private static final int[] TILE_ACCENTS_LIGHT = {
@@ -66,6 +68,11 @@ public final class NewTabPageView extends ScrollView {
     }
 
     private String builtSignature = null;
+    private VeloWarpBackdrop backdrop;
+    private View logoView;
+    private float logoContentX = -1f;
+    private float logoContentY = -1f;
+    private float logoHalf = 0f;
     private TextView blockedValueTv;
 
     /**
@@ -100,7 +107,22 @@ public final class NewTabPageView extends ScrollView {
         builtSignature = signature();
         blockedValueTv = null;
         boolean dark = VeloTheme.isDark(ctx, incognito);
-        setBackgroundColor(VeloTheme.bg(ctx, incognito));
+        stopWarpAnimators();
+        logoView = null;
+        logoContentX = -1f;
+        if (incognito) {
+            backdrop = null;
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                setForeground(null);
+            }
+            setBackgroundColor(VeloTheme.bg(ctx, incognito));
+        } else {
+            backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, dark);
+            setBackground(backdrop);
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                setForeground(backdrop.meteorLayer());
+            }
+        }
         container.removeAllViews();
 
         int sidePad = VeloTheme.dp(ctx, 20);
@@ -181,6 +203,7 @@ public final class NewTabPageView extends ScrollView {
             mark.setElevation(VeloTheme.dp(ctx, 6));
         }
         brandRow.addView(mark, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 92), VeloTheme.dp(ctx, 92)));
+        logoView = mark;
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.topMargin = VeloTheme.dp(ctx, 30);
@@ -375,6 +398,7 @@ public final class NewTabPageView extends ScrollView {
         pill.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                warpOut();
                 if (listener != null) listener.onOpenSearchOverlay();
             }
         });
@@ -524,6 +548,208 @@ public final class NewTabPageView extends ScrollView {
             });
         }
         b.show();
+    }
+
+    // ------------------------------------------------------------------ Velo Warp layers
+
+    private android.animation.ValueAnimator warpAnim;
+    private boolean breathing = false;
+    private final long breathEpoch = android.os.SystemClock.uptimeMillis();
+
+    @Override
+    protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed, l, t, r, b);
+        measureLogo();
+        updateFocal();
+    }
+
+    @Override
+    protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+        super.onScrollChanged(l, t, oldl, oldt);
+        updateFocal();
+    }
+
+    /** Logo centre in content coordinates (relative to this ScrollView's child). */
+    private void measureLogo() {
+        View v = logoView;
+        if (v == null || v.getWidth() == 0) {
+            logoContentX = -1f;
+            return;
+        }
+        float x = v.getWidth() / 2f;
+        float y = v.getHeight() / 2f;
+        View cur = v;
+        while (cur != null && cur != this) {
+            x += cur.getLeft();
+            y += cur.getTop();
+            Object p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        if (cur != this) {
+            logoContentX = -1f;
+            return;
+        }
+        logoContentX = x;
+        logoContentY = y;
+        logoHalf = v.getWidth() / 2f;
+    }
+
+    /** The light layers follow the logo at 0.7x of the scroll, so they lag 0.3x behind it (parallax). */
+    private void updateFocal() {
+        if (backdrop == null || logoContentX < 0) {
+            return;
+        }
+        float sy = getScrollY();
+        backdrop.setFocal(logoContentX, logoContentY - sy * VeloMotionSpec.PARALLAX, logoHalf);
+    }
+
+    /** Search tapped: rays + aura zoom 1.0 → 1.15 and vanish in 180 ms ("jumping wavelength"). */
+    private void warpOut() {
+        if (backdrop == null) {
+            return;
+        }
+        animateWarp(1f, VeloMotion.WARP_MS);
+        postDelayed(warpWatch, 300);
+    }
+
+    /** Brings the layers back softly once the search overlay is gone. */
+    public void warpIn() {
+        removeCallbacks(warpWatch);
+        if (backdrop == null || backdrop.getWarp() == 0f) {
+            return;
+        }
+        animateWarp(0f, VeloMotion.SCREEN_MS);
+    }
+
+    private final Runnable warpWatch = new Runnable() {
+        @Override
+        public void run() {
+            if (backdrop == null || !isAttachedToWindow()) {
+                return;
+            }
+            if (listener != null && listener.isSearchOverlayOpen()) {
+                postDelayed(this, 300);
+            } else {
+                warpIn();
+            }
+        }
+    };
+
+    private void animateWarp(float to, long baseMs) {
+        if (warpAnim != null) {
+            warpAnim.cancel();
+            warpAnim = null;
+        }
+        final VeloWarpBackdrop bd = backdrop;
+        long d = VeloMotion.duration(getContext(), baseMs, false);
+        if (d <= 0 || !VeloMotion.spatial(getContext()) || !isShown()) {
+            bd.setWarp(to);
+            return;
+        }
+        warpAnim = android.animation.ValueAnimator.ofFloat(bd.getWarp(), to);
+        warpAnim.setDuration(d);
+        warpAnim.setInterpolator(to > 0f ? VeloMotion.EMPHASIZED : VeloMotion.DECELERATE);
+        warpAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                bd.setWarp((Float) a.getAnimatedValue());
+            }
+        });
+        warpAnim.start();
+    }
+
+    private void stopWarpAnimators() {
+        if (warpAnim != null) {
+            warpAnim.cancel();
+            warpAnim = null;
+        }
+        removeCallbacks(warpWatch);
+    }
+
+    // breathing: ~30 fps (vsync while a shooting star flies), only while visible, focused and full motion
+    private final Runnable breathTick = new Runnable() {
+        @Override
+        public void run() {
+            if (!breathing) {
+                return;
+            }
+            if (!shouldBreathe()) {
+                if (isAttachedToWindow() && isShown() && listener != null && listener.isSearchOverlayOpen()) {
+                    postDelayed(this, 500); // covered: idle-check until the overlay closes
+                    return;
+                }
+                breathing = false;
+                return;
+            }
+            VeloWarpBackdrop bd = backdrop;
+            boolean meteor = false;
+            if (bd != null && bd.getWarp() < 1f) {
+                long now = android.os.SystemClock.uptimeMillis();
+                bd.setBreath(VeloMotionSpec.breathPhase(now - breathEpoch, VeloMotionSpec.BREATH_MS));
+                meteor = bd.step(now);
+            }
+            if (meteor) {
+                postOnAnimation(this); // every vsync while a shooting star is in flight
+            } else {
+                postDelayed(this, 33);
+            }
+        }
+    };
+
+    private boolean shouldBreathe() {
+        if (backdrop == null || !isAttachedToWindow() || !isShown() || !hasWindowFocus()
+                || !VeloMotion.spatial(getContext())
+                || (listener != null && listener.isSearchOverlayOpen())) {
+            return false;
+        }
+        return true;
+    }
+
+    private void updateBreathing() {
+        if (shouldBreathe()) {
+            if (!breathing) {
+                breathing = true;
+                removeCallbacks(breathTick);
+                post(breathTick);
+            }
+        } else if (breathing) {
+            breathing = false;
+            removeCallbacks(breathTick);
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        updateBreathing();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        breathing = false;
+        removeCallbacks(breathTick);
+        stopWarpAnimators();
+        if (backdrop != null) {
+            backdrop.setWarp(0f);
+        }
+        super.onDetachedFromWindow();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        if (backdrop != null && visibility == VISIBLE && isShown()
+                && (listener == null || !listener.isSearchOverlayOpen())) {
+            stopWarpAnimators();
+            backdrop.setWarp(0f);
+        }
+        updateBreathing();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        updateBreathing();
     }
 
     private static int blend(int base, int over, float a) {

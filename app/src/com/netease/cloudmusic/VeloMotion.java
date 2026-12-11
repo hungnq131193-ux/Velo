@@ -45,8 +45,13 @@ public final class VeloMotion {
     public static final int STAGGER_MAX = VeloMotionSpec.STAGGER_MAX;
     public static final float PRESS_SCALE = VeloMotionSpec.PRESS_SCALE;
 
-    /** Emphasised decelerate curve (0.2, 0, 0, 1). */
-    public static final Interpolator EMPHASIZED = new PathInterpolator(0.2f, 0f, 0f, 1f);
+    public static final long WARP_MS = VeloMotionSpec.WARP_MS;
+    public static final long SLIPSTREAM_MS = VeloMotionSpec.SLIPSTREAM_MS;
+    public static final long GLEAM_MS = VeloMotionSpec.GLEAM_MS;
+
+    /** Velo Warp curve (0.05, 0.9, 0.1, 1): bursts through ~70 % of the way, brakes softly. */
+    public static final Interpolator EMPHASIZED = new PathInterpolator(VeloMotionSpec.WARP_CURVE[0],
+            VeloMotionSpec.WARP_CURVE[1], VeloMotionSpec.WARP_CURVE[2], VeloMotionSpec.WARP_CURVE[3]);
     public static final Interpolator DECELERATE = new DecelerateInterpolator();
     public static final Interpolator ACCELERATE = new AccelerateInterpolator();
 
@@ -157,6 +162,33 @@ public final class VeloMotion {
             }
         });
         a.start();
+    }
+
+    /**
+     * Interruptible start: cancels whatever {@code v} was animating, clears a stale start delay and returns
+     * a fresh animator. {@code layer} wraps the run in a temporary GPU layer (released at the end).
+     */
+    public static android.view.ViewPropertyAnimator animate(View v, long durationMs, Interpolator curve, boolean layer) {
+        v.animate().cancel();
+        android.view.ViewPropertyAnimator a = v.animate().setStartDelay(0).setDuration(Math.max(0L, durationMs))
+                .setInterpolator(curve != null ? curve : EMPHASIZED);
+        if (layer) {
+            a.withLayer();
+        }
+        return a;
+    }
+
+    /** Ends with every transform back at rest (scale 1, alpha 1, translation 0), then runs {@code then}. */
+    public static Runnable resetThen(final View v, final Runnable then) {
+        return new Runnable() {
+            @Override
+            public void run() {
+                resetTransforms(v);
+                if (then != null) {
+                    then.run();
+                }
+            }
+        };
     }
 
     public static void resetTransforms(View v) {

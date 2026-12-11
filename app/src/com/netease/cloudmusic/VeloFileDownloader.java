@@ -31,8 +31,10 @@ import java.util.Locale;
  * cannot enter Velo's Secure DNS VPN (EPERM on the socket bind) and some OEM builds restrict it per
  * package. Velo's own sockets always work wherever the page itself loaded.
  *
- * One plain GET, no Range probing, so one-time / signed download links are fetched exactly once.
- * The file is written straight into Download/ (MediaStore, pending until complete) on Android 10+.
+ * The first request is always one plain GET. Large files (4 MB+) are then split over 4–8 connections
+ * when the server confirms byte ranges ({@link VeloParallelFetch}); otherwise that first GET downloads
+ * everything, so one-time / signed links still work. The file is written straight into Download/
+ * (MediaStore, pending until complete) on Android 10+.
  */
 public final class VeloFileDownloader {
 
@@ -139,11 +141,14 @@ public final class VeloFileDownloader {
                                    VeloHlsDownloader.TaskStatus status, boolean incognito) throws IOException {
         HttpURLConnection conn = open(url, ua, referer, cookie);
         try {
-            long total = conn.getContentLengthLong();
+            long exactTotal = conn.getContentLengthLong();
+            long total = exactTotal;
             if (total <= 0L) {
                 total = lengthHint;
             }
             String mime = pickMime(conn.getContentType(), mimeHint, fileName);
+            int parts = exactTotal > 0L ? VeloParallelFetch.planParts(exactTotal,
+                    conn.getHeaderField("Accept-Ranges"), conn.getHeaderField("Content-Encoding")) : 1;
             OutputStream out;
             Uri pendingUri = null;
             File plainFile = null;
@@ -154,6 +159,10 @@ public final class VeloFileDownloader {
                 cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                 cv.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(1));
                 pendingUri = appCtx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            }
+            if (parts > 1) {
+                return downloadParallel(appCtx, conn, url, ua, referer, cookie, fileName, exactTotal, parts,
+                        pendingUri, notifId, status, incognito);
             }
             if (pendingUri != null) {
                 out = appCtx.getContentResolver().openOutputStream(pendingUri);
@@ -231,6 +240,150 @@ public final class VeloFileDownloader {
         } finally {
             conn.disconnect();
         }
+    }
+
+    /** Several connections writing at their own offsets (see {@link VeloParallelFetch}). */
+    private static Result downloadParallel(final Context appCtx, final HttpURLConnection conn, String url,
+                                           final String ua, final String referer, String cookie,
+                                           final String fileName, final long total, int parts, Uri pendingUri,
+                                           final int notifId, final VeloHlsDownloader.TaskStatus status,
+                                           final boolean incognito) throws IOException {
+        final String finalUrl = conn.getURL() != null ? conn.getURL().toString() : url;
+        final String rangeCookie = finalUrl.equals(url) ? cookie : cookieFor(finalUrl);
+        File plainFile = null;
+        android.os.ParcelFileDescriptor pfd = null;
+        java.io.RandomAccessFile raf = null;
+        java.nio.channels.FileChannel ch;
+        if (pendingUri != null) {
+            pfd = appCtx.getContentResolver().openFileDescriptor(pendingUri, "rw");
+            if (pfd == null) {
+                appCtx.getContentResolver().delete(pendingUri, null, null);
+                throw new IOException("Không mở được thư mục Download");
+            }
+            // the stream owns the descriptor: closing the channel closes the stream and the pfd once (fdsan-safe)
+            ch = new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pfd).getChannel();
+            pfd = null;
+        } else {
+            File dir = appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (dir == null) {
+                dir = appCtx.getFilesDir();
+            }
+            if (!dir.exists() && !dir.mkdirs()) {
+                VeloLog.i(TAG, "dir check " + dir);
+            }
+            plainFile = uniqueFile(dir, fileName);
+            raf = new java.io.RandomAccessFile(plainFile, "rw");
+            ch = raf.getChannel();
+        }
+        final long[] lastEmit = {0L};
+        final int[] lastPct = {-2};
+        boolean ok = false;
+        long written;
+        try {
+            VeloLog.i(TAG, "parallel " + parts + " parts, " + total + " bytes");
+            written = VeloParallelFetch.run(ch, new BufferedInputStream(conn.getInputStream(), 65536), total, parts,
+                    new VeloParallelFetch.RangeOpener() {
+                        @Override
+                        public InputStream openRange(long start, long end) throws IOException {
+                            return openRangeStream(finalUrl, ua, referer, rangeCookie, start, end, total);
+                        }
+                    },
+                    new VeloParallelFetch.Progress() {
+                        @Override
+                        public void onProgress(long done, long all, int liveParts) {
+                            status.downloadedBytes = done;
+                            int pct = (int) Math.min(99L, done * 100L / Math.max(1L, all));
+                            status.completedSegments = pct;
+                            long now = SystemClock.elapsedRealtime();
+                            synchronized (lastEmit) {
+                                if (!VeloDownloadNotifier.shouldEmitProgressUpdate(lastEmit[0], now, lastPct[0], pct)) {
+                                    return;
+                                }
+                                lastEmit[0] = now;
+                                lastPct[0] = pct;
+                            }
+                            VeloDownloadNotifier.notifyProgress(appCtx, notifId, fileName, pct, done, all,
+                                    "Đang tải • " + liveParts + " luồng", incognito);
+                        }
+                    });
+            ch.force(false);
+            ok = true;
+        } finally {
+            conn.disconnect();
+            try {
+                ch.close();
+                if (pfd != null) {
+                    pfd.close();
+                }
+                if (raf != null) {
+                    raf.close();
+                }
+            } catch (IOException e) {
+                VeloLog.w(TAG, "close", e);
+            }
+            if (!ok) {
+                if (pendingUri != null) {
+                    try {
+                        appCtx.getContentResolver().delete(pendingUri, null, null);
+                    } catch (RuntimeException e) {
+                        VeloLog.w(TAG, "cleanup", e);
+                    }
+                } else if (plainFile != null && plainFile.exists() && !plainFile.delete()) {
+                    VeloLog.i(TAG, "partial file left " + plainFile);
+                }
+            }
+        }
+        if (pendingUri != null) {
+            ContentValues done = new ContentValues();
+            done.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(0));
+            appCtx.getContentResolver().update(pendingUri, done, null, null);
+            return new Result(written, pendingUri.toString());
+        }
+        return new Result(written, plainFile.getAbsolutePath());
+    }
+
+    /** A stalled part reconnects after this long (it resumes from its last byte). */
+    static int rangeReadTimeoutMs = 15_000;
+
+    /** One ranged GET on the final (post-redirect) URL; only an exact 206 for that range is accepted. */
+    static InputStream openRangeStream(String url, String ua, String referer, String cookie,
+                                       long start, long end, long total) throws IOException {
+        final HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(20_000);
+        c.setReadTimeout(rangeReadTimeoutMs);
+        c.setRequestProperty("Accept-Encoding", "identity");
+        c.setRequestProperty("Range", "bytes=" + start + "-" + end);
+        if (ua != null && !ua.isEmpty()) c.setRequestProperty("User-Agent", ua);
+        if (referer != null && (referer.startsWith("http://") || referer.startsWith("https://"))) {
+            c.setRequestProperty("Referer", referer);
+        }
+        if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
+        int code = c.getResponseCode();
+        String cr = c.getHeaderField("Content-Range");
+        if (code != 206 || !isExactRange(cr, start, end, total)) {
+            c.disconnect();
+            throw new HttpError(code == 206 ? 416 : code);
+        }
+        return new java.io.FilterInputStream(new BufferedInputStream(c.getInputStream(), 65536)) {
+            @Override
+            public void close() throws IOException {
+                try {
+                    super.close();
+                } finally {
+                    c.disconnect();
+                }
+            }
+        };
+    }
+
+    /** "bytes 100-199/1000" must match the requested range and the size of the first response. */
+    static boolean isExactRange(String contentRange, long start, long end, long total) {
+        if (contentRange == null) {
+            return false;
+        }
+        String v = contentRange.trim().toLowerCase(Locale.ROOT);
+        return v.equals("bytes " + start + "-" + end + "/" + total);
     }
 
     /** GET with the page's headers; follows redirects itself (HttpURLConnection will not cross http/https). */

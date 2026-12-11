@@ -73,6 +73,13 @@ public class VeloSettingsActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (!VeloDefaultBrowser.onActivityResult(this, requestCode)) {
+            super.onActivityResult(requestCode, resultCode, data);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         VeloUpdateManager.resumePendingInstallIfPermitted(this);
@@ -133,6 +140,16 @@ public class VeloSettingsActivity extends Activity {
                         @Override
                         public void onClick(View v) {
                             VeloGoogleSyncActivity.launch(VeloSettingsActivity.this);
+                        }
+                    }));
+        }
+
+        if (!incognito) {
+            body.addView(makeActionCard(VeloIcons.GLOBE, "Trình duyệt mặc định",
+                    VeloDefaultBrowser.subtitle(this), new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloDefaultBrowser.request(VeloSettingsActivity.this);
                         }
                     }));
         }
@@ -229,6 +246,16 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        body.addView(makeSwitchCard("Tự ẩn thanh địa chỉ khi đọc trang",
+                "Cuộn xuống: thanh địa chỉ và thanh công cụ trượt đi, trang rộng hơn. Vuốt lên: hiện lại ngay.",
+                VeloConfig.isAutoHideBars(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setAutoHideBars(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
         body.addView(makeSwitchCard("YouTube như ứng dụng",
                 "Ẩn thanh địa chỉ khi xem YouTube, thanh trạng thái theo màu YouTube. Thanh dưới vẫn có Tìm kiếm, Tab và Menu.",
                 VeloConfig.isYoutubeAppMode(this),
@@ -281,7 +308,7 @@ public class VeloSettingsActivity extends Activity {
                                         new DialogInterface.OnClickListener() {
                                             @Override
                                             public void onClick(DialogInterface dlg, int which) {
-                                                VeloConfig.setBottomToolbar(VeloSettingsActivity.this, which == 1);
+                                                VeloConfig.setToolbarLayout(VeloSettingsActivity.this, which);
                                                 if (cardView.getTag() instanceof TextView) {
                                                     ((TextView) cardView.getTag()).setText(
                                                             VeloConfig.TOOLBAR_POSITION_LABELS[VeloConfig.getToolbarPositionIndex(VeloSettingsActivity.this)]);
