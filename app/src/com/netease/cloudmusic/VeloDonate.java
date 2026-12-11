@@ -105,8 +105,14 @@ public final class VeloDonate {
         }
     }
 
-    public static void show(final Activity act, final boolean incognito) {
-        if (act == null || act.isFinishing()) return;
+    public static void show(Context ctx, final boolean incognito) {
+        Context c = ctx;
+        while (c instanceof android.content.ContextWrapper && !(c instanceof Activity)) {
+            c = ((android.content.ContextWrapper) c).getBaseContext();
+        }
+        if (!(c instanceof Activity)) return;
+        final Activity act = (Activity) c;
+        if (act.isFinishing()) return;
         final VeloSheet sheet = new VeloSheet(act, incognito);
         sheet.title("Ủng hộ tác giả", "Nếu Velo hữu ích, mời mình một ly cà phê nhé");
 

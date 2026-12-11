@@ -50,11 +50,14 @@ public class VeloDonateTest {
     }
 
     private static void testSettingsEntry() throws Exception {
-        String s = new String(Files.readAllBytes(Paths.get(
+        String ntp = new String(Files.readAllBytes(Paths.get(
+                "app/src/com/netease/cloudmusic/NewTabPageView.java")), StandardCharsets.UTF_8);
+        int donate = ntp.indexOf("topAccountRow.addView(buildDonateChip(ctx, dark));");
+        int google = ntp.indexOf("topAccountRow.addView(gChip);");
+        assert donate > 0 && google == donate + "topAccountRow.addView(buildDonateChip(ctx, dark));".length() + 9
+                : "donate chip sits right next to the Google chip on the home page";
+        String settings = new String(Files.readAllBytes(Paths.get(
                 "app/src/com/netease/cloudmusic/VeloSettingsActivity.java")), StandardCharsets.UTF_8);
-        int google = s.indexOf("VeloGoogleSyncActivity.launch(VeloSettingsActivity.this)");
-        int donate = s.indexOf("VeloDonate.show(VeloSettingsActivity.this");
-        int dflt = s.indexOf("\"Trình duyệt mặc định\"");
-        assert google > 0 && donate > google && donate < dflt : "donate card sits right after the Google card";
+        assert !settings.contains("VeloDonate") : "no donate entry in Settings";
     }
 }

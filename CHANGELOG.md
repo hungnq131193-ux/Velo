@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.9 (2026-12-11)
+
+- Nút "Ủng hộ" chuyển ra trang chủ, nằm ngay cạnh nút Đăng nhập Google: chạm để mở mã VietQR MBBank, sao chép số tài khoản hoặc lưu mã QR vào Ảnh. Bỏ mục "Ủng hộ tác giả" trong Cài đặt.
+
 ## v1.0.8 (2026-12-11)
 
 - Cài đặt có thêm mục "Ủng hộ tác giả" ngay dưới mục Tài khoản Google: mã VietQR MBBank để quét bằng ứng dụng ngân hàng, sao chép số tài khoản hoặc lưu mã QR vào Ảnh.
