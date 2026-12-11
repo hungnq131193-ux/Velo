@@ -60,7 +60,20 @@ public final class VeloWebViewCompat {
             features = f != null ? new HashSet<String>(Arrays.asList(f)) : Collections.<String>emptySet();
             converter = (InvocationHandler) call(factory, WebViewProviderFactoryBoundaryInterface.class
                     .getMethod("getWebkitToCompatConverter"));
-            VeloLog.i(TAG, "WebView glue ready, features=" + features.size());
+            // Chromium names some features with a ":<n>" revision suffix (DOCUMENT_START_SCRIPT:1);
+            // register the bare name too so feature checks match.
+            Set<String> norm = new HashSet<String>(features);
+            for (String feat : features) {
+                int colon = feat.indexOf(':');
+                if (colon > 0) {
+                    norm.add(feat.substring(0, colon));
+                }
+            }
+            features = norm;
+            VeloLog.i(TAG, "WebView glue ready, features=" + features.size()
+                    + " docStart=" + features.contains(FEATURE_DOC_START)
+                    + " uaMeta=" + features.contains(FEATURE_UA_METADATA)
+                    + " xrw=" + features.contains(FEATURE_REQUESTED_WITH));
         } catch (Throwable t) {
             factory = null;
             converter = null;

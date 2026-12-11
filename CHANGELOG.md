@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.0.6 (2026-12-11)
+
+Tải xuống:
+- Velo tự tải tệp bằng kết nối của chính nó thay cho trình tải của hệ thống: tải được cả khi bật DNS bảo mật (trước đây mọi lượt tải bị treo) và trên máy hạn chế trình tải hệ thống. Vẫn có thông báo tiến trình, tệp lưu vào thư mục Download.
+- Tải lỗi giờ báo rõ lý do (ví dụ mã lỗi HTTP của máy chủ) thay vì im lặng.
+- Tệp do trang tự tạo (blob: — xuất ảnh, PDF, bảng tính…) không còn hỏng khi trang hủy dữ liệu ngay sau khi bấm tải, và được lưu đúng tên trang đặt.
+
+Vuốt để làm mới:
+- Chỉ làm mới khi chính trang đã ở đầu và không cuộn thêm được: trang có khung cuộn riêng (chat, danh sách, ứng dụng web) cuộn bình thường, không bị tải lại nhầm.
+- Kéo xuống rồi vuốt ngược lên là hủy làm mới; cử chỉ không còn bị giành khỏi trang.
+
+Trang web:
+- Sửa lỗi các đoạn mã chạy từ đầu trang không bao giờ được nạp (WebView đặt tên tính năng khác): nhận diện video trong khung nhúng và hỗ trợ đăng nhập Google giờ thực sự hoạt động.
+
 ## v1.0.5 (2026-12-11)
 
 Biểu tượng mới:

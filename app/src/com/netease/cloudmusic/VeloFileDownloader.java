@@ -1,0 +1,317 @@
+package com.netease.cloudmusic;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Process;
+import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.text.TextUtils;
+import android.webkit.MimeTypeMap;
+import android.webkit.URLUtil;
+import android.widget.Toast;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+
+/**
+ * Regular file downloads done by Velo itself instead of the system DownloadManager.
+ *
+ * DownloadManager runs in another app (com.android.providers.downloads) on the browser's behalf: it
+ * cannot enter Velo's Secure DNS VPN (EPERM on the socket bind) and some OEM builds restrict it per
+ * package. Velo's own sockets always work wherever the page itself loaded.
+ *
+ * One plain GET, no Range probing, so one-time / signed download links are fetched exactly once.
+ * The file is written straight into Download/ (MediaStore, pending until complete) on Android 10+.
+ */
+public final class VeloFileDownloader {
+
+    private static final String TAG = "VeloFileDl";
+    private static final int MAX_REDIRECTS = 8;
+
+    private VeloFileDownloader() {
+    }
+
+    public static void start(final Context ctx, final String url, final String ua, final String referer,
+                             final String cookie, final String contentDisposition, final String mimeType,
+                             final long contentLength, final boolean incognito) {
+        if (ctx == null || TextUtils.isEmpty(url)) {
+            return;
+        }
+        VeloDownloadNotifier.ensureNotificationPermissionIfNeeded(ctx);
+        final Context appCtx = ctx.getApplicationContext();
+        final String guessedName = sanitizeName(URLUtil.guessFileName(url, contentDisposition, mimeType));
+        final long ts = System.currentTimeMillis();
+        final long taskId = VeloHlsDownloader.allocateCustomTaskId();
+        final VeloHlsDownloader.TaskStatus status = VeloHlsDownloader.registerCustomTask(taskId);
+        status.totalSegments = 100;
+        final int notifId = VeloDownloadNotifier.notifIdForTask(taskId);
+        final BrowserStorage storage = new BrowserStorage(appCtx.getFilesDir());
+        storage.recordDownload(new BrowserStorage.DownloadItem(
+                guessedName, url, ts, taskId, contentLength > 0L ? contentLength : -1L, ""), incognito);
+        VeloDownloadNotifier.notifyProgress(appCtx, notifId, guessedName, -1, 0L, contentLength,
+                "Đang bắt đầu tải", incognito);
+        Toast.makeText(ctx, "Đang tải xuống: " + guessedName, Toast.LENGTH_SHORT).show();
+
+        final Handler ui = new Handler(Looper.getMainLooper());
+        Thread worker = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "priority skipped", e);
+                }
+                String error;
+                try {
+                    Result r = download(appCtx, url, ua, referer, cookie, guessedName, mimeType,
+                            contentLength, notifId, status, incognito);
+                    status.downloadedBytes = r.bytes;
+                    status.completedSegments = 100;
+                    status.localUri = r.uri;
+                    status.running = false;
+                    storage.updateDownloadCompletion(ts, guessedName, r.bytes, r.uri, incognito);
+                    VeloDownloadNotifier.notifyCompleted(appCtx, notifId, guessedName, r.bytes, incognito);
+                    VeloLog.i(TAG, "done " + r.bytes + " bytes -> " + r.uri);
+                    final String name = guessedName;
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            Toast.makeText(appCtx, "Đã tải xong: " + name, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                    return;
+                } catch (HttpError e) {
+                    error = "Máy chủ trả về lỗi HTTP " + e.code;
+                    VeloLog.w(TAG, "download failed: HTTP " + e.code + " " + url, e);
+                } catch (IOException | RuntimeException e) {
+                    error = "Lỗi: " + e.getClass().getSimpleName()
+                            + (e.getMessage() != null ? " – " + e.getMessage() : "");
+                    VeloLog.w(TAG, "download failed " + url, e);
+                }
+                status.failed = true;
+                status.running = false;
+                VeloDownloadNotifier.notifyFailed(appCtx, notifId, guessedName, error, incognito);
+                final String msg = "Không thể tải " + guessedName + "\n" + error;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "VeloFileDl");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    static final class Result {
+        final long bytes;
+        final String uri;
+
+        Result(long bytes, String uri) {
+            this.bytes = bytes;
+            this.uri = uri;
+        }
+    }
+
+    static final class HttpError extends IOException {
+        final int code;
+
+        HttpError(int code) {
+            super("HTTP " + code);
+            this.code = code;
+        }
+    }
+
+    private static Result download(Context appCtx, String url, String ua, String referer, String cookie,
+                                   String fileName, String mimeHint, long lengthHint, int notifId,
+                                   VeloHlsDownloader.TaskStatus status, boolean incognito) throws IOException {
+        HttpURLConnection conn = open(url, ua, referer, cookie);
+        try {
+            long total = conn.getContentLengthLong();
+            if (total <= 0L) {
+                total = lengthHint;
+            }
+            String mime = pickMime(conn.getContentType(), mimeHint, fileName);
+            OutputStream out;
+            Uri pendingUri = null;
+            File plainFile = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                cv.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(1));
+                pendingUri = appCtx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            }
+            if (pendingUri != null) {
+                out = appCtx.getContentResolver().openOutputStream(pendingUri);
+                if (out == null) {
+                    appCtx.getContentResolver().delete(pendingUri, null, null);
+                    throw new IOException("Không mở được thư mục Download");
+                }
+            } else {
+                File dir = appCtx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) {
+                    dir = appCtx.getFilesDir();
+                }
+                if (!dir.exists() && !dir.mkdirs()) {
+                    VeloLog.i(TAG, "dir check " + dir);
+                }
+                plainFile = uniqueFile(dir, fileName);
+                out = new FileOutputStream(plainFile, false);
+            }
+            long written = 0L;
+            boolean ok = false;
+            try {
+                InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
+                try {
+                    byte[] buf = new byte[65536];
+                    long lastEmit = 0L;
+                    int lastPct = -2;
+                    int r;
+                    while ((r = in.read(buf)) != -1) {
+                        out.write(buf, 0, r);
+                        written += r;
+                        status.downloadedBytes = written;
+                        int pct = total > 0L ? (int) Math.min(99L, written * 100L / total) : -1;
+                        status.completedSegments = Math.max(0, pct);
+                        long now = SystemClock.elapsedRealtime();
+                        if (VeloDownloadNotifier.shouldEmitProgressUpdate(lastEmit, now, lastPct, pct)) {
+                            lastEmit = now;
+                            lastPct = pct;
+                            VeloDownloadNotifier.notifyProgress(appCtx, notifId, fileName, pct, written, total,
+                                    "Đang tải", incognito);
+                        }
+                    }
+                } finally {
+                    in.close();
+                }
+                out.flush();
+                if (total > 0L && written < total) {
+                    throw new IOException("Kết nối bị ngắt (" + written + "/" + total + " byte)");
+                }
+                ok = true;
+            } finally {
+                try {
+                    out.close();
+                } catch (IOException e) {
+                    VeloLog.w(TAG, "close", e);
+                }
+                if (!ok) {
+                    if (pendingUri != null) {
+                        try {
+                            appCtx.getContentResolver().delete(pendingUri, null, null);
+                        } catch (RuntimeException e) {
+                            VeloLog.w(TAG, "cleanup", e);
+                        }
+                    } else if (plainFile != null && plainFile.exists() && !plainFile.delete()) {
+                        VeloLog.i(TAG, "partial file left " + plainFile);
+                    }
+                }
+            }
+            if (pendingUri != null) {
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(0));
+                appCtx.getContentResolver().update(pendingUri, done, null, null);
+                return new Result(written, pendingUri.toString());
+            }
+            return new Result(written, plainFile.getAbsolutePath());
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    /** GET with the page's headers; follows redirects itself (HttpURLConnection will not cross http/https). */
+    private static HttpURLConnection open(String url, String ua, String referer, String cookie) throws IOException {
+        String cur = url;
+        String curCookie = cookie;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            HttpURLConnection c = (HttpURLConnection) new URL(cur).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20_000);
+            c.setReadTimeout(60_000);
+            c.setRequestProperty("Accept-Encoding", "identity");
+            if (!TextUtils.isEmpty(ua)) c.setRequestProperty("User-Agent", ua);
+            if (!TextUtils.isEmpty(referer) && (referer.startsWith("http://") || referer.startsWith("https://"))) {
+                c.setRequestProperty("Referer", referer);
+            }
+            if (!TextUtils.isEmpty(curCookie)) c.setRequestProperty("Cookie", curCookie);
+            int code = c.getResponseCode();
+            if (code >= 300 && code < 400 && code != 304) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (TextUtils.isEmpty(loc)) {
+                    throw new HttpError(code);
+                }
+                cur = new URL(new URL(cur), loc).toString();
+                curCookie = cookieFor(cur);
+                continue;
+            }
+            if (code < 200 || code >= 300) {
+                c.disconnect();
+                throw new HttpError(code);
+            }
+            return c;
+        }
+        throw new IOException("Quá nhiều lần chuyển hướng");
+    }
+
+    private static String cookieFor(String url) {
+        try {
+            return android.webkit.CookieManager.getInstance().getCookie(url);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static String pickMime(String header, String hint, String fileName) {
+        String m = header;
+        if (m != null) {
+            int semi = m.indexOf(';');
+            if (semi >= 0) m = m.substring(0, semi);
+            m = m.trim().toLowerCase(Locale.ROOT);
+        }
+        if (TextUtils.isEmpty(m) || "application/octet-stream".equals(m) || "binary/octet-stream".equals(m)) {
+            String ext = MimeTypeMap.getFileExtensionFromUrl(fileName.replace(' ', '_'));
+            String byExt = TextUtils.isEmpty(ext) ? null
+                    : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.ROOT));
+            if (!TextUtils.isEmpty(byExt)) return byExt;
+            if (!TextUtils.isEmpty(hint) && hint.indexOf('/') > 0) return hint;
+            return "application/octet-stream";
+        }
+        return m;
+    }
+
+    static String sanitizeName(String name) {
+        String n = name == null ? "" : name.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]+", "_").trim();
+        if (n.isEmpty() || ".".equals(n) || "..".equals(n)) {
+            n = "velo_download_" + (System.currentTimeMillis() % 100000);
+        }
+        return n.length() > 150 ? n.substring(n.length() - 150) : n;
+    }
+
+    private static File uniqueFile(File dir, String name) {
+        File f = new File(dir, name);
+        if (!f.exists()) return f;
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 1; i < 1000; i++) {
+            f = new File(dir, base + " (" + i + ")" + ext);
+            if (!f.exists()) return f;
+        }
+        return new File(dir, System.currentTimeMillis() + "_" + name);
+    }
+}

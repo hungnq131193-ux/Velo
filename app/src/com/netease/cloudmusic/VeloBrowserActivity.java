@@ -2625,6 +2625,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 super.onWindowVisibilityChanged(visibility);
             }
+
+            @Override
+            protected void onOverScrolled(int scrollX, int scrollY, boolean clampedX, boolean clampedY) {
+                super.onOverScrolled(scrollX, scrollY, clampedX, clampedY);
+                // Chromium reports here only scroll the page left unused (pull-to-refresh source).
+                if (clampedY && scrollY <= 0 && swipeRefreshLayout != null && tab == activeTab()) {
+                    swipeRefreshLayout.onContentOverscrolledTop();
+                }
+            }
         };
         tab.webView = wv;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2668,6 +2677,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         VeloVideoBridge.attachToWebView(wv, this);
         // Embedded players live in (often cross-origin) iframes that evaluateJavascript never reaches.
         VeloWebViewCompat.addDocumentStartScript(wv, VeloVideoBridge.buildFrameScript(this), new String[]{"*"});
+        // Pages often revoke a blob: URL right after clicking its download link, before Velo reads it.
+        VeloWebViewCompat.addDocumentStartScript(wv, BLOB_KEEP_JS, new String[]{"*"});
         tab.translator = VeloTranslator.attach(wv, new VeloTranslator.Listener() {
             @Override
             public void onSourceLanguage(WebView view, String lang) {
@@ -3668,6 +3679,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
+    static final String BLOB_KEEP_JS = "(function(){try{if(window.__veloBlobKeep)return;window.__veloBlobKeep=1;"
+            + "var R=URL.revokeObjectURL;URL.revokeObjectURL=function(u){var a=this;"
+            + "setTimeout(function(){try{R.call(a,u);}catch(e){}},120000);};"
+            // Remember <a download="name"> for blob:/data: links (WebView passes no file name for them).
+            + "var N=window.__veloDlNames={};function rec(a){try{if(a&&a.href&&a.hasAttribute&&a.hasAttribute('download')"
+            + "&&/^(blob|data):/i.test(a.href)){var n=a.getAttribute('download');if(n)N[a.href]=n;}}catch(e){}}"
+            + "var C=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){rec(this);return C.apply(this,arguments);};"
+            + "document.addEventListener('click',function(e){var t=e.target;while(t&&t.tagName!=='A')t=t.parentElement;rec(t);},true);"
+            + "}catch(e){}})();";
+
     private final Map<String, String> pendingBlobTokens = new ConcurrentHashMap<String, String>();
 
     private final class BlobDownloadBridge {
@@ -3681,6 +3702,33 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 @Override
                 public void run() {
                     saveDataUriDownload(VeloBrowserActivity.this, dataUri, fileName, isIncognitoMode());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void onBlobName(String oneShotToken, String name) {
+            if (oneShotToken == null || name == null || name.trim().isEmpty()) {
+                return;
+            }
+            String clean = VeloFileDownloader.sanitizeName(name);
+            if (pendingBlobTokens.containsKey(oneShotToken)) {
+                pendingBlobTokens.put(oneShotToken, clean);
+            }
+        }
+
+        @JavascriptInterface
+        public void onBlobError(final String oneShotToken, final String message) {
+            final String fileName = oneShotToken != null ? pendingBlobTokens.remove(oneShotToken) : null;
+            if (fileName == null) {
+                return;
+            }
+            VeloLog.w(TAG, "blob download failed: " + message, null);
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Toast.makeText(VeloBrowserActivity.this, "Không thể tải " + fileName
+                            + " (trang đã hủy dữ liệu tệp). Hãy bấm tải lại.", Toast.LENGTH_LONG).show();
                 }
             });
         }
@@ -3790,37 +3838,28 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             pendingBlobTokens.put(oneShot, fileName);
             String safeBlob = url.replace("\\", "\\\\").replace("'", "\\'");
             String js = "(function(){var tok='" + oneShot + "';"
+                    + "try{var n=window.__veloDlNames&&window.__veloDlNames['" + safeBlob + "'];"
+                    + "if(n&&window.__veloBlobDl)window.__veloBlobDl.onBlobName(tok,String(n));}catch(e){}"
                     + "fetch('" + safeBlob + "').then(function(r){return r.blob();}).then(function(b){"
                     + "var fr=new FileReader();fr.onloadend=function(){"
                     + "if(window.__veloBlobDl&&typeof fr.result==='string')window.__veloBlobDl.onBlobData(tok,fr.result);};"
-                    + "fr.readAsDataURL(b);}).catch(function(){});})();";
+                    + "fr.readAsDataURL(b);}).catch(function(e){"
+                    + "if(window.__veloBlobDl)window.__veloBlobDl.onBlobError(tok,String(e&&e.message||e));});})();";
             wv.evaluateJavascript(js, null);
             return;
         }
-        try {
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            if (dm != null) {
-                DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-                req.setTitle(fileName);
-                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                if (!TextUtils.isEmpty(ua)) req.addRequestHeader("User-Agent", ua);
-                if (!TextUtils.isEmpty(referer)) req.addRequestHeader("Referer", referer);
-                if (!isIncognitoMode() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    String cookie = CookieManager.getInstance().getCookie(url);
-                    if (!TextUtils.isEmpty(cookie)) req.addRequestHeader("Cookie", cookie);
-                }
-                VeloCinemaPlayerActivity.applySafeDownloadDestination(this, req, fileName);
-                long dlId = dm.enqueue(req);
-                storage.recordDownload(new BrowserStorage.DownloadItem(
-                        fileName, url, System.currentTimeMillis(), dlId,
-                        contentLength > 0L ? contentLength : -1L, ""), isIncognitoMode());
-                VeloDownloadNotifier.monitorSystemDownload(this, dlId, fileName, isIncognitoMode());
-                Toast.makeText(this, "Đang tải xuống: " + fileName, Toast.LENGTH_SHORT).show();
+        // Velo downloads with its own sockets: the system DownloadManager cannot use the Secure DNS
+        // VPN (EPERM) and is restricted on some OEM builds.
+        String cookie = null;
+        if (!isIncognitoMode() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                cookie = CookieManager.getInstance().getCookie(url);
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "cookie lookup", e);
             }
-        } catch (RuntimeException e) {
-            VeloLog.e(TAG, "Standard download failed", e);
-            Toast.makeText(this, "Không thể tải tệp xuống", Toast.LENGTH_SHORT).show();
         }
+        VeloFileDownloader.start(this, url, ua, referer, cookie, contentDisposition, mimeType,
+                contentLength, isIncognitoMode());
     }
 
     public static boolean isTrustedOAuthPopupUrl(String url) {
