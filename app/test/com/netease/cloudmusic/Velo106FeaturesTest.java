@@ -165,6 +165,8 @@ public class Velo106FeaturesTest {
 
         assert !PullToRefreshLayout.shouldTriggerRefresh(95f, 110f);
         assert PullToRefreshLayout.shouldTriggerRefresh(110f, 110f);
+        assert !PullToRefreshLayout.isPullReversed(10f, 42f);
+        assert PullToRefreshLayout.isPullReversed(60f, 42f);
     }
 
     private static void testDownloadsStorageIncognitoAndFormatting() throws Exception {

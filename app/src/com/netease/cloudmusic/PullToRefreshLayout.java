@@ -8,7 +8,6 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.os.SystemClock;
 import android.view.MotionEvent;
-import android.view.ViewConfiguration;
 import android.widget.FrameLayout;
 
 /**
@@ -27,9 +26,9 @@ public final class PullToRefreshLayout extends FrameLayout {
     }
 
     private final float density;
-    private final int touchSlopPx;
     private final float maxOffsetPx;
     private final float triggerOffsetPx;
+    private final float reverseCancelPx;
     private final float restedRefreshOffsetPx;
     private final float circleRadiusPx;
     private final float arcRadiusPx;
@@ -51,8 +50,13 @@ public final class PullToRefreshLayout extends FrameLayout {
     private int activePointerId = MotionEvent.INVALID_POINTER_ID;
     private float downX = 0f;
     private float downY = 0f;
-    private boolean startedEligibleAtDown = false;
-    private boolean movedUpward = false;
+    private float lastY = 0f;
+    private float anchorY = 0f;
+    private float peakY = 0f;
+    private boolean fingerDown = false;
+    private boolean overscrollArmed = false;
+    private boolean abandoned = false;
+    private boolean lastMoveDownward = false;
     private boolean multiTouchAborted = false;
     private boolean dragging = false;
 
@@ -68,9 +72,9 @@ public final class PullToRefreshLayout extends FrameLayout {
     public PullToRefreshLayout(Context context) {
         super(context);
         this.density = context.getResources().getDisplayMetrics().density;
-        this.touchSlopPx = ViewConfiguration.get(context).getScaledTouchSlop();
         this.maxOffsetPx = 128f * density;
         this.triggerOffsetPx = 76f * density;
+        this.reverseCancelPx = 14f * density;
         this.restedRefreshOffsetPx = 58f * density;
         this.circleRadiusPx = 19f * density;
         this.arcRadiusPx = 9.5f * density;
@@ -150,128 +154,135 @@ public final class PullToRefreshLayout extends FrameLayout {
         }
     }
 
-    @Override
-    public boolean onInterceptTouchEvent(MotionEvent ev) {
-        if (refreshing || callback == null || !callback.canStartRefresh()) {
-            return false;
-        }
-        int action = ev.getActionMasked();
-        switch (action) {
-            case MotionEvent.ACTION_DOWN:
-                cancelSettleAnimator();
-                activePointerId = ev.getPointerId(0);
-                downX = ev.getX(0);
-                downY = ev.getY(0);
-                movedUpward = false;
-                multiTouchAborted = ev.getPointerCount() > 1;
-                dragging = false;
-                int h = getHeight();
-                startedEligibleAtDown = !callback.canActiveContentScrollUp()
-                        && (h <= 0 || downY < h * 0.82f);
-                return false;
-
-            case MotionEvent.ACTION_POINTER_DOWN:
-                multiTouchAborted = true;
-                dragging = false;
-                return false;
-
-            case MotionEvent.ACTION_MOVE:
-                if (!startedEligibleAtDown || multiTouchAborted || activePointerId == MotionEvent.INVALID_POINTER_ID) {
-                    return false;
-                }
-                if (callback.canActiveContentScrollUp()) {
-                    startedEligibleAtDown = false;
-                    return false;
-                }
-                int idx = ev.findPointerIndex(activePointerId);
-                if (idx < 0) {
-                    return false;
-                }
-                float dx = ev.getX(idx) - downX;
-                float dy = ev.getY(idx) - downY;
-                if (dy < -touchSlopPx * 0.4f) {
-                    movedUpward = true;
-                }
-                if (isEligibleVerticalPull(dx, dy, touchSlopPx, ev.getPointerCount(), movedUpward, false)) {
-                    dragging = true;
-                    updateDragOffset(dy);
-                    return true;
-                }
-                return false;
-
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL:
-                resetTouchTracking();
-                return false;
-
-            default:
-                return false;
+    /**
+     * Called by the page WebView from onOverScrolled: the page itself did not use the last scroll
+     * delta at its top edge (inner scroll boxes, maps, chat lists and pages with
+     * overscroll-behavior never report this). Only then may a downward finger move become a pull.
+     */
+    public void onContentOverscrolledTop() {
+        if (fingerDown && !multiTouchAborted && !abandoned && !dragging && lastMoveDownward) {
+            overscrollArmed = true;
         }
     }
 
+    /**
+     * Touches are only observed here, never stolen from the page: the WebView keeps receiving the
+     * whole gesture, so swiping back up simply scrolls the page and cancels the pull.
+     */
     @Override
-    public boolean onTouchEvent(MotionEvent ev) {
-        if (refreshing || callback == null || !callback.canStartRefresh()) {
-            return false;
-        }
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        observeTouch(ev);
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private void observeTouch(MotionEvent ev) {
         int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            resetTouchTracking();
+            fingerDown = true;
+            activePointerId = ev.getPointerId(0);
+            downX = ev.getX(0);
+            downY = ev.getY(0);
+            lastY = downY;
+            // Like Chrome: a gesture that starts below the top only scrolls, even if it reaches the top.
+            if (refreshing || callback == null || !callback.canStartRefresh()
+                    || callback.canActiveContentScrollUp()) {
+                abandoned = true;
+            }
+            return;
+        }
+        if (!fingerDown) {
+            return;
+        }
         switch (action) {
-            case MotionEvent.ACTION_DOWN:
-                activePointerId = ev.getPointerId(0);
-                return true;
-
             case MotionEvent.ACTION_POINTER_DOWN:
-                if (ev.getPointerCount() > 1) {
-                    multiTouchAborted = true;
-                    if (dragging) {
-                        dragging = false;
-                        animateOffsetTo(0f);
-                    }
-                }
-                return false;
-
-            case MotionEvent.ACTION_MOVE:
-                if (!dragging || multiTouchAborted) {
-                    return false;
+                multiTouchAborted = true;
+                abandonPull();
+                return;
+            case MotionEvent.ACTION_MOVE: {
+                if (multiTouchAborted || abandoned) {
+                    return;
                 }
                 int idx = ev.findPointerIndex(activePointerId);
                 if (idx < 0) {
-                    return false;
+                    return;
                 }
-                float dy = ev.getY(idx) - downY;
-                updateDragOffset(Math.max(0f, dy));
-                return true;
-
-            case MotionEvent.ACTION_UP:
-                boolean wasDragging = dragging && !multiTouchAborted;
+                float y = ev.getY(idx);
+                float stepY = y - lastY;
+                if (Math.abs(stepY) >= 0.5f) {
+                    lastMoveDownward = stepY > 0f;
+                }
+                lastY = y;
+                if (!dragging) {
+                    if (!overscrollArmed) {
+                        return;
+                    }
+                    if (refreshing || callback == null || !callback.canStartRefresh()
+                            || callback.canActiveContentScrollUp()) {
+                        abandoned = true;
+                        return;
+                    }
+                    float dx = ev.getX(idx) - downX;
+                    if (Math.abs(dx) > Math.abs(y - downY) * 1.2f) {
+                        abandoned = true;
+                        return;
+                    }
+                    dragging = true;
+                    anchorY = y;
+                    peakY = y;
+                    return;
+                }
+                if (y > peakY) {
+                    peakY = y;
+                }
+                if (isPullReversed(peakY - y, reverseCancelPx)) {
+                    abandonPull();
+                    return;
+                }
+                updateDragOffset(y - anchorY);
+                return;
+            }
+            case MotionEvent.ACTION_UP: {
+                boolean wasDragging = dragging && !multiTouchAborted && !abandoned;
                 float finalOffset = currentOffsetPx;
                 resetTouchTracking();
-                if (wasDragging) {
-                    if (shouldTriggerRefresh(finalOffset, triggerOffsetPx)) {
-                        setRefreshing(true);
-                        callback.onRefreshTriggered();
-                    } else {
-                        animateOffsetTo(0f);
-                    }
-                    return true;
-                }
-                return false;
-
-            case MotionEvent.ACTION_CANCEL:
-                boolean hadDrag = dragging;
-                resetTouchTracking();
-                if (hadDrag || currentOffsetPx > 0f) {
+                if (wasDragging && !refreshing && callback != null
+                        && shouldTriggerRefresh(finalOffset, triggerOffsetPx)) {
+                    setRefreshing(true);
+                    callback.onRefreshTriggered();
+                } else if (currentOffsetPx > 0f && !refreshing) {
                     animateOffsetTo(0f);
                 }
-                return false;
-
+                return;
+            }
+            case MotionEvent.ACTION_CANCEL:
+                resetTouchTracking();
+                if (currentOffsetPx > 0f && !refreshing) {
+                    animateOffsetTo(0f);
+                }
+                return;
             default:
-                return false;
+        }
+    }
+
+    /** A pull is dropped as soon as the finger comes back up by more than {@code cancelPx}. */
+    public static boolean isPullReversed(float backFromPeakPx, float cancelPx) {
+        return cancelPx > 0f && backFromPeakPx > cancelPx;
+    }
+
+    private void abandonPull() {
+        abandoned = true;
+        overscrollArmed = false;
+        if (dragging) {
+            dragging = false;
+            if (!refreshing && currentOffsetPx > 0f) {
+                animateOffsetTo(0f);
+            }
         }
     }
 
     private void updateDragOffset(float dy) {
-        float next = computeDragOffsetPx(dy, touchSlopPx, maxOffsetPx);
+        float next = computeDragOffsetPx(dy, 0f, maxOffsetPx);
         if (Math.abs(next - currentOffsetPx) >= 0.5f) {
             currentOffsetPx = next;
             invalidate();
@@ -280,8 +291,10 @@ public final class PullToRefreshLayout extends FrameLayout {
 
     private void resetTouchTracking() {
         activePointerId = MotionEvent.INVALID_POINTER_ID;
-        startedEligibleAtDown = false;
-        movedUpward = false;
+        fingerDown = false;
+        overscrollArmed = false;
+        abandoned = false;
+        lastMoveDownward = false;
         multiTouchAborted = false;
         dragging = false;
     }
