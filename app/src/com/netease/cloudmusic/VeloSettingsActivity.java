@@ -142,6 +142,15 @@ public class VeloSettingsActivity extends Activity {
                             VeloGoogleSyncActivity.launch(VeloSettingsActivity.this);
                         }
                     }));
+            body.addView(makeActionCard(VeloDonate.HEART_ICON,
+                    "Ủng hộ tác giả",
+                    VeloDonate.BANK + " · Quét VietQR hoặc sao chép số tài khoản",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloDonate.show(VeloSettingsActivity.this, incognito);
+                        }
+                    }));
         }
 
         if (!incognito) {
