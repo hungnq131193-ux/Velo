@@ -567,6 +567,12 @@ public final class VeloXhrRelay {
         s.add(sha256(der));
     }
 
+    /** The user chose "Vẫn tiếp tục" past a certificate error for this page's host (menu site card). */
+    public static boolean hasAcceptedCertificate(String url) {
+        String h = hostOf(url);
+        return h != null && !h.isEmpty() && ACCEPTED_CERTS.containsKey(h);
+    }
+
     static boolean isAcceptedCertificate(String host, X509Certificate leaf) {
         Set<String> s = ACCEPTED_CERTS.get(host == null ? "" : host.toLowerCase(Locale.US));
         if (s == null || leaf == null) {

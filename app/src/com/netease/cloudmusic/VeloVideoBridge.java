@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.drawable.ColorDrawable;
@@ -239,7 +240,11 @@ public final class VeloVideoBridge {
     }
 
     public static void onMainFrameNavigation(WebView webView, String newUrl) {
-        VeloMediaService.clearFor(webView);
+        if (newUrl == null || newUrl.startsWith("about:")) {
+            VeloMediaService.clearFor(webView); // going Home / blank: controls go away now
+        } else {
+            VeloMediaService.onSessionNavigated(webView);
+        }
         if (webView == null) {
             return;
         }
@@ -375,7 +380,8 @@ public final class VeloVideoBridge {
                 if (TextUtils.isEmpty(st.tabSniffedUrl) || prio >= st.tabSniffedPrio) {
                     st.tabSniffedUrl = resourceUrl;
                     st.tabSniffedPrio = prio;
-                    notifyUi = true;
+                    // 1.1.2: the UI only shows "a video is here"; streaming pages request a segment every
+                    // second or so, which used to post one UI task per segment.
                 }
                 if (notifyUi) {
                     mainHandler().post(new Runnable() {
@@ -507,6 +513,22 @@ public final class VeloVideoBridge {
         mainHandler().postDelayed(ping, 420L);
     }
 
+    private static Bitmap transparentPoster;
+
+    /**
+     * 1x1 fully transparent bitmap returned from {@code WebChromeClient.getDefaultVideoPoster()}: replaces
+     * WebView's built-in grey play-button poster. Shared and never recycled (WebView keeps drawing it).
+     */
+    public static synchronized Bitmap transparentVideoPoster() {
+        Bitmap b = transparentPoster;
+        if (b == null || b.isRecycled()) {
+            b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+            b.eraseColor(Color.TRANSPARENT);
+            transparentPoster = b;
+        }
+        return b;
+    }
+
     public static boolean shouldKeepWebViewAwake(Context ctx, WebView webView) {
         if (ctx == null || webView == null) {
             return false;
@@ -517,7 +539,7 @@ public final class VeloVideoBridge {
         }
         return shouldKeepTabMediaAwakeOnBackground(
                 VeloConfig.isBgPlayEnabled(ctx),
-                st.playing || VeloMediaService.isPlayingIn(webView),
+                st.playing || VeloMediaService.isActiveIn(webView),
                 st.hasVideo,
                 st.pipTransitionActive);
     }
@@ -915,6 +937,14 @@ public final class VeloVideoBridge {
      * the system re-layout the PiP window. The page reports play/pause/size changes very often, so
      * only send params when something the system shows actually changed.
      */
+    static final long PIP_RECT_MIN_INTERVAL_MS = 450L;
+    private static long lastPipParamsAtMs;
+    private static Runnable pendingPipRect = new Runnable() {
+        @Override
+        public void run() {
+        }
+    };
+
     private static void applyPipParamsIfChanged(Activity act, TabMediaState st, boolean autoEnter, Rect rect) {
         int vw = st != null ? st.videoW : 16;
         int vh = st != null ? st.videoH : 9;
@@ -922,14 +952,38 @@ public final class VeloVideoBridge {
         boolean playing = st == null || st.playing;
         boolean inPip = act.isInPictureInPictureMode();
         // While in PiP the source-rect hint is irrelevant; ignore it so resizes don't count as changes.
-        String key = System.identityHashCode(act) + "|" + ar[0] + ":" + ar[1] + "|" + playing + "|" + autoEnter
-                + "|" + (inPip || rect == null ? "-" : rect.flattenToString());
+        String base = System.identityHashCode(act) + "|" + ar[0] + ":" + ar[1] + "|" + playing + "|" + autoEnter;
+        String key = base + "|" + (inPip || rect == null ? "-" : rect.flattenToString());
         if (key.equals(lastPipParamsKey)) {
             return;
         }
+        // 1.1.2: while a page scrolls only the source-rect hint moves; that is a system call per report.
+        // Send at most ~2 per second and always the final position (trailing update).
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        if (lastPipParamsKey != null && lastPipParamsKey.startsWith(base + "|")
+                && nowMs - lastPipParamsAtMs < PIP_RECT_MIN_INTERVAL_MS) {
+            final java.lang.ref.WeakReference<Activity> actRef = new java.lang.ref.WeakReference<Activity>(act);
+            final TabMediaState stRef = st;
+            final Rect rectRef = rect == null ? null : new Rect(rect);
+            final boolean autoRef = autoEnter;
+            mainHandler().removeCallbacks(pendingPipRect);
+            pendingPipRect = new Runnable() {
+                @Override
+                public void run() {
+                    Activity a = actRef.get();
+                    if (a != null && !a.isFinishing() && !a.isDestroyed()) {
+                        applyPipParamsIfChanged(a, stRef, autoRef, rectRef);
+                    }
+                }
+            };
+            mainHandler().postDelayed(pendingPipRect, PIP_RECT_MIN_INTERVAL_MS - (nowMs - lastPipParamsAtMs) + 10);
+            return;
+        }
+        mainHandler().removeCallbacks(pendingPipRect);
         try {
             act.setPictureInPictureParams(buildPipParams(act, st, autoEnter, inPip ? null : rect));
             lastPipParamsKey = key;
+            lastPipParamsAtMs = android.os.SystemClock.uptimeMillis();
             autoEnterArmed = autoEnter && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
         } catch (IllegalStateException | IllegalArgumentException e) {
             VeloLog.w(TAG, "Failed syncing PiP params", e);

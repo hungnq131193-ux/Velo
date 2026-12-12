@@ -4,29 +4,27 @@ import java.util.List;
 
 public class UiContractTest {
     public static void main(String[] args) {
-        // Verify Overflow Menu items & quick actions exact order and Vietnamese labels
+        // 1.1.2 menu sheet: quick row order and the labels shown
         List<String> quick = OverflowMenu.quickActionLabels();
-        assert quick.size() == 5
+        assert quick.size() == 4
                 && "Tiến tới".equals(quick.get(0))
-                && "Đánh dấu trang".equals(quick.get(1))
-                && "Tệp đã tải xuống".equals(quick.get(2))
-                && "Thông tin trang".equals(quick.get(3))
-                && "Tải lại".equals(quick.get(4));
+                && "Tải lại".equals(quick.get(1))
+                && "Tìm trong trang".equals(quick.get(2))
+                && "Tải xuống".equals(quick.get(3));
 
         List<String> rows = OverflowMenu.menuRowLabels();
         assert rows.contains("Tab mới")
-                && rows.contains("Tab ẩn danh mới")
+                && rows.contains("Tab ẩn danh")
                 && rows.contains("Lịch sử")
-                && rows.contains("Tệp đã tải xuống")
                 && rows.contains("Dấu trang")
-                && rows.contains("Tìm trong trang")
                 && rows.contains("Trang web cho máy tính")
                 && rows.contains("Chặn quảng cáo")
                 && rows.contains("DNS bảo mật")
                 && rows.contains("Cài đặt");
+        assert OverflowMenu.siteToggleLabels().size() == 4;
 
         // Verify theme palette avoids legacy beige/serif AI tokens
-        assert rows.contains("Dịch trang") && rows.contains("Làm tối trang web");
+        assert rows.contains("Làm tối trang web") && OverflowMenu.siteToggleLabels().contains("Tự dịch");
         assert VeloTheme.LIGHT_BG == 0xFFFFFFFF : "Light toolbar/page must be pure #FFFFFF";
         assert VeloTheme.LIGHT_OMNIBOX != VeloTheme.LIGHT_BG : "Omnibox pill must stand out from the toolbar";
         assert VeloTheme.DARK_BG == 0xFF121317 : "1.0.9 dark bg";

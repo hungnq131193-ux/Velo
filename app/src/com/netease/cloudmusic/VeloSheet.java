@@ -61,8 +61,21 @@ public final class VeloSheet {
         card.setClickable(true);
         card.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, incognito),
                 24f, 1, VeloTheme.divider(ctx, incognito)));
-        int p = VeloTheme.dp(ctx, 18);
-        card.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 20));
+        final int p = VeloTheme.dp(ctx, 18);
+        final int basePadBottom = VeloTheme.dp(ctx, 20);
+        card.setPadding(p, VeloTheme.dp(ctx, 12), p, basePadBottom);
+        // Edge-to-edge windows (targetSdk 35 on Android 15+) draw the sheet under the navigation bar:
+        // keep the last row above it. Non edge-to-edge windows report 0 here, so nothing changes.
+        frame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
+                int nav = android.os.Build.VERSION.SDK_INT >= 30
+                        ? insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom : 0;
+                card.setPadding(card.getPaddingLeft(), card.getPaddingTop(), card.getPaddingRight(),
+                        basePadBottom + Math.max(0, nav));
+                return insets;
+            }
+        });
         View handle = new View(ctx);
         handle.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, incognito), 99f, 0, 0));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 4));
@@ -257,7 +270,8 @@ public final class VeloSheet {
         dismissThen(null);
     }
 
-    private void dismissThen(final Runnable after) {
+    /** Closes the sheet (with its animation), then runs {@code after} (may be null). */
+    public void dismissThen(final Runnable after) {
         if (dismissing) {
             return;
         }
