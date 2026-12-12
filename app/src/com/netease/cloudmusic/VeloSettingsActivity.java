@@ -266,8 +266,18 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        body.addView(makeSwitchCard("Hiện nút Quay lại trên thanh địa chỉ",
+                "Tắt: dùng cử chỉ / phím Quay lại của hệ thống; giữ ô địa chỉ để xem lịch sử của tab. Thanh tách đôi luôn có nút Quay lại.",
+                VeloConfig.isShowBackButton(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setShowBackButton(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
         body.addView(makeSwitchCard("Tự ẩn thanh địa chỉ khi đọc trang",
-                "Cuộn xuống: thanh địa chỉ và thanh công cụ trượt đi, trang rộng hơn. Vuốt lên: hiện lại ngay.",
+                "Cuộn xuống: thanh trượt đi, chỉ còn một đảo nhỏ ghi tên trang và số tab; chạm vào đảo hoặc vuốt lên để hiện lại.",
                 VeloConfig.isAutoHideBars(this),
                 new CompoundButton.OnCheckedChangeListener() {
                     @Override

@@ -19,8 +19,9 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 ### Giao diện và thao tác
 - **Màu thanh theo trang web:** thanh địa chỉ, thanh công cụ và thanh trạng thái chuyển màu mượt theo trang đang xem. Chữ và biểu tượng tự đổi sáng/tối cho dễ đọc, trang đã mở trước đó hiện đúng màu ngay. Bật/tắt trong Cài đặt.
 - **Ba kiểu bố cục thanh:** thanh địa chỉ ở trên + công cụ ở dưới, một thanh gộp ở trên, hoặc một thanh gộp ở dưới để dùng một tay.
-- **Tự ẩn thanh khi đọc:** cuộn xuống là thanh trượt đi, vuốt lên là hiện lại. Hoạt động cả với trang cuộn trong khung riêng.
-- **Vuốt thanh công cụ để đổi tab**, hoàn tác đóng tab trong 5 giây, mở liên kết trong tab nền.
+- **Tự ẩn thanh khi đọc:** cuộn xuống là thanh co lại thành ô nhỏ ghi tên trang và số tab, vuốt lên hoặc chạm vào ô là hiện lại. Hoạt động cả với trang cuộn trong khung riêng.
+- **Thanh địa chỉ Capsule:** biểu tượng trang, tên miền gọn, chấm vị trí tab, viền sáng theo tiến trình tải và nút đôi [số tab | +]. Giữ + để mở tab ẩn danh, link vừa sao chép hoặc nhân bản tab; giữ ô địa chỉ để xem lịch sử của tab.
+- **Vuốt thanh để đổi tab** theo kiểu băng chuyền: trang chạy theo ngón tay, thấy trước tab bên cạnh. Vuốt lên (hoặc xuống với thanh trên) để mở dải tab và rê chọn. Hoàn tác đóng tab trong 5 giây, mở liên kết trong tab nền.
 - **Ánh sáng hành động:** viền thanh địa chỉ sáng theo nhịp gõ, tia tải trang kiểu laser, mép màn hình sáng khi vuốt đổi tab, lõi sáng khi kéo làm mới, ánh sáng trên trang chủ nghiêng theo ngón tay. Chỉ chạy khi có thao tác, bật/tắt trong Cài đặt.
 - **Trang chủ "Velo Warp":** nền chiều sâu, hào quang và mưa sao băng vẽ trực tiếp, chữ VELO dạng vector. Hiệu ứng tự dừng khi tiết kiệm pin.
 - **Chuyển động đồng bộ** cho mọi lớp giao diện, có ba mức Đầy đủ / Giảm / Tắt. Giao diện Sáng / Tối / Theo hệ thống.

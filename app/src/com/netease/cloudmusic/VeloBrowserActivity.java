@@ -176,6 +176,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean cacheFirst;
         /** Site (registrable domain) whose "Tự dịch" the user overrode with "Xem bản gốc" in this tab. */
         String autoTranslateSuppressed;
+        /** Site icon from the page (small, at most 64 px) and the host it belongs to. */
+        Bitmap favicon;
+        String faviconHost;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -213,6 +216,26 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private View bottomToolbarTopDivider;
     private ImageView navBackBtn;
     private ImageView navForwardBtn;
+    // 1.1.4 Capsule Bar
+    /** The address capsule with the load-progress ring laid over its border. */
+    private FrameLayout capsuleFrame;
+    private FrameLayout omniboxTextHolder;
+    /** The neighbour tab's host, sliding in during a tab swipe. */
+    private TextView omniboxGhostText;
+    private CapsuleBar.TabDots tabDots;
+    private CapsuleBar.Ring pillRing;
+    /** [count | +] split button. */
+    private LinearLayout tabSplitBtn;
+    private android.graphics.drawable.GradientDrawable tabSplitShape;
+    private View tabSplitDivider;
+    private ImageView newTabBtn;
+    private String siteBadgeKey = "";
+    private CapsuleBar.Island readingIsland;
+    private TabCarousel tabCarousel;
+    private TabStrip tabStrip;
+    private PlusMenu plusMenu;
+    /** The progress bar is the ring over the capsule (false: the 2 dp strip of YouTube app mode). */
+    private boolean progressInCapsule = false;
     private boolean activityResumed = false;
 
     private LinearLayout findBar;
@@ -463,10 +486,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         omniboxPill.setOrientation(LinearLayout.HORIZONTAL);
         omniboxPill.setGravity(Gravity.CENTER_VERTICAL);
         omniboxPill.setMinimumHeight(dp(40));
-        omniboxPill.setPadding(dp(4), 0, dp(2), 0);
+        omniboxPill.setPadding(dp(5), 0, dp(3), 0);
 
         siteInfoBtn = new ImageView(this);
-        int sip = dp(7);
+        int sip = dp(6);
         siteInfoBtn.setPadding(sip, sip, sip, sip);
         siteInfoBtn.setContentDescription("Thông tin trang");
         siteInfoBtn.setOnClickListener(new View.OnClickListener() {
@@ -480,22 +503,41 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             }
         });
-        omniboxPill.addView(siteInfoBtn, new LinearLayout.LayoutParams(dp(30), dp(30)));
+        omniboxPill.addView(siteInfoBtn, new LinearLayout.LayoutParams(dp(32), dp(32)));
 
+        // host (bold, start-aligned) over the tab position dots; the neighbour's host slides in on a swipe
         omniboxText = VeloTheme.text(this, "Tìm kiếm hoặc nhập địa chỉ web", 14.5f,
-                VeloTheme.textSecondary(this, inc), false);
+                VeloTheme.textSecondary(this, inc), true);
         omniboxText.setTag("velo_omnibox_text");
         omniboxText.setSingleLine(true);
         omniboxText.setEllipsize(TextUtils.TruncateAt.END);
-        omniboxText.setPadding(dp(2), 0, dp(4), 0);
-        omniboxText.setGravity(Gravity.CENTER);
-        omniboxText.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openOmniboxEditor();
-            }
-        });
-        omniboxPill.addView(omniboxText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        omniboxText.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        omniboxText.setIncludeFontPadding(false);
+        omniboxGhostText = VeloTheme.text(this, "", 14.5f, VeloTheme.textPrimary(this, inc), true);
+        omniboxGhostText.setSingleLine(true);
+        omniboxGhostText.setEllipsize(TextUtils.TruncateAt.END);
+        omniboxGhostText.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        omniboxGhostText.setIncludeFontPadding(false);
+        omniboxGhostText.setVisibility(View.INVISIBLE);
+        omniboxGhostText.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        omniboxTextHolder = new FrameLayout(this);
+        omniboxTextHolder.setClipChildren(true);
+        omniboxTextHolder.addView(omniboxText, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+        omniboxTextHolder.addView(omniboxGhostText, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
+        tabDots = new CapsuleBar.TabDots(this);
+        LinearLayout addressColumn = new LinearLayout(this);
+        addressColumn.setOrientation(LinearLayout.VERTICAL);
+        addressColumn.setGravity(Gravity.CENTER_VERTICAL);
+        addressColumn.setPadding(dp(6), 0, dp(4), 0);
+        addressColumn.addView(omniboxTextHolder, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams dotsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dotsLp.topMargin = dp(4);
+        addressColumn.addView(tabDots, dotsLp);
+        omniboxPill.addView(addressColumn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         // Contextual Video Chip inside Omnibox (appears only when video detected on active tab)
         videoChipBtn = new ImageView(this);
@@ -545,11 +587,23 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 openOmniboxEditor();
             }
         });
+        // hold the address: this tab's back / forward history
+        omniboxPill.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                return showTabHistory();
+            }
+        });
 
+        // capsule = address pill + the load-progress ring drawn over its border
+        capsuleFrame = new FrameLayout(this);
+        capsuleFrame.setTag("velo_capsule");
+        capsuleFrame.addView(omniboxPill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
         pillLp.leftMargin = dp(2);
         pillLp.rightMargin = dp(4);
-        topToolbar.addView(omniboxPill, pillLp);
+        topToolbar.addView(capsuleFrame, pillLp);
 
         // Rounded-Square Tab Counter `[1]`
         tabCounterBtn = new FrameLayout(this);
@@ -572,7 +626,56 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 return true;
             }
         });
-        topToolbar.addView(tabCounterBtn, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        // [count | +]: the tab count opens the switcher, "+" opens a new tab (hold: more ways to open one)
+        newTabBtn = new ImageView(this);
+        newTabBtn.setTag("velo_new_tab_btn");
+        int ntp = dp(10);
+        newTabBtn.setPadding(ntp, ntp, ntp, ntp);
+        newTabBtn.setContentDescription("Tab mới");
+        newTabBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.PLUS, 20, Color.WHITE));
+        newTabBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                openNewTabTyping();
+            }
+        });
+        newTabBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                showPlusMenu(v);
+                return true;
+            }
+        });
+        newTabBtn.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent ev) {
+                // after the long press the same finger slides onto an item and lifts to pick it
+                PlusMenu m = plusMenu;
+                if (m != null && m.isShowing()) {
+                    int a = ev.getActionMasked();
+                    if (a == MotionEvent.ACTION_MOVE) {
+                        m.onDrag(ev);
+                    } else if (a == MotionEvent.ACTION_UP) {
+                        m.onRelease(ev);
+                    }
+                }
+                return false;
+            }
+        });
+        tabSplitBtn = new LinearLayout(this);
+        tabSplitBtn.setTag("velo_tab_split");
+        tabSplitBtn.setOrientation(LinearLayout.HORIZONTAL);
+        tabSplitBtn.setGravity(Gravity.CENTER_VERTICAL);
+        tabSplitShape = new android.graphics.drawable.GradientDrawable();
+        tabSplitShape.setCornerRadius(dp(20));
+        tabSplitBtn.setBackground(tabSplitShape);
+        tabSplitBtn.addView(tabCounterBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        tabSplitDivider = new View(this);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(20));
+        tabSplitBtn.addView(tabSplitDivider, divLp);
+        tabSplitBtn.addView(newTabBtn, new LinearLayout.LayoutParams(dp(42), dp(40)));
+        topToolbar.addView(tabSplitBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
 
         // 3-Dot Vertical Overflow Button `⋮`
         menuBtn = new ImageView(this);
@@ -968,7 +1071,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         videoChipBtn.setImageDrawable(VeloIcons.chipLayer(this, VeloIcons.VIDEO, 30, 6,
                 acc, VeloTheme.accentSoft(this, inc)));
 
-        loadProgressBar.setProgressDrawable(buildProgressDrawable(acc, dark));
+        applyProgressDrawable();
         appliedPhoton = VeloActionLight.enabled(this);
 
         findBar.setBackgroundColor(VeloTheme.surface(this, inc));
@@ -1063,13 +1166,31 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         tintIcon(homeBtn, fg);
         tintIcon(menuBtn, fg);
         tintIcon(ytSearchBtn, fg);
-        tintIcon(siteInfoBtn, sec);
+        if (siteIconFollowsBar()) {
+            tintIcon(siteInfoBtn, sec);
+        }
         tintIcon(pillReloadBtn, sec);
         BrowserTab cur = activeTab();
         omniboxText.setTextColor(cur == null || cur.isNtp() ? sec : fg);
-        tabCounterBox.setTextColor(fg);
-        if (tabCounterFrame != null) {
-            tabCounterFrame.setStroke(Math.max(2, dp(1.7f)), fg);
+        boolean split = tabCounterBtn.getParent() == tabSplitBtn;
+        if (split) {
+            // the split button is the bar's ink colour with the bar colour cut out of it
+            int solid = bar | 0xFF000000;
+            tabSplitShape.setColor(fg);
+            tabCounterBox.setTextColor(solid);
+            tintIcon(newTabBtn, solid);
+            tabSplitDivider.setBackgroundColor(CapsuleBar.alpha(solid, 0x40));
+        } else {
+            tabCounterBox.setTextColor(fg);
+            if (tabCounterFrame != null) {
+                tabCounterFrame.setStroke(Math.max(2, dp(1.7f)), fg);
+            }
+        }
+        if (tabDots != null) {
+            tabDots.setColors(fg, CapsuleBar.alpha(fg, 0x4D));
+        }
+        if (omniboxGhostText != null) {
+            omniboxGhostText.setTextColor(fg);
         }
         topToolbar.setBackgroundColor(bar);
         if (bottomNavToolbar != null) {
@@ -1131,9 +1252,22 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         menuBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.MORE_VERT, 20, pri));
         menuBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, dark));
         tabCounterBox.setTextColor(pri);
-        tabCounterFrame = VeloTheme.rounded(this, Color.TRANSPARENT, 6f, Math.max(2, dp(1.7f)), pri);
-        tabCounterBox.setBackground(tabCounterFrame);
-        tabCounterBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, dark));
+        if (tabCounterBtn.getParent() == tabSplitBtn) {
+            // inside [count | +]: a plain bold number, the split button is the frame
+            tabCounterFrame = null;
+            tabCounterBox.setBackground(null);
+            tabCounterBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            tabCounterBox.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            tabCounterBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, !dark));
+            newTabBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, !dark));
+        } else {
+            tabCounterFrame = VeloTheme.rounded(this, Color.TRANSPARENT, 6f, Math.max(2, dp(1.7f)), pri);
+            tabCounterBox.setBackground(tabCounterFrame);
+            tabCounterBox.setLayoutParams(new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER));
+            tabCounterBox.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10.5f);
+            tabCounterBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, dark));
+        }
         ytSearchBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.SEARCH, 20, pri));
         ytSearchBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, dark));
         // keep the on-screen (possibly mid-fade) colours
@@ -1238,6 +1372,54 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         return ld;
     }
 
+    /** Ring over the capsule border, or the strip (laser) when the capsule is not shown (YouTube app mode). */
+    private void applyProgressDrawable() {
+        boolean inc = isIncognitoMode();
+        if (progressInCapsule) {
+            if (pillRing == null) {
+                pillRing = new CapsuleBar.Ring(this, ringColor());
+            } else {
+                pillRing.setColor(ringColor());
+            }
+            android.graphics.drawable.LayerDrawable ring = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{
+                            new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT), pillRing});
+            ring.setId(0, android.R.id.background);
+            ring.setId(1, android.R.id.progress);
+            loadProgressBar.setProgressDrawable(ring);
+        } else {
+            loadProgressBar.setProgressDrawable(buildProgressDrawable(VeloTheme.accent(this, inc),
+                    VeloTheme.isDark(this, inc)));
+        }
+    }
+
+    private int appliedRingColor = 0;
+
+    /** The ring takes the page's colour when it has one (kept vivid by photonTone), else the accent. */
+    private int ringColor() {
+        boolean inc = isIncognitoMode();
+        int acc = VeloTheme.accent(this, inc);
+        BrowserTab cur = activeTab();
+        if (cur == null || cur.isNtp() || cur.pageTint == 0 || inc) {
+            return acc;
+        }
+        return VeloMotionSpec.photonTone(cur.pageTint, acc, VeloTheme.isDark(this, inc));
+    }
+
+    /** Puts the progress bar over the capsule (or back into the bar column as a strip). */
+    private void placeProgressBar(boolean inCapsule) {
+        detachFromParent(loadProgressBar);
+        progressInCapsule = inCapsule;
+        if (inCapsule) {
+            loadProgressBar.setClickable(false);
+            loadProgressBar.setFocusable(false);
+            loadProgressBar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            capsuleFrame.addView(loadProgressBar, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        applyProgressDrawable();
+    }
+
     public static String[] computeBarsChildOrder(boolean bottomToolbar) {
         return computeBarsChildOrder(bottomToolbar, false);
     }
@@ -1287,16 +1469,30 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
      * One combined bar: Back | address pill | Home | Tabs | Menu. The pill is shorter (it shares the row
      * with four buttons) and never narrower than 120 dp; Forward stays in the menu.
      */
+    /** 1.1.4 Capsule Bar: [Back, only when chosen in Settings] | capsule | [count | +] | ⋮ */
     private void addMergedBarItems(LinearLayout bar) {
-        bar.addView(navBackBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+        if (VeloConfig.isShowBackButton(this)) {
+            bar.addView(navBackBtn, new LinearLayout.LayoutParams(dp(38), dp(40)));
+        }
+        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
         pillLp.leftMargin = dp(2);
-        pillLp.rightMargin = dp(2);
-        omniboxPill.setMinimumWidth(dp(120));
-        bar.addView(omniboxPill, pillLp);
-        bar.addView(homeBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        bar.addView(tabCounterBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        bar.addView(menuBtn, new LinearLayout.LayoutParams(dp(34), dp(40)));
+        pillLp.rightMargin = dp(6);
+        capsuleFrame.setMinimumWidth(dp(120));
+        bar.addView(capsuleFrame, pillLp);
+        bar.addView(tabSplitBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+        bar.addView(menuBtn, new LinearLayout.LayoutParams(dp(34), dp(42)));
+    }
+
+    /** The tab count sits in the split button except in YouTube app mode (a plain button there). */
+    private void placeTabCounter(boolean inSplit) {
+        if (inSplit) {
+            if (tabCounterBtn.getParent() != tabSplitBtn) {
+                detachFromParent(tabCounterBtn);
+                tabSplitBtn.addView(tabCounterBtn, 0, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            }
+        } else {
+            detachFromParent(tabCounterBtn);
+        }
     }
 
     private FrameLayout wrapBottomSlot(View actionBtn, int w, int h) {
@@ -1313,7 +1509,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean bottom = VeloConfig.isBottomToolbar(this);
         boolean merged = VeloConfig.isMergedBottomToolbar(this);
         boolean yt = computeYoutubeMode();
-        int target = (bottom ? 1 : 0) | (yt ? 2 : 0) | (merged ? 4 : 0);
+        int target = (bottom ? 1 : 0) | (yt ? 2 : 0) | (merged ? 4 : 0)
+                | (VeloConfig.isShowBackButton(this) ? 8 : 0);
         if (appliedToolbarBottomState == target) {
             return;
         }
@@ -1321,15 +1518,23 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         ytModeApplied = yt;
         resetBarsHidden();
 
+        if (tabStrip != null) {
+            tabStrip.dismissNow();
+        }
+        if (plusMenu != null) {
+            plusMenu.dismiss();
+        }
         detachFromParent(homeBtn);
-        detachFromParent(omniboxPill);
-        detachFromParent(tabCounterBtn);
+        detachFromParent(capsuleFrame);
+        detachFromParent(tabSplitBtn);
         detachFromParent(menuBtn);
         detachFromParent(navBackBtn);
         detachFromParent(navForwardBtn);
         detachFromParent(ytSearchBtn);
         topToolbar.removeAllViews();
         bottomNavToolbar.removeAllViews();
+        placeTabCounter(!yt);
+        placeProgressBar(!yt);
 
         if (yt) {
             // YouTube app mode: no address bar; every browser action stays one tap away at the bottom.
@@ -1340,30 +1545,30 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 bottomNavToolbar.addView(wrapBottomSlot(b, dp(44), dp(44)), new LinearLayout.LayoutParams(slotLp));
             }
         } else if (merged) {
-            // One bar at the bottom: Home | address pill | Tabs | Menu (status bar gets a plain spacer)
+            // One bar at the bottom: capsule | [count | +] | Menu (status bar gets a plain spacer)
             addMergedBarItems(bottomNavToolbar);
         } else if (bottom) {
-            // Top bar: clean full-width URL / search address pill ONLY
-            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(40), 1f);
-            pillLp.leftMargin = dp(10);
-            pillLp.rightMargin = dp(10);
-            topToolbar.addView(omniboxPill, pillLp);
+            // Top bar: the full-width capsule only
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+            pillLp.leftMargin = dp(8);
+            pillLp.rightMargin = dp(8);
+            topToolbar.addView(capsuleFrame, pillLp);
 
-            // Bottom navigation bar: Back | Forward | Home | Tabs | Menu
+            // Bottom navigation bar: Back | Forward | [count | +] | Menu
             LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             bottomNavToolbar.addView(wrapBottomSlot(navBackBtn, dp(42), dp(42)),
                     new LinearLayout.LayoutParams(slotLp));
             bottomNavToolbar.addView(wrapBottomSlot(navForwardBtn, dp(42), dp(42)),
                     new LinearLayout.LayoutParams(slotLp));
-            bottomNavToolbar.addView(wrapBottomSlot(homeBtn, dp(42), dp(42)),
-                    new LinearLayout.LayoutParams(slotLp));
-            bottomNavToolbar.addView(wrapBottomSlot(tabCounterBtn, dp(42), dp(42)),
-                    new LinearLayout.LayoutParams(slotLp));
+            LinearLayout.LayoutParams splitSlotLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f);
+            bottomNavToolbar.addView(wrapBottomSlot(tabSplitBtn, ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)),
+                    splitSlotLp);
             bottomNavToolbar.addView(wrapBottomSlot(menuBtn, dp(42), dp(42)),
                     new LinearLayout.LayoutParams(slotLp));
         } else {
-            // Classic unified top toolbar: Home | Address Pill | Tabs | Menu
+            // Single top bar: capsule | [count | +] | Menu
             addMergedBarItems(topToolbar);
         }
 
@@ -1385,8 +1590,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 mainBarsColumn.addView(toolbarBottomDivider, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, 1));
             } else if ("progress".equals(slot)) {
-                mainBarsColumn.addView(loadProgressBar, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+                if (!progressInCapsule) {
+                    mainBarsColumn.addView(loadProgressBar, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+                }
             } else if ("find".equals(slot)) {
                 mainBarsColumn.addView(findBar, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1416,6 +1623,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             bottomToolbarTopDivider.setVisibility((bottom || yt) ? View.VISIBLE : View.GONE);
         }
         updateSystemBars();
+        if (omniboxPillShape != null) {
+            applyBarForeground(); // the tab count changes look between the split button and a plain button
+        }
         refreshToolbarForActiveTab();
     }
 
@@ -1658,6 +1868,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (swipeRefreshLayout != null) {
             swipeRefreshLayout.setRefreshing(false);
         }
+        if (!carouselCommitting && tabCarousel != null && tabCarousel.isBusy()) {
+            if (toolbarSwipe != null) {
+                toolbarSwipe.abort(); // a switch from elsewhere (closed tab, link...) ends a running swipe
+            }
+            tabCarousel.abort();
+        }
         BrowserTab leaving = activeTab();
         int target = Math.max(0, Math.min(index, tabs.size() - 1));
         BrowserTab next = tabs.get(target);
@@ -1671,7 +1887,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (realSwitch && !isInPipCompat() && !pipWebViewScaled && !pipCropMode) {
             settlePageViews(); // an interrupted slipstream must not leave a page shifted or stretched
         }
-        if (realSwitch && !suppressSwitchCrossfade) {
+        if (realSwitch && carouselCommitting) {
+            // the carousel already carried the pages: only cover until the WebView draws (one motion)
+            coverViewportWith(next);
+        } else if (realSwitch && !suppressSwitchCrossfade) {
             coverViewportWith(next);
             int fromIdx = tabs.indexOf(leaving);
             slipDir = VeloMotionSpec.slipDirection(fromIdx < 0 ? target - 1 : fromIdx, target);
@@ -1716,7 +1935,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (slipDir != 0) {
             slipIn(cur, slipDir);
         }
-        if (realSwitch) {
+        if (realSwitch && !carouselCommitting) {
             playGleam();
         }
         hibernateExcessBackgroundTabs();
@@ -1813,6 +2032,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 @Override
                 public View backButton() {
                     return navBackBtn;
+                }
+
+                @Override
+                public void onBarsHidden(boolean hidden) {
+                    setReadingIslandShown(hidden);
                 }
             });
         }
@@ -2239,6 +2463,22 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private ToolbarSwipeController toolbarSwipe;
 
+    /** Something takes the screen (pause, PiP, fullscreen video): drop swipes, the strip and the + menu. */
+    private void endBarGestures() {
+        if (toolbarSwipe != null) {
+            toolbarSwipe.abort();
+        }
+        if (tabCarousel != null) {
+            tabCarousel.abort();
+        }
+        if (tabStrip != null) {
+            tabStrip.dismissNow();
+        }
+        if (plusMenu != null) {
+            plusMenu.dismiss();
+        }
+    }
+
     private ToolbarSwipeController toolbarSwipe() {
         if (toolbarSwipe == null) {
             toolbarSwipe = new ToolbarSwipeController(this, new ToolbarSwipeController.Host() {
@@ -2249,7 +2489,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                             && (omniboxOverlay == null || omniboxOverlay.getVisibility() != View.VISIBLE)
                             && (tabSwitcherOverlay == null || tabSwitcherOverlay.getVisibility() != View.VISIBLE)
                             && (findBar == null || findBar.getVisibility() != View.VISIBLE)
-                            && (zapper == null || !zapper.isActive());
+                            && (zapper == null || !zapper.isActive())
+                            && (tabStrip == null || tabStrip.getParent() == null)
+                            && (plusMenu == null || !plusMenu.isShowing());
                 }
 
                 @Override
@@ -2278,8 +2520,27 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
 
                 @Override
-                public void switchTo(int index) {
-                    switchToTab(index);
+                public TabCarousel carousel() {
+                    return tabCarousel();
+                }
+
+                @Override
+                public void openStrip(View bar, int direction, float x) {
+                    openTabStrip(bar, direction, x);
+                }
+
+                @Override
+                public void stripScrub(float x) {
+                    if (tabStrip != null) {
+                        tabStrip.scrubTo(x);
+                    }
+                }
+
+                @Override
+                public void stripEnd(boolean cancelled) {
+                    if (tabStrip != null) {
+                        tabStrip.endScrub(cancelled);
+                    }
                 }
 
                 @Override
@@ -2303,6 +2564,525 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             });
         }
         return toolbarSwipe;
+    }
+
+    // ------------------------------------------------------------------ 1.1.4 tab carousel
+
+    /** Set while the carousel lands a swipe: the switch is covered but plays no animation of its own. */
+    private boolean carouselCommitting = false;
+
+    private TabCarousel tabCarousel() {
+        if (tabCarousel == null) {
+            tabCarousel = new TabCarousel(this, new TabCarousel.Host() {
+                @Override
+                public View viewport() {
+                    return viewportContainer;
+                }
+
+                @Override
+                public int activeIndex() {
+                    return activeTabIndex;
+                }
+
+                @Override
+                public int tabCount() {
+                    return tabs.size();
+                }
+
+                @Override
+                public Bitmap thumbnail(int index) {
+                    if (index < 0 || index >= tabs.size()) {
+                        return null;
+                    }
+                    Bitmap b = tabs.get(index).thumbnail;
+                    return b != null && !b.isRecycled() ? b : null;
+                }
+
+                @Override
+                public int pageBackground() {
+                    return VeloTheme.bg(VeloBrowserActivity.this, isIncognitoMode());
+                }
+
+                @Override
+                public void onCarouselActive(boolean active) {
+                    if (rootStack == null) {
+                        return;
+                    }
+                    boolean inc = isIncognitoMode();
+                    boolean dark = VeloTheme.isDark(VeloBrowserActivity.this, inc);
+                    // a deeper stage behind the two pages gives them depth while they travel
+                    rootStack.setBackgroundColor(active ? (dark ? 0xFF000000 : 0xFFD4D8E0) : VeloTheme.bg(VeloBrowserActivity.this, inc));
+                }
+
+                @Override
+                public void prewarm(int index) {
+                    if (index < 0 || index >= tabs.size()) {
+                        return;
+                    }
+                    WebView wv = tabs.get(index).webView;
+                    if (wv != null) {
+                        wv.onResume(); // its renderer wakes while the finger is still moving
+                    }
+                }
+
+                @Override
+                public void unprewarm(int index) {
+                    if (index < 0 || index >= tabs.size() || index == activeTabIndex) {
+                        return;
+                    }
+                    WebView wv = tabs.get(index).webView;
+                    if (wv != null && !VeloVideoBridge.shouldKeepWebViewAwake(VeloBrowserActivity.this, wv)) {
+                        wv.onPause();
+                    }
+                }
+
+                @Override
+                public void commit(int index) {
+                    if (index < 0 || index >= tabs.size()) {
+                        return;
+                    }
+                    carouselCommitting = true;
+                    try {
+                        switchToTab(index);
+                    } finally {
+                        carouselCommitting = false;
+                    }
+                }
+
+                @Override
+                public void onProgress(int target, float fraction) {
+                    onCarouselProgress(target, fraction);
+                }
+            });
+        }
+        return tabCarousel;
+    }
+
+    private int ghostTarget = -1;
+
+    /** The capsule follows the carousel: the neighbour's host slides in, the long dot flows to it. */
+    private void onCarouselProgress(int target, float fraction) {
+        if (omniboxTextHolder == null) {
+            return;
+        }
+        if (target < 0 || fraction <= 0f || target >= tabs.size()) {
+            if (ghostTarget != -1 || omniboxText.getTranslationX() != 0f) {
+                ghostTarget = -1;
+                omniboxText.setTranslationX(0f);
+                omniboxText.setAlpha(1f);
+                omniboxGhostText.setVisibility(View.INVISIBLE);
+                omniboxGhostText.setTranslationX(0f);
+            }
+            if (tabDots != null) {
+                tabDots.setSwipe(-1, 0f);
+            }
+            return;
+        }
+        if (target != ghostTarget) {
+            ghostTarget = target;
+            BrowserTab t = tabs.get(target);
+            String host = t.isNtp() ? "Tab mới" : UrlClassifier.formatDisplayHost(t.url);
+            omniboxGhostText.setText(host.isEmpty() ? t.url : host);
+            omniboxGhostText.setVisibility(View.VISIBLE);
+        }
+        int w = Math.max(1, omniboxTextHolder.getWidth());
+        // next tab (to the right) comes in from the right, previous from the left
+        float dir = target > activeTabIndex ? 1f : -1f;
+        float f = Math.max(0f, Math.min(1f, fraction));
+        omniboxText.setTranslationX(-dir * f * w * 0.6f);
+        omniboxText.setAlpha(1f - f);
+        omniboxGhostText.setTranslationX(dir * (1f - f) * w * 0.6f);
+        omniboxGhostText.setAlpha(f);
+        if (tabDots != null) {
+            tabDots.setSwipe(target, f);
+        }
+    }
+
+    // ------------------------------------------------------------------ 1.1.4 tab strip
+
+    private void openTabStrip(View bar, int direction, float x) {
+        if (tabs.size() < 2 || rootStack == null) {
+            return;
+        }
+        if (tabStrip == null) {
+            tabStrip = new TabStrip(this, new TabStrip.Host() {
+                @Override
+                public int count() {
+                    return tabs.size();
+                }
+
+                @Override
+                public int active() {
+                    return activeTabIndex;
+                }
+
+                @Override
+                public Bitmap thumbnail(int index) {
+                    if (index < 0 || index >= tabs.size()) {
+                        return null;
+                    }
+                    Bitmap b = tabs.get(index).thumbnail;
+                    return b != null && !b.isRecycled() ? b : null;
+                }
+
+                @Override
+                public String label(int index) {
+                    if (index < 0 || index >= tabs.size()) {
+                        return "";
+                    }
+                    BrowserTab t = tabs.get(index);
+                    if (t.isNtp()) {
+                        return "Tab mới";
+                    }
+                    String h = UrlClassifier.formatDisplayHost(t.url);
+                    return h.isEmpty() ? t.url : h;
+                }
+
+                @Override
+                public int pageBackground() {
+                    return VeloTheme.bg(VeloBrowserActivity.this, isIncognitoMode());
+                }
+
+                @Override
+                public void select(int index) {
+                    if (index >= 0 && index < tabs.size() && index != activeTabIndex) {
+                        switchToTab(index);
+                    }
+                }
+
+                @Override
+                public void onStripClosed() {
+                    // nothing to restore: the strip only ever drew over the page
+                }
+            });
+        }
+        // a fresh preview of the current tab, so its card shows what is on screen now
+        BrowserTab cur = activeTab();
+        if (cur != null) {
+            captureThumbnailAsync(cur, false);
+        }
+        boolean inc = isIncognitoMode();
+        tabStrip.setColors(VeloTheme.isDark(this, inc), VeloTheme.accent(this, inc));
+        int[] loc = new int[2];
+        bar.getLocationInWindow(loc);
+        float anchor = direction < 0 ? loc[1] : loc[1] + bar.getHeight();
+        tabStrip.open(rootStack, anchor, direction, x);
+    }
+
+    // ------------------------------------------------------------------ 1.1.4 "+" button
+
+    /** "+": a new tab with the address editor and keyboard already open. */
+    private void openNewTabTyping() {
+        createNewTab(UrlClassifier.NTP_URL, true);
+        if (omniboxOverlay != null) {
+            omniboxOverlay.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing()) {
+                        openOmniboxEditor();
+                    }
+                }
+            });
+        }
+    }
+
+    /**
+     * Whether the clipboard may hold a link, judged from its description only: reading the text itself
+     * makes Android 12+ announce "pasted from clipboard", so that waits until the user picks the item.
+     */
+    private boolean clipboardMayHoldLink() {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) {
+                return false;
+            }
+            android.content.ClipDescription d = cm.getPrimaryClipDescription();
+            if (d == null || !(d.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_PLAIN)
+                    || d.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_URILIST)
+                    || d.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_HTML))) {
+                return false;
+            }
+            if (Build.VERSION.SDK_INT >= 31
+                    && d.getClassificationStatus() == android.content.ClipDescription.CLASSIFICATION_COMPLETE) {
+                // the system already classified the text: show the item only when it found a link
+                return d.getConfidenceScore(android.view.textclassifier.TextClassifier.TYPE_URL) >= 0.5f;
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** The link the user just copied (reads the clipboard: call only when the user asked for it). */
+    private String copiedLink() {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip()) {
+                return null;
+            }
+            android.content.ClipData clip = cm.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) {
+                return null;
+            }
+            CharSequence t = clip.getItemAt(0).getText();
+            if (t == null && clip.getItemAt(0).getUri() != null) {
+                t = clip.getItemAt(0).getUri().toString();
+            }
+            return copiedLinkFrom(t != null ? t.toString() : null);
+        } catch (RuntimeException e) {
+            return null; // clipboard access refused (background, work profile...)
+        }
+    }
+
+    /** A single web address (http/https or a bare domain), trimmed; null for anything else. */
+    static String copiedLinkFrom(String text) {
+        if (text == null) {
+            return null;
+        }
+        String t = text.trim();
+        if (t.isEmpty() || t.length() > 2048 || t.indexOf(' ') >= 0 || t.indexOf('\n') >= 0) {
+            return null;
+        }
+        String lower = t.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return UrlClassifier.extractHost(t).isEmpty() ? null : t;
+        }
+        if (lower.contains("://") || lower.startsWith("javascript:") || lower.startsWith("data:")
+                || lower.startsWith("file:") || lower.startsWith("intent:")) {
+            return null;
+        }
+        // bare "example.com/path": a dot in the host part and a plausible TLD
+        int slash = t.indexOf('/');
+        String host = slash >= 0 ? t.substring(0, slash) : t;
+        int dot = host.lastIndexOf('.');
+        if (dot <= 0 || dot >= host.length() - 2) {
+            return null;
+        }
+        for (int i = 0; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if (!(Character.isLetterOrDigit(c) || c == '.' || c == '-' || c == ':')) {
+                return null;
+            }
+        }
+        return "https://" + t;
+    }
+
+    private void showPlusMenu(View anchor) {
+        if (plusMenu != null && plusMenu.isShowing()) {
+            return;
+        }
+        if (toolbarSwipe != null) {
+            toolbarSwipe.abort();
+        }
+        final boolean inc = isIncognitoMode();
+        java.util.List<PlusMenu.Item> items = new java.util.ArrayList<PlusMenu.Item>();
+        items.add(new PlusMenu.Item(VeloIcons.PLUS, inc ? "Tab ẩn danh mới" : "Tab mới", null, new Runnable() {
+            @Override
+            public void run() {
+                openNewTabTyping();
+            }
+        }));
+        if (!inc) {
+            items.add(new PlusMenu.Item(VeloIcons.INCOGNITO, "Tab ẩn danh", null, new Runnable() {
+                @Override
+                public void run() {
+                    VeloMotion.startActivity(VeloBrowserActivity.this,
+                            new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class));
+                }
+            }));
+        }
+        if (clipboardMayHoldLink()) {
+            items.add(new PlusMenu.Item(VeloIcons.COPY, "Mở link vừa sao chép", null, new Runnable() {
+                @Override
+                public void run() {
+                    String link = copiedLink();
+                    if (link != null) {
+                        createNewTab(link, true);
+                    } else {
+                        Toast.makeText(VeloBrowserActivity.this, "Bộ nhớ tạm không có liên kết",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                }
+            }));
+        }
+        final BrowserTab cur = activeTab();
+        if (cur != null && !cur.isNtp()) {
+            items.add(new PlusMenu.Item(VeloIcons.TABS, "Nhân bản tab này", null, new Runnable() {
+                @Override
+                public void run() {
+                    if (tabs.contains(cur) && !cur.isNtp()) {
+                        createNewTab(cur.url, true);
+                    }
+                }
+            }));
+        }
+        boolean above = !barAbovePage(anchor);
+        plusMenu = PlusMenu.show(this, rootStack, anchor, above, items, VeloTheme.isDark(this, inc),
+                VeloTheme.surfaceElevated(this, inc), VeloTheme.textPrimary(this, inc),
+                VeloTheme.textSecondary(this, inc), null);
+    }
+
+    /** The view sits above the page area (top bar) rather than below it. */
+    private boolean barAbovePage(View v) {
+        if (v == null || viewportContainer == null) {
+            return true;
+        }
+        int[] a = new int[2];
+        int[] p = new int[2];
+        v.getLocationInWindow(a);
+        viewportContainer.getLocationInWindow(p);
+        return a[1] < p[1];
+    }
+
+    // ------------------------------------------------------------------ 1.1.4 history on a held address
+
+    /** This tab's back / forward list; picking an entry jumps there. False when there is nothing to show. */
+    private boolean showTabHistory() {
+        final BrowserTab cur = activeTab();
+        if (cur == null || cur.isNtp() || cur.webView == null) {
+            return false;
+        }
+        android.webkit.WebBackForwardList list;
+        try {
+            list = cur.webView.copyBackForwardList();
+        } catch (RuntimeException e) {
+            return false;
+        }
+        int size = list != null ? list.getSize() : 0;
+        if (size <= 1) {
+            Toast.makeText(this, "Tab này chưa có trang trước", Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        if (toolbarSwipe != null) {
+            toolbarSwipe.abort();
+        }
+        final int current = list.getCurrentIndex();
+        VeloSheet sheet = new VeloSheet(this, isIncognitoMode());
+        sheet.title("Lịch sử của tab", "Chạm để quay lại trang đó");
+        // newest first, at most 15 entries around the current page
+        int from = Math.min(size - 1, current + 7);
+        int to = Math.max(0, from - 14);
+        for (int i = from; i >= to; i--) {
+            android.webkit.WebHistoryItem item = list.getItemAtIndex(i);
+            if (item == null) {
+                continue;
+            }
+            String title = item.getTitle();
+            String host = UrlClassifier.formatDisplayHost(item.getUrl());
+            String label = (TextUtils.isEmpty(title) ? host : title);
+            if (label == null || label.isEmpty()) {
+                label = item.getUrl();
+            }
+            if (label.length() > 60) {
+                label = label.substring(0, 57) + "…";
+            }
+            final int steps = i - current;
+            String icon = steps == 0 ? VeloIcons.CHECK : (steps < 0 ? VeloIcons.BACK : VeloIcons.FORWARD);
+            String prefix = steps == 0 ? "Đang xem · " : "";
+            sheet.row(icon, prefix + label, steps == 0 ? null : new Runnable() {
+                @Override
+                public void run() {
+                    if (tabs.contains(cur) && cur.webView != null && cur.webView.canGoBackOrForward(steps)) {
+                        cur.webView.goBackOrForward(steps);
+                        refreshToolbarForActiveTab();
+                    }
+                }
+            });
+        }
+        sheet.show();
+        return true;
+    }
+
+    // ------------------------------------------------------------------ 1.1.4 reading island
+
+    /** Shown while the bars are hidden: "● host · 2/3"; a tap (or a swipe on it) brings the bars back. */
+    private void setReadingIslandShown(boolean shown) {
+        if (rootStack == null) {
+            return;
+        }
+        if (!shown) {
+            if (readingIsland != null && readingIsland.getParent() != null) {
+                final CapsuleBar.Island isl = readingIsland;
+                isl.animate().cancel();
+                long d = VeloMotion.duration(this, VeloMotion.PRESS_MS, true);
+                if (d <= 0) {
+                    rootStack.removeView(isl);
+                } else {
+                    isl.setClickable(false);
+                    VeloMotion.animate(isl, d, VeloMotion.ACCELERATE, false).alpha(0f).scaleX(0.85f).scaleY(0.85f)
+                            .withEndAction(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (isl.getAlpha() == 0f) {
+                                        rootStack.removeView(isl);
+                                    }
+                                }
+                            }).start();
+                }
+            }
+            return;
+        }
+        if (readingIsland == null) {
+            readingIsland = new CapsuleBar.Island(this);
+            readingIsland.setTag("velo_reading_island");
+            readingIsland.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    showBars(true);
+                }
+            });
+        }
+        boolean bottom = barsHider().bottomHidden();
+        View edgeBar = bottom ? bottomNavToolbar : (ytStatusSpacer != null && ytStatusSpacer.getParent() == mainBarsColumn
+                ? ytStatusSpacer : topToolbar);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | (bottom ? Gravity.BOTTOM : Gravity.TOP));
+        if (bottom) {
+            lp.bottomMargin = (edgeBar != null ? edgeBar.getPaddingBottom() : 0) + dp(6);
+        } else {
+            lp.topMargin = (edgeBar != null ? edgeBar.getPaddingTop() : 0) + dp(6);
+        }
+        readingIsland.setClickable(true);
+        updateReadingIsland();
+        if (readingIsland.getParent() != rootStack) {
+            if (readingIsland.getParent() instanceof ViewGroup) {
+                ((ViewGroup) readingIsland.getParent()).removeView(readingIsland);
+            }
+            // above the page, under the full-screen layers (video, switcher, address editor)
+            int idx = rootStack.indexOfChild(mainBarsColumn) + 1;
+            rootStack.addView(readingIsland, Math.max(0, idx), lp);
+        } else {
+            readingIsland.setLayoutParams(lp);
+        }
+        readingIsland.animate().cancel();
+        long d = VeloMotion.duration(this, VeloMotion.SMALL_MS, false);
+        if (d <= 0) {
+            readingIsland.setAlpha(1f);
+            readingIsland.setScaleX(1f);
+            readingIsland.setScaleY(1f);
+        } else {
+            readingIsland.setAlpha(0f);
+            readingIsland.setScaleX(0.7f);
+            readingIsland.setScaleY(0.7f);
+            VeloMotion.animate(readingIsland, d, VeloMotion.EMPHASIZED, false).alpha(1f).scaleX(1f).scaleY(1f).start();
+        }
+    }
+
+    private void updateReadingIsland() {
+        if (readingIsland == null || readingIsland.getParent() == null) {
+            return;
+        }
+        BrowserTab cur = activeTab();
+        boolean inc = isIncognitoMode();
+        boolean dark = VeloTheme.isDark(this, inc);
+        String host = cur == null || cur.isNtp() ? "Tab mới" : UrlClassifier.formatDisplayHost(cur.url);
+        int dot = cur != null && cur.pageTint != 0 && !inc
+                ? VeloMotionSpec.photonTone(cur.pageTint, VeloTheme.accent(this, inc), dark)
+                : VeloMotionSpec.badgeColor(UrlClassifier.extractHost(cur != null ? cur.url : ""));
+        readingIsland.setColors(dark ? 0xF0ECEEF3 : 0xF0171A22, dark ? 0xFF15171D : 0xFFF4F5F8);
+        readingIsland.setContent(host, activeTabIndex, tabs.size(), dot);
     }
 
     @Override
@@ -3587,6 +4367,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                             view.getSettings().getUserAgentString()), null);
                 }
                 tab.translateSource = null;
+                if (tab.faviconHost != null && url != null && !tab.faviconHost.equals(UrlClassifier.extractHost(url))) {
+                    tab.favicon = null; // another site: its letter until its own icon arrives
+                    tab.faviconHost = null;
+                }
                 // Known site: paint its colour right away instead of waiting for the page to draw.
                 if (!isIncognitoMode() && url != null) {
                     String newHost = UrlClassifier.extractHost(url);
@@ -3769,6 +4553,39 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         });
 
         wv.setWebChromeClient(new WebChromeClient() {
+            /** 1.1.4: the page's icon becomes the capsule's site badge (kept small: at most 64 px). */
+            @Override
+            public void onReceivedIcon(WebView view, Bitmap icon) {
+                if (icon == null || icon.isRecycled() || icon.getWidth() < 8 || icon.getHeight() < 8) {
+                    return;
+                }
+                String host = UrlClassifier.extractHost(view.getUrl() != null ? view.getUrl() : tab.url);
+                if (host.isEmpty()) {
+                    return;
+                }
+                Bitmap small = icon;
+                try {
+                    int side = Math.max(icon.getWidth(), icon.getHeight());
+                    if (side > 64) {
+                        float k = 64f / side;
+                        small = Bitmap.createScaledBitmap(icon, Math.max(1, Math.round(icon.getWidth() * k)),
+                                Math.max(1, Math.round(icon.getHeight() * k)), true);
+                    } else {
+                        small = icon.copy(icon.getConfig() != null ? icon.getConfig() : Bitmap.Config.ARGB_8888, false);
+                    }
+                } catch (RuntimeException | OutOfMemoryError e) {
+                    return;
+                }
+                if (small == null) {
+                    return;
+                }
+                tab.favicon = small;
+                tab.faviconHost = host;
+                if (tab == activeTab()) {
+                    refreshToolbarForActiveTab();
+                }
+            }
+
             /**
              * 1.1.2: Android WebView paints its own grey "play" poster (a large, blurry triangle) on every
              * video that has no poster / first frame yet; desktop and mobile browsers paint nothing. A
@@ -3889,6 +4706,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     if (callback != null) callback.onCustomViewHidden();
                     return;
                 }
+                endBarGestures();
                 activeCustomVideoView = view;
                 activeCustomVideoCallback = callback;
                 // also picks portrait / landscape from the video's shape
@@ -4568,6 +5386,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         updateTranslateBar();
         VeloVideoBridge.syncBrowserPipState(this, cur != null ? cur.webView : null, activeCustomVideoView);
         tabCounterBox.setText(tabs.size() > 99 ? "99+" : String.valueOf(Math.max(1, tabs.size())));
+        tabCounterBtn.setContentDescription("Chuyển tab, đang mở " + tabs.size() + " tab");
+        if (tabDots != null && (tabCarousel == null || !tabCarousel.isBusy())) {
+            tabDots.set(tabs.size(), activeTabIndex);
+            tabDots.setVisibility(tabs.size() > 1 ? View.VISIBLE : View.GONE);
+        }
+        int ring = ringColor();
+        if (pillRing != null && ring != appliedRingColor) {
+            appliedRingColor = ring;
+            pillRing.setColor(ring);
+        }
+        updateReadingIsland();
 
         boolean canBack = cur != null && !cur.isNtp();
         boolean canFwd = cur != null && !cur.isNtp() && cur.webView != null && cur.webView.canGoForward();
@@ -4590,8 +5419,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (cur == null || cur.isNtp()) {
             omniboxText.setText("Tìm kiếm hoặc nhập địa chỉ web");
             omniboxText.setTextColor(barSec);
-            siteInfoBtn.setImageDrawable(VeloIcons.stroke(this,
-                    inc ? VeloIcons.INCOGNITO : VeloIcons.SEARCH, 17, barSec));
+            setSiteIcon("ntp:" + inc, VeloIcons.stroke(this,
+                    inc ? VeloIcons.INCOGNITO : VeloIcons.SEARCH, 17, barSec), true);
             videoChipBtn.setVisibility(View.GONE);
             pillReloadBtn.setVisibility(View.GONE);
             loadProgressBar.setVisibility(View.GONE);
@@ -4605,12 +5434,59 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         String host = UrlClassifier.formatDisplayHost(cur.url);
         omniboxText.setText(host.isEmpty() ? cur.url : host);
         omniboxText.setTextColor(barPri);
-        boolean https = cur.url.startsWith("https://");
-        siteInfoBtn.setImageDrawable(VeloIcons.stroke(this,
-                https ? VeloIcons.LOCK : VeloIcons.INFO, 17, barSec));
+        updateSiteBadge(cur, barSec);
 
         boolean hasVid = cur.webView != null && VeloVideoBridge.isVideoAvailable(cur.webView);
         videoChipBtn.setVisibility(hasVid ? View.VISIBLE : View.GONE);
+    }
+
+    /** Site icon in the capsule: favicon / letter badge on secure pages, a red warning on plain http. */
+    private void updateSiteBadge(BrowserTab cur, int barSec) {
+        boolean inc = isIncognitoMode();
+        String url = cur.url != null ? cur.url : "";
+        String host = UrlClassifier.extractHost(url);
+        if (url.startsWith("http://")) {
+            setSiteIcon("http:" + host, VeloIcons.stroke(this, VeloIcons.WARNING, 17, 0xFFE5484D), true);
+            siteInfoBtn.setContentDescription("Kết nối không an toàn. Thông tin trang");
+            return;
+        }
+        if (!url.startsWith("https://") || host.isEmpty()) {
+            setSiteIcon("info:", VeloIcons.stroke(this, VeloIcons.INFO, 17, barSec), true);
+            siteInfoBtn.setContentDescription("Thông tin trang");
+            return;
+        }
+        Bitmap icon = cur.favicon != null && host.equals(cur.faviconHost) && !cur.favicon.isRecycled()
+                ? cur.favicon : null;
+        boolean dark = pageTint().barDark();
+        int color = cur.pageTint != 0 && !inc
+                ? VeloMotionSpec.photonTone(cur.pageTint, VeloTheme.accent(this, inc), false)
+                : VeloMotionSpec.badgeColor(host);
+        String key = "site:" + host + ":" + (icon != null ? System.identityHashCode(icon) : 0) + ":" + color + ":" + dark;
+        siteInfoBtn.setContentDescription("Thông tin trang " + host);
+        if (key.equals(siteBadgeKey)) {
+            return;
+        }
+        setSiteIcon(key, new CapsuleBar.Badge(this, icon, VeloMotionSpec.badgeLetter(host), color, dark), false);
+    }
+
+    /** {@code tinted}: a one-colour stroke icon (recoloured with the bar); badges keep their own colours. */
+    private void setSiteIcon(String key, android.graphics.drawable.Drawable d, boolean tinted) {
+        if (key.equals(siteBadgeKey)) {
+            return;
+        }
+        siteBadgeKey = key;
+        int pad = tinted ? dp(7) : dp(4);
+        siteInfoBtn.setPadding(pad, pad, pad, pad);
+        siteInfoBtn.setImageDrawable(d);
+        siteInfoBtn.clearColorFilter();
+        if (siteIconFollowsBar()) {
+            tintIcon(siteInfoBtn, pageTint().shownSecondary());
+        }
+    }
+
+    /** Search / info icons follow the bar's ink colour; the red warning and site badges keep theirs. */
+    private boolean siteIconFollowsBar() {
+        return siteBadgeKey.startsWith("ntp:") || siteBadgeKey.startsWith("info:");
     }
 
     private void persistNormalTabs() {
@@ -4995,6 +5871,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             omniboxOverlay.hide();
             return;
         }
+        if (plusMenu != null && plusMenu.isShowing()) {
+            plusMenu.dismiss();
+            return;
+        }
+        if (tabStrip != null && tabStrip.isOpen()) {
+            tabStrip.close(-1);
+            return;
+        }
         if (zapper != null && zapper.isActive()) {
             zapper.stop();
             return;
@@ -5124,6 +6008,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     protected void onPause() {
         activityResumed = false;
         capturePipLayoutWidth();
+        endBarGestures();
         super.onPause();
         if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
             swipeRefreshLayout.setRefreshing(false);

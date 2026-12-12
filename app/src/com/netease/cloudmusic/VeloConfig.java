@@ -240,6 +240,17 @@ public final class VeloConfig {
         }
     }
 
+    private static final String KEY_SHOW_BACK = "show_back_btn_v114";
+
+    /** 1.1.4: a Back button before the address capsule (off: the system Back gesture / key goes back). */
+    public static boolean isShowBackButton(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_SHOW_BACK, false);
+    }
+
+    public static void setShowBackButton(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_SHOW_BACK, on).apply();
+    }
+
     private static final String KEY_AUTO_HIDE_BARS = "auto_hide_bars_v107";
 
     /** Address bar / toolbar slide away while reading a page and come back on a swipe up. */

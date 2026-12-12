@@ -1,32 +1,29 @@
 # Changelog
 
-## v1.1.3 (2026-12-12)
+## v1.1.4 (2026-12-12)
 
-**Ánh sáng hành động: giao diện phản hồi bằng ánh sáng theo từng thao tác**
-- Thanh địa chỉ: mở ô tìm kiếm là một luồng sáng chạy quanh viền khung nhập; khi gõ, viền sáng xoay theo nhịp phím và dịu dần sau khi ngừng gõ; bấm Enter viền lóe lên một vòng. Màu ánh sáng theo màu của trang đang xem.
-- Thanh tải trang kiểu tia laser: đầu tia sáng trắng dẫn đầu, đuôi tỏa mờ dần; tải xong tia lóe nhanh ra hai mép rồi tắt.
-- Vệt sáng khi đổi tab mang màu của chính trang đó (trang đỏ, xanh lá, cam... cho vệt sáng cùng màu).
-- Vuốt ngang thanh công cụ để đổi tab: mép màn hình phía tab mới sẽ hiện ra sáng dần theo lực kéo, kèm vệt sáng dọc mép thanh; đủ lực thì cung sáng bùng lên rồi chuyển tab.
-- Kéo để làm mới: hai cung sáng xoắn hội tụ vào lõi khi kéo, lóe sáng khi đã đủ lực, thả tay thì một vòng sóng ánh sáng lan ra trước khi tải lại.
+**Thanh địa chỉ mới "Capsule Bar"**
+- Bố cục gọn: [biểu tượng trang · tên miền · chấm vị trí tab] · [số tab | +] · ⋮. Ô địa chỉ rộng hơn, chỉ hiện tên miền (bỏ https, www và đường dẫn).
+- Nút **+** mới, ghép đôi với số tab: chạm số để mở trình chuyển tab, chạm **+** để mở tab mới với bàn phím bật sẵn.
+- Giữ **+**: menu nhanh gồm tab ẩn danh, mở link vừa sao chép, nhân bản tab hiện tại. Có thể giữ, rê ngón tay tới mục rồi thả để chọn trong một động tác. Bộ nhớ tạm chỉ được đọc khi chọn "Mở link vừa sao chép".
+- Biểu tượng trang: favicon của trang, hoặc chữ cái đầu trên nền màu nếu trang không có favicon; chạm để mở thông tin trang. Trang http không an toàn hiện dấu cảnh báo đỏ.
+- Chấm vị trí tab dưới tên miền cho biết đang ở tab thứ mấy (từ 2 tab trở lên).
+- Tiến trình tải chạy thành viền sáng quanh ô địa chỉ, màu theo màu trang, thay cho thanh 2dp. Riêng chế độ YouTube vẫn dùng thanh tia laser cũ.
+- Giữ ô địa chỉ để xem lịch sử Back/Forward của tab, chạm một mục để quay lại trang đó.
+- Bỏ nút Home và nút Quay lại khỏi thanh; Quay lại dùng cử chỉ/phím hệ thống. Cài đặt mới "Hiện nút Quay lại trên thanh địa chỉ" để bật lại nút này. Kiểu thanh tách đôi vẫn giữ Quay lại / Tiến tới ở thanh dưới.
+- Khi tự ẩn thanh lúc đọc, thanh co lại thành một ô nhỏ "● tên trang · 2/3" thay vì ẩn hẳn; chạm vào ô hoặc vuốt lên để hiện lại thanh.
 
-**Trang chủ tương tác**
-- Chạm hoặc lướt ngón tay trên trang chủ: các tia sáng và hào quang nghiêng về phía ngón tay; chạm vào một ô lối tắt thì một ngôi sao băng lao qua ô đó.
-- Chữ VELO có một dải ánh kim lướt chéo qua mỗi khi mở trang chủ (hoặc khi chạm vào chữ), rồi đứng yên.
-- Ở giao diện tối, ô tìm kiếm, khung lối tắt và hai thẻ "Đã chặn" / "DNS bảo mật" có viền kính phản quang mảnh.
-- Tab ẩn danh có nền hào quang tím khói tĩnh lặng thay cho nền trơn.
+**Vuốt chuyển tab mượt**
+- Trang chạy theo đúng ngón tay, và tab bên cạnh hiện ra ngay bên cạnh khi đang kéo. Hai trang thu nhỏ nhẹ, bo góc trong lúc di chuyển.
+- Thả tay: chuyển tab khi đã kéo quá 40% hoặc hất nhanh; trang tiếp đà theo tốc độ ngón tay và dừng đúng chỗ, không nảy (khoảng 0,3 giây).
+- Chỉ còn một chuyển động: bỏ hiệu ứng trượt chồng lên nhau ở bản cũ; tab đích được đánh thức trước khi thả tay nên không giật khung hình.
+- Nhận cử chỉ sớm hơn (10dp thay vì 24dp); có rung nhẹ khi qua điểm chuyển tab. Vuốt liên tiếp được: vuốt tiếp khi trang chưa dừng sẽ chuyển ngay sang lượt mới.
+- Tên miền trên ô địa chỉ trượt theo tab mới, chấm vị trí chạy giữa hai tab.
 
-**Tab, menu và bảng trượt**
-- Màn hình chuyển tab: thẻ tab đang mở có viền theo màu trang và một vòng sáng chạy quanh khi mở danh sách; đóng thẻ thì viền lóe sáng rồi thu lại cùng thẻ.
-- Bảng trượt ở giao diện tối có đường phản quang mảnh ở mép trên.
-- Menu ⋮: bấm các công tắc Chặn quảng cáo, Bản máy tính, Tự dịch, Tối trang thì ô đó lóe viền xác nhận ngay tại chỗ; bật chặn quảng cáo hoặc đánh dấu trang có thêm vòng sáng lan ra.
+**Dải tab**
+- Vuốt lên từ thanh dưới (hoặc vuốt xuống từ thanh trên) để hiện dải ảnh thu nhỏ của các tab. Rê ngón tay sang ngang để chọn, thả tay để mở. Cả chiều rộng màn hình ứng với toàn bộ danh sách tab nên nhiều tab vẫn chọn được.
+- Hất nhanh thì dải tab ở lại để chạm chọn; chạm ra ngoài để đóng.
 
-**Video và công cụ trang**
-- Video toàn màn hình: vuốt chỉnh độ sáng hiện cột sáng trắng ấm ở mép trái, chỉnh âm lượng hiện cột sáng xanh ở mép phải, cao theo mức đang chọn; tua (chạm hai lần hoặc kéo ngang) có sóng cung sáng lan từ mép; khóa/mở khóa màn hình có vòng sáng xác nhận.
-- Ẩn phần tử trên trang: khung chọn mới viền xanh có góc ngắm; bấm "Ẩn" thì khối bị chọn co lại và chớp sáng trước khi biến mất.
-
-**Nhẹ và tùy chọn**
-- Ánh sáng chỉ chạy khi có thao tác và tắt hẳn ngay sau đó, không tốn pin khi đứng yên.
-- Cài đặt mới "Hiệu ứng ánh sáng động" để bật/tắt. Hiệu ứng tự tắt khi chuyển động đặt ở mức Giảm/Tắt hoặc khi hệ thống tắt hoạt ảnh.
-
-**Sửa lỗi**
-- Lần đầu mở trang (thường gặp ở YouTube) sau khi cập nhật ứng dụng không còn bị treo lâu: bộ lọc quảng cáo dùng tạm bản đã lưu trong lúc chuẩn bị bản mới, và việc tải lại danh sách lọc được lùi lại để trang đầu tiên tải trước.
+**Nhẹ**
+- Các phần mới tự vẽ trực tiếp, không cấp phát bộ nhớ trong lúc vẽ. Chỉ chạy khung hình khi đang có chuyển động và dừng ngay sau đó.
+- Khi tắt hoạt ảnh, đổi tab diễn ra tức thì.
