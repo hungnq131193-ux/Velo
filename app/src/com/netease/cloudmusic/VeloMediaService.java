@@ -76,6 +76,20 @@ public final class VeloMediaService extends Service {
     private static WeakReference<WebView> sessionWebView = new WeakReference<WebView>(null);
     private static Info current;
     private static long currentAtElapsed;
+    /** Last time the session reported playing (elapsedRealtime), 0 = never. */
+    private static long lastPlayingAtElapsed;
+    /** See {@link MediaKeepAlive}: short pauses keep the service in the foreground. */
+    static final long PAUSE_GRACE_MS = MediaKeepAlive.PAUSE_GRACE_MS;
+    /** The paused session belongs to a page that was left; drop the controls once the grace ends. */
+    private static boolean navigatedAway;
+    private static final Runnable GRACE_END = new Runnable() {
+        @Override
+        public void run() {
+            if (instance != null) {
+                instance.refresh();
+            }
+        }
+    };
     private static VeloMediaService instance;
     private static boolean startRequested;
 
@@ -103,6 +117,10 @@ public final class VeloMediaService extends Service {
         current = info;
         VeloMediaFx.onMediaInfo(info);
         currentAtElapsed = SystemClock.elapsedRealtime();
+        if (info.playing) {
+            lastPlayingAtElapsed = currentAtElapsed;
+        }
+        navigatedAway = false;
         maybeLoadArtwork(ctx.getApplicationContext(), info.artworkUrl);
         if (instance != null) {
             instance.refresh();
@@ -126,11 +144,36 @@ public final class VeloMediaService extends Service {
         }
     }
 
+    /** The session page started a new document: keep the service through the grace (next track may follow). */
+    public static void onSessionNavigated(WebView webView) {
+        WebView owner = sessionWebView.get();
+        Info cur = current;
+        if (owner == null || owner != webView || cur == null
+                || !inPauseGrace(lastPlayingAtElapsed, SystemClock.elapsedRealtime())) {
+            clearFor(webView);
+            return;
+        }
+        Info paused = new Info();
+        paused.title = cur.title;
+        paused.artist = cur.artist;
+        paused.pageUrl = cur.pageUrl;
+        paused.playing = false;
+        current = paused;
+        navigatedAway = true;
+        currentAtElapsed = SystemClock.elapsedRealtime();
+        if (instance != null) {
+            instance.refresh();
+        }
+    }
+
     /** The tab navigated away / was closed: drop its controls. */
     public static void clearFor(WebView webView) {
         WebView owner = sessionWebView.get();
         if (owner == null || owner == webView) {
             current = null;
+            lastPlayingAtElapsed = 0L;
+            navigatedAway = false;
+            MAIN.removeCallbacks(GRACE_END);
             sessionWebView = new WeakReference<WebView>(null);
             if (instance != null) {
                 instance.shutdown();
@@ -162,6 +205,19 @@ public final class VeloMediaService extends Service {
     public static boolean isPlayingIn(WebView webView) {
         Info i = current;
         return webView != null && i != null && i.playing && sessionWebView.get() == webView;
+    }
+
+    /** Playing now, or paused for less than {@link #PAUSE_GRACE_MS} (keep the page awake meanwhile). */
+    public static boolean isActiveIn(WebView webView) {
+        Info i = current;
+        if (webView == null || i == null || sessionWebView.get() != webView) {
+            return false;
+        }
+        return i.playing || inPauseGrace(lastPlayingAtElapsed, SystemClock.elapsedRealtime());
+    }
+
+    static boolean inPauseGrace(long lastPlayingAt, long now) {
+        return MediaKeepAlive.inPauseGrace(lastPlayingAt, now);
     }
 
     public static boolean isSessionWebView(WebView webView) {
@@ -374,6 +430,7 @@ public final class VeloMediaService extends Service {
 
     @Override
     public void onDestroy() {
+        MAIN.removeCallbacks(GRACE_END);
         releaseLocks();
         if (session != null) {
             session.setActive(false);
@@ -387,6 +444,7 @@ public final class VeloMediaService extends Service {
     }
 
     private void shutdown() {
+        MAIN.removeCallbacks(GRACE_END);
         releaseLocks();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE);
@@ -442,9 +500,19 @@ public final class VeloMediaService extends Service {
                 .build());
 
         Notification n = buildNotification(info);
+        MAIN.removeCallbacks(GRACE_END);
         if (info.playing) {
             goForeground(n);
             acquireLocks();
+        } else if (navigatedAway && !inPauseGrace(lastPlayingAtElapsed, now)) {
+            current = null;
+            navigatedAway = false;
+            shutdown();
+            return;
+        } else if (inForeground && inPauseGrace(lastPlayingAtElapsed, now)) {
+            // brief pause: stay in the foreground (screen-off playback survives the next track / ad)
+            goForeground(n);
+            MAIN.postDelayed(GRACE_END, Math.max(1000L, PAUSE_GRACE_MS - (now - lastPlayingAtElapsed) + 500L));
         } else {
             releaseLocks();
             if (inForeground) {

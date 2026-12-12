@@ -174,6 +174,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         Bundle webState;
         /** The next load may come from the HTTP cache without revalidation (restore, not a fresh visit). */
         boolean cacheFirst;
+        /** Site (registrable domain) whose "Tự dịch" the user overrode with "Xem bản gốc" in this tab. */
+        String autoTranslateSuppressed;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -1625,7 +1627,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private void createNewTab(String initialUrl, boolean selectImmediately) {
         String target = TextUtils.isEmpty(initialUrl) ? UrlClassifier.NTP_URL : initialUrl;
-        BrowserTab tab = new BrowserTab(null, target, "", VeloConfig.isDesktopDefault(this));
+        BrowserTab tab = new BrowserTab(null, target, "",
+                VeloConfig.isDesktopDefault(this) || VeloSiteRules.isDesktopSite(this, target));
         tabs.add(tab);
         persistNormalTabs();
         if (selectImmediately) {
@@ -2042,9 +2045,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         BrowserTab removed = tabs.remove(index);
         final ClosedTab closed = removed.isNtp() ? null : new ClosedTab(removed, index);
         destroyTabWebView(removed);
-        if (removed.thumbnail != null && !removed.thumbnail.isRecycled() && !bitmapOnScreen(removed.thumbnail)) {
-            removed.thumbnail.recycle();
-        }
+        // 1.1.2: never recycle() a tab preview. Tab-switcher cards, the zoom ghost and transitions may
+        // still hold it for a frame or two; drawing a recycled bitmap crashes the app. The GC frees it.
+        removed.thumbnail = null;
+        rememberClosedForHint(closed);
         if (activeTabIndex >= tabs.size()) {
             activeTabIndex = Math.max(0, tabs.size() - 1);
         }
@@ -2060,6 +2064,26 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             });
         }
+    }
+
+    /** The last closed tab, offered as "Mở lại" in the menu for {@link #CLOSED_HINT_MS}. */
+    private ClosedTab lastClosedTab;
+    private long lastClosedAtMs;
+    private static final long CLOSED_HINT_MS = 10L * 60L * 1000L;
+
+    private void rememberClosedForHint(ClosedTab c) {
+        if (c != null) {
+            lastClosedTab = c;
+            lastClosedAtMs = android.os.SystemClock.elapsedRealtime();
+        }
+    }
+
+    private ClosedTab recentClosedTab() {
+        if (lastClosedTab != null
+                && android.os.SystemClock.elapsedRealtime() - lastClosedAtMs <= CLOSED_HINT_MS) {
+            return lastClosedTab;
+        }
+        return null;
     }
 
     /** What "Hoàn tác" needs to bring a closed tab back (no WebView or page memory is kept). */
@@ -2082,6 +2106,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private void restoreClosedTab(ClosedTab c) {
         if (c == null || isFinishing()) {
             return;
+        }
+        if (c == lastClosedTab) {
+            lastClosedTab = null;
         }
         // closing the last tab left a fresh New Tab page behind: the restored tab replaces it
         if (tabs.size() == 1 && tabs.get(0).isNtp() && tabs.get(0).webView == null) {
@@ -2468,10 +2495,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (!tabs.contains(tab)) {
             return;
         }
-        if (tab.thumbnail != null && tab.thumbnail != bmp && !tab.thumbnail.isRecycled()
-                && !bitmapOnScreen(tab.thumbnail)) {
-            tab.thumbnail.recycle();
-        }
+        // the previous bitmap (if replaced) may still be bound to a card or a transition: no recycle()
         tab.thumbnail = bmp;
         tab.thumbVersion++;
         tab.thumbTimeMs = System.currentTimeMillis();
@@ -2659,24 +2683,180 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         omniboxOverlay.show(cur != null ? cur.url : "", cur != null ? cur.title : "");
     }
 
-    private void openOverflowMenu() {
-        final BrowserTab cur = activeTab();
-        boolean canFwd = cur != null && !cur.isNtp() && cur.webView != null && cur.webView.canGoForward();
-        boolean bookmarked = cur != null && !cur.isNtp() && storage.isBookmarked(cur.url);
-        boolean loading = cur != null && cur.loading;
-        boolean desktop = cur != null && cur.desktopMode;
-        boolean translated = cur != null && cur.translateTarget != null;
-        boolean onPage = cur != null && !cur.isNtp() && cur.webView != null;
+    private VeloSheet siteCardSheet;
 
-        OverflowMenu.show(this, menuBtn, isIncognitoMode(),
-                canFwd, bookmarked, loading, desktop, ShieldsEngine.getTotalBlockedCount(),
-                translated, VeloConfig.isWebDarkForced(this), onPage,
-                new OverflowMenu.Callback() {
-                    @Override
-                    public void onMenuAction(int actionId) {
+    /** 1.1.2: the ⋮ menu is the "Thẻ trang web" sheet ({@link SiteCardMenu}). */
+    private void openOverflowMenu() {
+        if (siteCardSheet != null && siteCardSheet.getDialog().isShowing()) {
+            return;
+        }
+        final BrowserTab cur = activeTab();
+        final boolean incognito = isIncognitoMode();
+        SiteCardMenu.State st = new SiteCardMenu.State();
+        st.incognito = incognito;
+        st.onWebPage = cur != null && !cur.isNtp() && cur.webView != null
+                && cur.url != null && (cur.url.startsWith("http://") || cur.url.startsWith("https://"));
+        st.url = cur != null && cur.url != null ? cur.url : "";
+        st.title = cur != null && cur.title != null ? cur.title : "";
+        if (st.title.equals(st.url)) {
+            st.title = "";
+        }
+        st.canGoForward = cur != null && !cur.isNtp() && cur.webView != null && cur.webView.canGoForward();
+        st.loading = cur != null && cur.loading;
+        st.bookmarked = cur != null && !cur.isNtp() && storage.isBookmarked(cur.url);
+        st.desktop = cur != null && cur.desktopMode;
+        st.translated = cur != null && cur.translateTarget != null;
+        st.webDark = VeloConfig.isWebDarkForced(this);
+        st.blockedTotal = ShieldsEngine.getTotalBlockedCount();
+        st.translateTarget = VeloConfig.getTranslateTarget(this);
+        ClosedTab closed = recentClosedTab();
+        st.closedTitle = closed == null ? null
+                : (!TextUtils.isEmpty(closed.title) ? closed.title : UrlClassifier.formatDisplayHost(closed.url));
+        if (st.onWebPage) {
+            st.shieldsOn = ShieldsEngine.isSiteShieldsEnabled(st.url);
+            st.blockedHere = ShieldsEngine.getSiteBlockedCount(st.url);
+            st.desktopRemembered = VeloSiteRules.isDesktopSite(this, st.url);
+            st.autoTranslate = VeloSiteRules.isAutoTranslateSite(this, st.url)
+                    && !VeloSiteRules.siteKey(st.url).equals(cur.autoTranslateSuppressed);
+            st.certAccepted = VeloXhrRelay.hasAcceptedCertificate(st.url);
+            int tint = cur.pageTint;
+            if (tint == 0) {
+                Integer remembered = PageTint.recall(UrlClassifier.extractHost(st.url));
+                tint = remembered != null ? remembered.intValue() : 0;
+            }
+            st.tint = tint;
+        }
+        try {
+            siteCardSheet = SiteCardMenu.show(this, st, new SiteCardMenu.Host() {
+                @Override
+                public void onMenuAction(int actionId) {
+                    if (!isFinishing() && !isDestroyed()) {
                         handleOverflowAction(actionId);
                     }
-                });
+                }
+
+                @Override
+                public boolean toggleBookmark() {
+                    BrowserTab t = sheetTab(cur);
+                    if (t == null) {
+                        return false;
+                    }
+                    boolean added = storage.toggleBookmark(t.title, t.url);
+                    if (!incognito) {
+                        VeloGoogleSyncManager.syncCloudDriveAsync(VeloBrowserActivity.this, storage);
+                    }
+                    return added;
+                }
+
+                @Override
+                public boolean toggleSiteShields() {
+                    BrowserTab t = sheetTab(cur);
+                    if (t == null) {
+                        return true;
+                    }
+                    boolean on = !ShieldsEngine.isSiteShieldsEnabled(t.url);
+                    ShieldsEngine.setSiteShieldsEnabled(VeloBrowserActivity.this, t.url, on, incognito);
+                    reloadCurrentTab();
+                    return on;
+                }
+
+                @Override
+                public boolean toggleSiteDesktop() {
+                    BrowserTab t = sheetTab(cur);
+                    if (t == null) {
+                        return cur != null && cur.desktopMode;
+                    }
+                    boolean on = !t.desktopMode;
+                    VeloSiteRules.setDesktopSite(VeloBrowserActivity.this, t.url, on, incognito);
+                    t.desktopMode = on;
+                    if (t.webView != null) {
+                        applyDesktopUserAgent(t);
+                        t.webView.loadUrl(t.url); // fresh navigation so the new initial zoom applies
+                    }
+                    return on;
+                }
+
+                @Override
+                public boolean toggleSiteTranslate() {
+                    BrowserTab t = sheetTab(cur);
+                    if (t == null) {
+                        return false;
+                    }
+                    boolean wasOn = t.translateTarget != null
+                            || (VeloSiteRules.isAutoTranslateSite(VeloBrowserActivity.this, t.url)
+                            && !VeloSiteRules.siteKey(t.url).equals(t.autoTranslateSuppressed));
+                    boolean on = !wasOn;
+                    VeloSiteRules.setAutoTranslateSite(VeloBrowserActivity.this, t.url, on, incognito);
+                    if (on) {
+                        t.autoTranslateSuppressed = null;
+                        if (t.translateTarget == null) {
+                            startTranslation(t, VeloConfig.getTranslateTarget(VeloBrowserActivity.this));
+                        }
+                        return t.translateTarget != null;
+                    }
+                    if (t.translateTarget != null) {
+                        stopTranslation(t);
+                    }
+                    t.autoTranslateSuppressed = null;
+                    return false;
+                }
+
+                @Override
+                public boolean toggleWebDark() {
+                    return toggleWebDarkAll();
+                }
+
+                @Override
+                public void probePage(final ValueCallback<String> cb) {
+                    BrowserTab t = sheetTab(cur);
+                    if (t == null || t.webView == null) {
+                        cb.onReceiveValue(null);
+                        return;
+                    }
+                    try {
+                        t.webView.evaluateJavascript(SiteCardMenu.PROBE_JS, cb);
+                    } catch (RuntimeException e) {
+                        VeloLog.w(TAG, "menu probe failed", e);
+                        cb.onReceiveValue(null);
+                    }
+                }
+
+                @Override
+                public void reopenClosedTab() {
+                    ClosedTab c = recentClosedTab();
+                    if (c != null) {
+                        hideUndoBar(false);
+                        restoreClosedTab(c);
+                    }
+                }
+            });
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "site card menu failed", e);
+        }
+    }
+
+    /** The tab the open menu was built for, only while it is still the active web page. */
+    private BrowserTab sheetTab(BrowserTab built) {
+        BrowserTab cur = activeTab();
+        if (built == null || cur != built || cur.isNtp() || isFinishing()) {
+            return null;
+        }
+        return cur;
+    }
+
+    /** Flips "Làm tối trang web" (all pages) and re-applies it to every open tab; returns the new state. */
+    private boolean toggleWebDarkAll() {
+        boolean on = !VeloConfig.isWebDarkForced(this);
+        VeloConfig.setWebDarkForced(this, on);
+        for (BrowserTab t : tabs) {
+            if (t.webView != null) {
+                applyWebDarkSettings(t.webView);
+                if (!t.isNtp()) {
+                    applyWebDarkCss(t.webView, t.url);
+                }
+            }
+        }
+        return on;
     }
 
     private void handleOverflowAction(int actionId) {
@@ -2763,16 +2943,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 break;
             case OverflowMenu.ACTION_TOGGLE_WEB_DARK: {
-                boolean on = !VeloConfig.isWebDarkForced(this);
-                VeloConfig.setWebDarkForced(this, on);
-                for (BrowserTab t : tabs) {
-                    if (t.webView != null) {
-                        applyWebDarkSettings(t.webView);
-                        if (!t.isNtp()) {
-                            applyWebDarkCss(t.webView, t.url);
-                        }
-                    }
-                }
+                boolean on = toggleWebDarkAll();
                 Toast.makeText(this, on ? "Đã bật làm tối trang web" : "Trang web hiển thị màu gốc",
                         Toast.LENGTH_SHORT).show();
                 break;
@@ -3062,6 +3233,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         wv.onResume();
         wv.setVisibility(View.VISIBLE);
+        if (!cur.desktopMode && VeloSiteRules.isDesktopSite(this, cur.url)) {
+            cur.desktopMode = true; // "Bản máy tính" remembered for this site (menu site card)
+            applyDesktopUserAgent(cur);
+        }
         endCacheFirst(cur);
         VeloVideoBridge.onMainFrameNavigation(wv, cur.url);
         wv.loadUrl(cur.url);
@@ -3206,6 +3381,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             final Runnable settled = new Runnable() {
                 @Override
                 public void run() {
+                    // 1.1.2: no screen copy while a video plays or the page is still loading (each copy
+                    // costs a GPU read-back = a dropped frame); the tab switcher copies on open anyway.
+                    if (tab.loading || VeloVideoBridge.isVideoPlaying(tab.webView)) {
+                        return;
+                    }
                     if (System.currentTimeMillis() - tab.thumbTimeMs > 10_000L || tab.thumbScrollDirty) {
                         tab.thumbScrollDirty = false;
                         scheduleThumbnailCapture(tab);
@@ -3220,7 +3400,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     }
                     tab.thumbScrollDirty = true;
                     v.removeCallbacks(settled);
-                    v.postDelayed(settled, 700);
+                    v.postDelayed(settled, 1500);
                 }
             });
         }
@@ -3331,6 +3511,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                             return true;
                         }
                     }
+                }
+                if (request.isForMainFrame() && !request.isRedirect() && !tab.desktopMode
+                        && VeloSiteRules.isDesktopSite(VeloBrowserActivity.this, target)) {
+                    // entering a site remembered as "Bản máy tính": switch the UA before the request
+                    tab.desktopMode = true;
+                    applyDesktopUserAgent(tab);
+                    String next = VeloConfig.isCleanUrlsEnabled(VeloBrowserActivity.this)
+                            ? ShieldsMatcher.cleanTrackingUrl(target) : target;
+                    view.loadUrl(next);
+                    return true;
                 }
                 if (VeloConfig.isCleanUrlsEnabled(VeloBrowserActivity.this) && request.isForMainFrame()) {
                     String cleaned = ShieldsMatcher.cleanTrackingUrl(target);
@@ -3548,6 +3738,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         });
 
         wv.setWebChromeClient(new WebChromeClient() {
+            /**
+             * 1.1.2: Android WebView paints its own grey "play" poster (a large, blurry triangle) on every
+             * video that has no poster / first frame yet; desktop and mobile browsers paint nothing. A
+             * transparent poster lets the page's own player background show instead.
+             */
+            @Override
+            public Bitmap getDefaultVideoPoster() {
+                return VeloVideoBridge.transparentVideoPoster();
+            }
+
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 // Hide ads as soon as the document exists instead of after the first paint.
@@ -3951,6 +4151,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             });
         }
+        if (tab.translateTarget == null && tab.translator != null && tab.webView == view && !tab.isNtp()
+                && VeloSiteRules.isAutoTranslateSite(this, url)
+                && !VeloSiteRules.siteKey(url).equals(tab.autoTranslateSuppressed)) {
+            startTranslation(tab, VeloConfig.getTranslateTarget(this)); // "Tự dịch" remembered for this site
+            return;
+        }
         if (tab.translateTarget != null && tab.translator != null) {
             view.evaluateJavascript("!!window.__veloTr", new ValueCallback<String>() {
                 @Override
@@ -4084,6 +4290,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private void stopTranslation(BrowserTab tab) {
         if (tab == null) {
             return;
+        }
+        if (tab.translateTarget != null && VeloSiteRules.isAutoTranslateSite(this, tab.url)) {
+            tab.autoTranslateSuppressed = VeloSiteRules.siteKey(tab.url);
         }
         tab.translateTarget = null;
         tab.translateSource = null;

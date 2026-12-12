@@ -222,9 +222,11 @@ public class Velo107FeaturesTest {
         String js = VeloVideoScriptBuilder.buildContentScript("tok123", true, true, "");
         assert js.contains("__velo_seek_hud") && js.contains("currentTime")
                 : "WebView video script must include horizontal swipe-to-seek HUD";
-        assert js.contains("window.addEventListener('touchstart'")
-                && js.contains("window.addEventListener('touchmove'")
-                : "Must capture touch gestures on window before player overlays stopPropagation";
+        // 1.1.2: touchstart is captured (passively) on the window; the blocking touchmove sits on the
+        // player box around each video, still in the capture phase before player overlays.
+        assert js.contains("w.addEventListener('touchstart',onSwipeStart,{passive:true,capture:true})")
+                && js.contains("el.addEventListener('touchmove',onSwipeMove,{passive:false,capture:true})")
+                : "Must capture touch gestures before player overlays stopPropagation";
         assert js.contains("shadowRoot") && js.contains("composedPath")
                 : "Must locate videos inside Shadow DOM web components";
         assert js.contains("onIframeSwipeSeek")

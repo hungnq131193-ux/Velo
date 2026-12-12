@@ -428,6 +428,13 @@ public final class TabSwitcherView extends LinearLayout {
             }
         }
 
+        /** Drops the card's preview bitmap (the tab is going away). */
+        void releasePreview() {
+            preview.setImageDrawable(null);
+            boundBmp = null;
+            boundVersion = -1L;
+        }
+
         /** Slides the card out (swipe or the close button), then tells the activity to close the tab. */
         void dismissCard(boolean toRight) {
             if (model == null) {
@@ -436,6 +443,7 @@ public final class TabSwitcherView extends LinearLayout {
             final int index = model.index;
             long d = VeloMotion.duration(getContext(), VeloMotion.LARGE_MS, true);
             if (d <= 0) {
+                releasePreview();
                 if (listener != null) listener.onCloseTab(index);
                 return;
             }
@@ -452,6 +460,8 @@ public final class TabSwitcherView extends LinearLayout {
                         public void run() {
                             VeloMotion.resetTransforms(card);
                             card.setVisibility(INVISIBLE);
+                            // the closed tab's preview must not be drawn again (switcher fade-out)
+                            releasePreview();
                             if (listener != null) listener.onCloseTab(index);
                             card.setVisibility(VISIBLE);
                         }
