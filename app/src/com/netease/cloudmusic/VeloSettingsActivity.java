@@ -256,6 +256,16 @@ public class VeloSettingsActivity extends Activity {
                     }
                 }));
 
+        body.addView(makeSwitchCard("Hiệu ứng ánh sáng động",
+                "Ánh sáng phản hồi theo ngón tay: viền thanh địa chỉ khi gõ, tia tải trang, vuốt đổi tab, kéo làm mới, trang chủ và video. Tự tắt khi hệ thống tắt hoạt ảnh.",
+                VeloConfig.isPhotonFx(this),
+                new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setPhotonFx(VeloSettingsActivity.this, checked);
+                    }
+                }));
+
         body.addView(makeSwitchCard("Tự ẩn thanh địa chỉ khi đọc trang",
                 "Cuộn xuống: thanh địa chỉ và thanh công cụ trượt đi, trang rộng hơn. Vuốt lên: hiện lại ngay.",
                 VeloConfig.isAutoHideBars(this),

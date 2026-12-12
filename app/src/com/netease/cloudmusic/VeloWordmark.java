@@ -113,14 +113,27 @@ public final class VeloWordmark {
         return new WordmarkDrawable(load(ctx), top, bottom);
     }
 
+    /** Runs the one-shot silver shimmer across the letters (no-op for other drawables). */
+    static void shimmer(Drawable d) {
+        if (d instanceof WordmarkDrawable) {
+            ((WordmarkDrawable) d).shimmer();
+        }
+    }
+
     private static final class WordmarkDrawable extends Drawable {
         private final Path base = new Path();
         private final Path scaled = new Path();
         private final Matrix matrix = new Matrix();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix shineMatrix = new Matrix();
         private final Shape shape;
         private final int top;
         private final int bottom;
+        private float textLeft;
+        private float textWidth;
+        private float textHeight;
+        private long shimmerAt = -1L;
 
         WordmarkDrawable(Shape shape, int top, int bottom) {
             this.shape = shape;
@@ -128,6 +141,13 @@ public final class VeloWordmark {
             this.bottom = bottom;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(top);
+            shine.setStyle(Paint.Style.FILL);
+            // light letters (dark theme) take a white band; dark letters a softer silver one
+            boolean lightLetters = (((top >> 16) & 0xFF) + ((top >> 8) & 0xFF) + (top & 0xFF)) > 384;
+            int peak = lightLetters ? 0xFFFFFFFF : 0xB0FFFFFF;
+            shine.setShader(new LinearGradient(-1f, 0f, 1f, 0f,
+                    new int[]{0x00FFFFFF, peak & 0x55FFFFFF, peak, peak & 0x55FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.3f, 0.5f, 0.7f, 1f}, Shader.TileMode.CLAMP));
             if (shape != null) {
                 for (String d : shape.paths) {
                     base.addPath(VeloIcons.buildPath(d));
@@ -151,13 +171,40 @@ public final class VeloWordmark {
             base.transform(matrix, scaled);
             float y0 = b.top + (b.height() - shape.vbH * s) / 2f;
             paint.setShader(new LinearGradient(0, y0, 0, y0 + shape.vbH * s, top, bottom, Shader.TileMode.CLAMP));
+            textLeft = b.left + (b.width() - shape.vbW * s) / 2f;
+            textWidth = shape.vbW * s;
+            textHeight = shape.vbH * s;
+        }
+
+        void shimmer() {
+            shimmerAt = android.os.SystemClock.uptimeMillis();
+            invalidateSelf();
         }
 
         @Override
         public void draw(Canvas canvas) {
-            if (shape != null) {
-                canvas.drawPath(scaled, paint);
+            if (shape == null) {
+                return;
             }
+            canvas.drawPath(scaled, paint);
+            if (shimmerAt < 0 || textWidth <= 0f) {
+                return;
+            }
+            float p = VeloMotionSpec.shimmerProgress(android.os.SystemClock.uptimeMillis() - shimmerAt,
+                    VeloMotionSpec.SHIMMER_MS);
+            if (p < 0f) {
+                shimmerAt = -1L;
+                return;
+            }
+            float band = textHeight * 0.55f;
+            float cx = textLeft - band * 2f + (textWidth + band * 4f) * p;
+            shineMatrix.setScale(band, 1f);
+            shineMatrix.postRotate(VeloMotionSpec.SHIMMER_ANGLE_DEG);
+            shineMatrix.postTranslate(cx, getBounds().exactCenterY());
+            shine.getShader().setLocalMatrix(shineMatrix);
+            shine.setAlpha(paint.getAlpha());
+            canvas.drawPath(scaled, shine);
+            invalidateSelf();
         }
 
         @Override

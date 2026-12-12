@@ -25,6 +25,8 @@ import java.util.Locale;
  */
 public final class SiteCardMenu {
 
+    private static final int STAR_WAVE_TAG = 0x7f0b1113;
+
     /** Everything the sheet shows, captured when it opens. */
     public static final class State {
         public boolean incognito;
@@ -405,6 +407,14 @@ public final class SiteCardMenu {
                     public void onClick(View v) {
                         st.bookmarked = host.toggleBookmark();
                         paintStar(star, st.bookmarked);
+                        if (st.bookmarked && VeloActionLight.enabled(ctx) && star.getWidth() > 0) {
+                            Object tag = star.getTag(STAR_WAVE_TAG);
+                            VeloActionLight.Shockwave w = tag instanceof VeloActionLight.Shockwave
+                                    ? (VeloActionLight.Shockwave) tag
+                                    : VeloActionLight.attach(star, new VeloActionLight.Shockwave(ctx));
+                            star.setTag(STAR_WAVE_TAG, w);
+                            w.fire(star.getWidth() / 2f, star.getHeight() / 2f, accent, star.getWidth() * 0.5f);
+                        }
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                         if (VeloMotion.enabled(ctx)) {
                             star.setScaleX(0.7f);
@@ -602,6 +612,7 @@ public final class SiteCardMenu {
                 public void onClick(View v) {
                     st.shieldsOn = host.toggleSiteShields();
                     shields.set(st.shieldsOn, shieldsState(st.shieldsOn, st.shieldsOn ? 0 : st.blockedHere));
+                    shields.confirm(st.shieldsOn);
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
             });
@@ -613,6 +624,7 @@ public final class SiteCardMenu {
                     desktop.set(st.desktop, st.desktop
                             ? (st.incognito ? "Đang bật" : desktopState(true, true))
                             : desktopState(false, false));
+                    desktop.confirm(false);
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
             });
@@ -625,6 +637,7 @@ public final class SiteCardMenu {
                     translate.set(on, on
                             ? (st.incognito ? "Đang dịch" : translateState(true, true))
                             : translateState(false, false));
+                    translate.confirm(false);
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
             });
@@ -633,6 +646,7 @@ public final class SiteCardMenu {
                 public void onClick(View v) {
                     st.webDark = host.toggleWebDark();
                     darkT.set(st.webDark, darkState(st.webDark));
+                    darkT.confirm(false);
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
             });
@@ -675,6 +689,30 @@ public final class SiteCardMenu {
             final TextView state;
             final String iconPath;
             final String name;
+            /** Action light: the tile's rim flashes once (320 ms) to confirm the change in place. */
+            VeloActionLight.OrbitBorder light;
+            VeloActionLight.Shockwave wave;
+
+            /** Visual confirmation only; the setting itself was changed through the host. */
+            void confirm(boolean ring) {
+                if (!VeloActionLight.enabled(ctx)) {
+                    return;
+                }
+                if (light == null) {
+                    light = new VeloActionLight.OrbitBorder(ctx, 16f, accent, dark, false);
+                    view.setForeground(light);
+                }
+                light.flash();
+                if (ring && view.getWidth() > 0) {
+                    // shield switched on: a ring of light opens from the shield icon
+                    if (wave == null) {
+                        wave = VeloActionLight.attach(view, new VeloActionLight.Shockwave(ctx));
+                    }
+                    VeloActionLight.fit(view, wave);
+                    wave.fire(icon.getLeft() + icon.getWidth() / 2f, icon.getTop() + icon.getHeight() / 2f,
+                            accent, view.getWidth() * 0.9f);
+                }
+            }
 
             Toggle(String iconPath, String name) {
                 this.iconPath = iconPath;

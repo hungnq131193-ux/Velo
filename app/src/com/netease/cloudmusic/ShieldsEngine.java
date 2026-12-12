@@ -96,9 +96,25 @@ public final class ShieldsEngine {
                 // the first page waits for these rules: load them at normal priority
                 VeloExecutors.setPriority(android.os.Process.THREAD_PRIORITY_DEFAULT);
                 try {
-                    reloadRulesSync(appContext);
+                    reloadRulesSync(appContext, new Runnable() {
+                        @Override
+                        public void run() {
+                            // an older saved index is serving: pages stop waiting, the fresh parse
+                            // continues in the background and replaces it
+                            INIT_LATCH.countDown();
+                            VeloExecutors.setPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+                        }
+                    });
                 } finally {
                     INIT_LATCH.countDown();
+                }
+                // after an update the list download + re-parse used to compete with the first pages
+                // (YouTube felt frozen); give them time to load first
+                try {
+                    Thread.sleep(AUTO_SYNC_DELAY_MS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
                 autoSyncOnInstallIfNeeded(appContext);
             }
@@ -108,7 +124,9 @@ public final class ShieldsEngine {
     }
 
     /** How long a network request may wait for the filter list on a cold start (WebView I/O thread only). */
-    private static final long REQUEST_WAIT_FOR_RULES_MS = 10_000L;
+    static final long REQUEST_WAIT_FOR_RULES_MS = 4_000L;
+    /** Delay before the post-update filter list download (first pages load undisturbed). */
+    static final long AUTO_SYNC_DELAY_MS = 90_000L;
 
     private static void ensureInitialized() {
         boolean onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper();
@@ -230,7 +248,16 @@ public final class ShieldsEngine {
         }
     }
 
-    public static synchronized void reloadRulesSync(Context ctx) {
+    public static void reloadRulesSync(Context ctx) {
+        reloadRulesSync(ctx, null);
+    }
+
+    /**
+     * Loads the rules. When the saved index no longer matches its sources (app update, new list) and
+     * {@code onStaleServing} is given, that older index is loaded first and {@code onStaleServing} runs,
+     * so requests are filtered at once while the full parse below replaces it.
+     */
+    static synchronized void reloadRulesSync(Context ctx, Runnable onStaleServing) {
         if (ctx == null) {
             return;
         }
@@ -254,6 +281,18 @@ public final class ShieldsEngine {
                     fromCache = MATCHER.readIndex(idxIn, key);
                 } catch (IOException e) {
                     fromCache = false;
+                }
+            }
+            if (!fromCache && onStaleServing != null && indexFile.isFile() && MATCHER.getRuleCount() == 0) {
+                boolean stale = false;
+                try (InputStream idxIn = new FileInputStream(indexFile)) {
+                    stale = MATCHER.readIndex(idxIn, null);
+                } catch (IOException e) {
+                    stale = false;
+                }
+                if (stale) {
+                    VeloLog.i(TAG, "Serving the previous rule index while the rules are re-parsed");
+                    onStaleServing.run();
                 }
             }
             if (!fromCache) {

@@ -19,6 +19,7 @@ Mỗi phần nằm trong một lớp riêng; màn hình trình duyệt chỉ gh�
 | `VeloDesktopMode` | Trang web cho máy tính (User-Agent, khung 1024 px, thu nhỏ vừa màn hình) |
 | `TranslateBar` | Thanh trạng thái khi dịch trang |
 | `MemoryGuard` | Chính sách trả bộ nhớ khi Android báo thiếu RAM (`onTrimMemory`) |
+| `VeloActionLight` | Ánh sáng hành động (1.1.3): viền chạy sáng `OrbitBorder`, sóng `Shockwave`, dải mép `EdgeGlow`, cột mức `LevelColumn`, tia tải trang `LaserProgress` |
 
 Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view của màn hình, nên sửa một phần không đụng phần khác.
 
@@ -30,6 +31,14 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 | `VeloCrashLog` | Ghi lỗi sập vào `files/crash/`; lần mở sau hỏi người dùng có muốn gửi báo cáo không |
 | `BrowserStorage` | Lịch sử, tab, dấu trang, tải xuống… Đọc một lần rồi giữ trong bộ nhớ; thay đổi được gộp và ghi xuống đĩa sau 0,8 s hoặc khi app vào nền |
 | `ShieldsEngine` + `ShieldsMatcher` | Chặn quảng cáo. Bộ lọc được dịch một lần và lưu dạng nhị phân (`shields_index.bin`); các lần mở sau đọc bản này thay vì phân tích lại 3 MB văn bản |
+
+## Ánh sáng hành động (1.1.3)
+
+- Mọi lớp sáng là `Drawable` gắn làm foreground của view hoặc vào `ViewOverlay` (`VeloActionLight.attach`): không thêm view, không đổi bố cục, không bắt chạm.
+- Paint, Shader, Path tạo khi đổi kích thước hoặc đổi màu; mỗi khung hình chỉ dịch ma trận của shader hoặc canvas (test chặn `new` trong `draw`).
+- Một lớp chỉ xin khung hình tiếp (`invalidateSelf`) khi ánh sáng còn đang tắt dần; tách khỏi cửa sổ là mất callback nên vòng vẽ tự dừng. Không timer, không animator chạy tự do.
+- Toán thời gian (attack 100 ms / decay 340 ms, vòng 420 ms, ánh kim 650 ms, sóng 520 ms…) nằm trong `VeloMotionSpec` để test trên JVM.
+- Chỉ chạy khi bật "Hiệu ứng ánh sáng động" và chuyển động ở mức Đầy đủ (`VeloActionLight.enabled`). Màu sáng lấy từ màu trang qua `VeloMotionSpec.photonTone` (giữ sắc độ, giới hạn độ bão hòa/độ sáng).
 
 ## Quy tắc khi thêm tính năng
 

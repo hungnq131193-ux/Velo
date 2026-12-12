@@ -27,6 +27,8 @@ public final class TabSwitcherView extends LinearLayout {
         /** Bumped whenever the thumbnail pixels change (the Bitmap object is reused). */
         public final long thumbVersion;
         public final boolean selected;
+        /** Page colour of the tab (0 = none), for the selected card's light rim. */
+        public final int tint;
 
         public TabCardModel(int index, String title, String url, Bitmap thumbnail, boolean selected) {
             this(String.valueOf(index), index, title, url, thumbnail, 0L, selected);
@@ -34,6 +36,12 @@ public final class TabSwitcherView extends LinearLayout {
 
         public TabCardModel(String id, int index, String title, String url, Bitmap thumbnail,
                             long thumbVersion, boolean selected) {
+            this(id, index, title, url, thumbnail, thumbVersion, selected, 0);
+        }
+
+        public TabCardModel(String id, int index, String title, String url, Bitmap thumbnail,
+                            long thumbVersion, boolean selected, int tint) {
+            this.tint = tint;
             this.id = id != null ? id : String.valueOf(index);
             this.index = index;
             this.title = title != null ? title : "";
@@ -290,7 +298,7 @@ public final class TabSwitcherView extends LinearLayout {
         CardHolder h = cards.get(tabId);
         if (h != null && h.model != null) {
             h.bind(getContext(), new TabCardModel(h.model.id, h.model.index, h.model.title, h.model.url,
-                    bmp, version, h.model.selected));
+                    bmp, version, h.model.selected, h.model.tint));
         }
     }
 
@@ -305,6 +313,9 @@ public final class TabSwitcherView extends LinearLayout {
         for (CardHolder h : cards.values()) {
             if (h.model != null && h.model.selected) {
                 final View c = h.card;
+                if (h.light != null) {
+                    h.light.surge(); // the open tab's rim: one lap of light as the grid appears
+                }
                 scroll.post(new Runnable() {
                     @Override
                     public void run() {
@@ -331,7 +342,10 @@ public final class TabSwitcherView extends LinearLayout {
         Bitmap boundBmp;
         long boundVersion = -1;
         boolean boundSelected;
+        int boundTint;
         boolean first = true;
+        /** Action light on the card: lap on the open tab, flash when a card is closed. */
+        VeloActionLight.OrbitBorder light;
 
         CardHolder(final Context ctx) {
             card = new LinearLayout(ctx);
@@ -397,12 +411,31 @@ public final class TabSwitcherView extends LinearLayout {
                 titleTv.setText(displayTitle);
                 closeBtn.setContentDescription("Đóng tab " + displayTitle);
             }
-            if (firstBind || boundSelected != m.selected) {
+            if (firstBind || boundSelected != m.selected || boundTint != m.tint) {
+                boolean becameSelected = m.selected && !boundSelected;
                 boundSelected = m.selected;
+                boundTint = m.tint;
+                boolean dark = VeloTheme.isDark(ctx, incognito);
+                boolean fx = VeloActionLight.enabled(ctx);
+                int lightC = VeloMotionSpec.photonTone(fx ? m.tint : 0, VeloTheme.accent(ctx, incognito), dark);
                 int strokeW = m.selected ? VeloTheme.dp(ctx, 2) : 1;
-                int strokeC = m.selected ? VeloTheme.accent(ctx, incognito) : VeloTheme.divider(ctx, incognito);
+                int strokeC = m.selected ? lightC : VeloTheme.divider(ctx, incognito);
                 card.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito), 14f, strokeW, strokeC));
                 card.setElevation(m.selected ? VeloTheme.dp(ctx, 6) : 0f);
+                if (fx) {
+                    if (light == null) {
+                        light = new VeloActionLight.OrbitBorder(ctx, 14f, lightC, dark, false);
+                        card.setForeground(light);
+                    } else {
+                        light.setColor(lightC);
+                    }
+                    if (becameSelected && !firstBind) {
+                        light.surge();
+                    }
+                } else if (light != null) {
+                    light = null;
+                    card.setForeground(null);
+                }
             }
             boolean hasBmp = m.thumbnail != null && !m.thumbnail.isRecycled();
             if (hasBmp) {
@@ -441,6 +474,9 @@ public final class TabSwitcherView extends LinearLayout {
                 return;
             }
             final int index = model.index;
+            if (light != null) {
+                light.flash(); // the rim lights once and shrinks away with the card
+            }
             long d = VeloMotion.duration(getContext(), VeloMotion.LARGE_MS, true);
             if (d <= 0) {
                 releasePreview();

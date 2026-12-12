@@ -127,9 +127,23 @@ public final class VeloZapper {
     }
 
     static final String PICKER_JS = "(function(){if(window.__veloZap)return 'on';var Z={el:null,stack:[]};"
+            + "var FX=window.__veloZapFx!==0;"
             + "var root=document.body||document.documentElement;if(!root)return '';"
             + "var hl=document.createElement('div');hl.id='__velo_zap_hl';"
-            + "hl.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #E8453C;background:rgba(232,69,60,0.16);border-radius:4px;display:none;box-sizing:border-box;';"
+            // cyan targeting frame with a red outer edge and four red corner marks
+            + "hl.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #22D3EE;background:rgba(34,211,238,0.10);"
+            + "box-shadow:0 0 0 1px rgba(232,69,60,0.55),0 0 16px rgba(34,211,238,0.55),inset 0 0 14px rgba(34,211,238,0.22);border-radius:4px;display:none;box-sizing:border-box;';"
+            + "function corner(t,l){var c=document.createElement('div');c.style.cssText='position:absolute;width:12px;height:12px;border:0 solid #E8453C;'"
+            + "+(t?'top:-6px;border-top-width:3px;':'bottom:-6px;border-bottom-width:3px;')"
+            + "+(l?'left:-6px;border-left-width:3px;':'right:-6px;border-right-width:3px;');hl.appendChild(c);}"
+            + "corner(1,1);corner(1,0);corner(0,1);corner(0,0);"
+            // plasma: a white-hot copy of the frame collapses into a line and fades (180 ms)
+            + "function plasma(r){var g=document.createElement('div');g.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;box-sizing:border-box;"
+            + "border:2px solid #FFFFFF;border-radius:6px;background:rgba(34,211,238,0.28);box-shadow:0 0 22px rgba(34,211,238,0.9),0 0 6px rgba(232,69,60,0.9);"
+            + "transition:transform 180ms cubic-bezier(.4,0,1,1),opacity 220ms ease-in;transform-origin:50% 50%;';"
+            + "g.style.left=r.left+'px';g.style.top=r.top+'px';g.style.width=Math.max(4,r.width)+'px';g.style.height=Math.max(4,r.height)+'px';"
+            + "root.appendChild(g);void g.offsetWidth;g.style.transform='scaleX(0.02) scaleY(0.6)';g.style.opacity='0';"
+            + "setTimeout(function(){if(g.parentNode)g.parentNode.removeChild(g);},260);}"
             + "var ov=document.createElement('div');ov.id='__velo_zap_ov';"
             + "ov.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483646;background:transparent;touch-action:pan-x pan-y pinch-zoom;';"
             + "root.appendChild(ov);root.appendChild(hl);"
@@ -158,10 +172,14 @@ public final class VeloZapper {
             + "var ps=s.split(' > ');while(ps.length>1&&ps.join(' > ').length>200)ps.shift();s=ps.join(' > ');return ok(s,el)?s:'';}"
             + "Z.widen=function(){if(!Z.el)return 0;var p=Z.el.parentElement;if(bad(p))return 0;Z.stack.push(Z.el);show(p);return 1;};"
             + "Z.narrow=function(){var c=Z.stack.pop();if(c){show(c);return 1;}return 0;};"
-            + "Z.hide=function(){var el=Z.el;if(!el)return '';var s=sel(el);"
-            + "try{el.style.setProperty('display','none','important');}catch(e){}"
+            + "Z.hide=function(){var el=Z.el;if(!el)return '';var s=sel(el);var r=null;try{r=el.getBoundingClientRect();}catch(e){}"
+            + "function gone(){try{el.style.setProperty('display','none','important');}catch(e){}"
             + "if(s){try{var st=document.getElementById('__velo_zap_css');if(!st){st=document.createElement('style');st.id='__velo_zap_css';(document.head||document.documentElement).appendChild(st);}"
-            + "st.textContent+=s+'{display:none!important}\\n';}catch(e){}}"
+            + "st.textContent+=s+'{display:none!important}\\n';}catch(e){}}}"
+            + "if(FX&&r&&r.width>0&&r.height>0){plasma(r);"
+            + "try{el.style.setProperty('transition','transform 180ms cubic-bezier(.4,0,1,1),opacity 180ms','important');"
+            + "el.style.setProperty('transform-origin','50% 50%','important');el.style.setProperty('transform','scale(0.55)','important');"
+            + "el.style.setProperty('opacity','0','important');}catch(e){}setTimeout(gone,180);}else{gone();}"
             + "Z.stack=[];show(null);return s||'-';};"
             + "Z.exit=function(){try{window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onScroll);}catch(e){}"
             + "if(ov.parentNode)ov.parentNode.removeChild(ov);if(hl.parentNode)hl.parentNode.removeChild(hl);window.__veloZap=null;};"
@@ -171,7 +189,8 @@ public final class VeloZapper {
 
     private void begin() {
         active = true;
-        webView.evaluateJavascript(PICKER_JS, new ValueCallback<String>() {
+        String fx = VeloActionLight.enabled(act) ? "window.__veloZapFx=1;" : "window.__veloZapFx=0;";
+        webView.evaluateJavascript(fx + PICKER_JS, new ValueCallback<String>() {
             @Override
             public void onReceiveValue(String v) {
                 if (v == null || !v.contains("on")) {

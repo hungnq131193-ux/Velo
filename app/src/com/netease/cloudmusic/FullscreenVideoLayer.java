@@ -119,8 +119,56 @@ final class FullscreenVideoLayer extends FrameLayout {
         @Override
         public void run() {
             fade(hud, false);
+            if (column != null) {
+                column.hide();
+            }
         }
     };
+
+    // ------------------------------------------------------------------ action light (1.1.3)
+
+    private static final int BRIGHTNESS_LIGHT = 0xFFFFE2B0;
+    private static final int VOLUME_LIGHT = 0xFF4DA3FF;
+    private static final int SEEK_LIGHT = 0xFFFFB547;
+    private static final int LOCK_LIGHT = 0xFF5CE1E6;
+    private VeloActionLight.LevelColumn column;
+    private VeloActionLight.Shockwave waves;
+
+    /** Soft light column on the edge being dragged: warm white for brightness, electric blue for volume. */
+    private void edgeColumn(int side, float level, int color) {
+        if (!VeloActionLight.enabled(act)) {
+            return;
+        }
+        if (column == null) {
+            column = VeloActionLight.attach(this, new VeloActionLight.LevelColumn(act));
+        }
+        VeloActionLight.fit(this, column);
+        column.show(side, level, color);
+    }
+
+    private VeloActionLight.Shockwave waves() {
+        if (!VeloActionLight.enabled(act) || getWidth() == 0) {
+            return null;
+        }
+        if (waves == null) {
+            waves = VeloActionLight.attach(this, new VeloActionLight.Shockwave(act));
+        }
+        VeloActionLight.fit(this, waves);
+        return waves;
+    }
+
+    /** Seek: half-moon ripples open from the middle of the left (rewind) or right (forward) edge. */
+    private void seekRipple(int dir) {
+        VeloActionLight.Shockwave w = waves();
+        if (w == null || dir == 0) {
+            return;
+        }
+        float x = dir > 0 ? getWidth() : 0f;
+        float y = getHeight() / 2f;
+        float r = getWidth() / 3f;
+        w.fire(x, y, SEEK_LIGHT, r, 0L, false);
+        w.fire(x, y, SEEK_LIGHT, r * 0.7f, 110L, false);
+    }
 
     FullscreenVideoLayer(Activity act, Host host) {
         super(act);
@@ -256,6 +304,9 @@ final class FullscreenVideoLayer extends FrameLayout {
         controls.setVisibility(GONE);
         unlockChip.setVisibility(GONE);
         hud.setVisibility(GONE);
+        if (column != null) {
+            column.hide();
+        }
         WindowManager.LayoutParams lp = act.getWindow().getAttributes();
         if (lp.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
             lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
@@ -400,6 +451,7 @@ final class FullscreenVideoLayer extends FrameLayout {
             lp.screenBrightness = b;
             act.getWindow().setAttributes(lp);
             showHud(VeloIcons.SUN, "Độ sáng " + Math.round(b * 100) + "%", b);
+            edgeColumn(-1, b, BRIGHTNESS_LIGHT);
         } else if (mode == MODE_VOLUME) {
             int v = volumeAfterDrag(startVolume, maxVolume, dy, h);
             try {
@@ -416,6 +468,7 @@ final class FullscreenVideoLayer extends FrameLayout {
             volumeEdgeBuzzed = atEdge;
             showHud(VeloIcons.VOLUME, v == 0 ? "Tắt tiếng" : "Âm lượng " + Math.round(100f * v / maxVolume) + "%",
                     v / (float) maxVolume);
+            edgeColumn(1, v / (float) maxVolume, VOLUME_LIGHT);
         } else if (mode == MODE_SEEK) {
             if (seekBaseSec >= 0) {
                 pendingSeekSec = seekDeltaSec(dx, w, durationSec);
@@ -464,8 +517,10 @@ final class FullscreenVideoLayer extends FrameLayout {
     private void endGesture(boolean commit) {
         if (mode == MODE_SEEK && commit) {
             if (seekBaseSec >= 0 && Math.abs(pendingSeekSec) >= 1) {
+                seekRipple(pendingSeekSec > 0 ? 1 : -1);
                 setTime(clampTarget(seekBaseSec + pendingSeekSec, durationSec), pendingSteps);
             } else if (seekBaseSec < 0 && pendingSteps != 0) {
+                seekRipple(pendingSteps > 0 ? 1 : -1);
                 VeloVideoBridge.dispatchIframeSeekKeys(host.activeWebView(), pendingSteps);
             }
         }
@@ -524,6 +579,7 @@ final class FullscreenVideoLayer extends FrameLayout {
             return;
         }
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        seekRipple(deltaSec >= 0 ? 1 : -1);
         showHud(deltaSec >= 0 ? VeloIcons.FORWARD_10 : VeloIcons.REWIND, (totalSec >= 0 ? "+" : "") + totalSec + "s", -1f);
         removeCallbacks(hideHud);
         postDelayed(hideHud, 700L);
@@ -584,6 +640,11 @@ final class FullscreenVideoLayer extends FrameLayout {
         locked = on;
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         controls.setVisibility(GONE);
+        VeloActionLight.Shockwave w = waves();
+        if (w != null) {
+            w.fire(getWidth() / 2f, getHeight() / 2f, on ? LOCK_LIGHT : 0xFFFFFFFF,
+                    Math.min(getWidth(), getHeight()) * 0.42f);
+        }
         if (on) {
             showUnlockChip();
             showHud(VeloIcons.LOCK, "Đã khóa màn hình", -1f);

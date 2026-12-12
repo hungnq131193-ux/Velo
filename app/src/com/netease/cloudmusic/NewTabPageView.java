@@ -110,7 +110,17 @@ public final class NewTabPageView extends ScrollView {
         stopWarpAnimators();
         logoView = null;
         logoContentX = -1f;
-        if (incognito) {
+        photon = VeloActionLight.enabled(ctx);
+        wordmarkDrawable = null;
+        tileViews.clear();
+        if (incognito && photon) {
+            // Stealth violet aura: still the incognito background colour, only a quiet light on top.
+            backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true);
+            setBackground(backdrop);
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                setForeground(null);
+            }
+        } else if (incognito) {
             backdrop = null;
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(null);
@@ -228,7 +238,14 @@ public final class NewTabPageView extends ScrollView {
         android.widget.ImageView mark = new android.widget.ImageView(ctx);
         int wmTop = VeloTheme.textPrimary(ctx, incognito);
         int wmBottom = PageTint.blend(wmTop, VeloTheme.accent(ctx, incognito), 0.35f);
-        mark.setImageDrawable(VeloWordmark.drawable(ctx, wmTop, wmBottom));
+        wordmarkDrawable = VeloWordmark.drawable(ctx, wmTop, wmBottom);
+        mark.setImageDrawable(wordmarkDrawable);
+        mark.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                shimmerWordmark(true);
+            }
+        });
         mark.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         mark.setContentDescription("Velo");
         int wmW = VeloTheme.dp(ctx, 176);
@@ -239,6 +256,7 @@ public final class NewTabPageView extends ScrollView {
         blp.topMargin = VeloTheme.dp(ctx, 30);
         blp.bottomMargin = VeloTheme.dp(ctx, 30);
         container.addView(brandRow, blp);
+        shimmerPending = true;
 
         container.addView(buildSearchCapsule(ctx, dark));
 
@@ -249,6 +267,9 @@ public final class NewTabPageView extends ScrollView {
         gridWrap.setOrientation(LinearLayout.VERTICAL);
         gridWrap.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 14));
         gridWrap.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, false), 24f, 0, 0));
+        if (dark) {
+            gridWrap.setForeground(VeloActionLight.rim(ctx, 24f, true));
+        }
         LinearLayout.LayoutParams gwlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gwlp.topMargin = VeloTheme.dp(ctx, 22);
@@ -331,6 +352,9 @@ public final class NewTabPageView extends ScrollView {
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 12));
         card.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
+        if (dark) {
+            card.setForeground(VeloActionLight.rim(ctx, 18f, true));
+        }
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.chipLayer(ctx, icon, 34, 8,
                 VeloTheme.accent(ctx, false), VeloTheme.accentSoft(ctx, false)));
@@ -365,6 +389,7 @@ public final class NewTabPageView extends ScrollView {
         hlp.topMargin = VeloTheme.dp(ctx, 24);
         hlp.bottomMargin = VeloTheme.dp(ctx, 16);
         container.addView(hat, hlp);
+        logoView = hat;
 
         TextView title = VeloTheme.text(ctx, "Bạn đã chuyển sang chế độ ẩn danh", 19f,
                 VeloTheme.DARK_TEXT, true);
@@ -393,6 +418,9 @@ public final class NewTabPageView extends ScrollView {
         int bgColor = incognito ? VeloTheme.INCOGNITO_OMNIBOX
                 : (dark ? VeloTheme.omniboxBg(ctx, false) : VeloTheme.surfaceElevated(ctx, false));
         pill.setBackground(VeloTheme.ripple(ctx, bgColor, 27f, dark));
+        final VeloActionLight.OrbitBorder pillLight = new VeloActionLight.OrbitBorder(ctx, 27f,
+                VeloTheme.accent(ctx, incognito), dark, dark);
+        pill.setForeground(pillLight);
         if (android.os.Build.VERSION.SDK_INT >= 21 && !dark && !incognito) {
             pill.setElevation(VeloTheme.dp(ctx, 3));
             pill.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);
@@ -428,6 +456,7 @@ public final class NewTabPageView extends ScrollView {
         pill.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
+                pillLight.surge();
                 warpOut();
                 if (listener != null) listener.onOpenSearchOverlay();
             }
@@ -454,6 +483,7 @@ public final class NewTabPageView extends ScrollView {
         badge.setBackground(VeloTheme.ripple(ctx, circleBg, 17f, dark));
         int sz = VeloTheme.dp(ctx, 52);
         col.addView(badge, new LinearLayout.LayoutParams(sz, sz));
+        tileViews.add(badge);
 
         String lblText = item.title.isEmpty() ? UrlClassifier.formatDisplayHost(item.url) : item.title;
         TextView lbl = VeloTheme.text(ctx, lblText, 12f, VeloTheme.textPrimary(ctx, false), false);
@@ -585,6 +615,134 @@ public final class NewTabPageView extends ScrollView {
     private android.animation.ValueAnimator warpAnim;
     private boolean breathing = false;
     private final long breathEpoch = android.os.SystemClock.uptimeMillis();
+
+    // ------------------------------------------------------------------ action light (1.1.3)
+
+    private boolean photon = false;
+    private android.graphics.drawable.Drawable wordmarkDrawable;
+    private boolean shimmerPending = false;
+    private long lastShimmerAt = 0L;
+    private final List<View> tileViews = new ArrayList<View>();
+    private boolean fingerDown = false;
+    private float fingerX;
+    private float fingerY;
+    private long touchTickAt = 0L;
+
+    /** The one-shot shimmer over VELO: when a new tab page appears, or when the letters are tapped. */
+    private void shimmerWordmark(boolean force) {
+        if (!photon || wordmarkDrawable == null || !isShown()) {
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (!force && now - lastShimmerAt < 1500L) {
+            return;
+        }
+        lastShimmerAt = now;
+        shimmerPending = false;
+        VeloWordmark.shimmer(wordmarkDrawable);
+    }
+
+    private final Runnable shimmerSoon = new Runnable() {
+        @Override
+        public void run() {
+            if (shimmerPending || isShown()) {
+                shimmerWordmark(false);
+            }
+        }
+    };
+
+    /**
+     * Interactive gravity warp: the finger is only observed (scrolling and taps work as before); while it
+     * is down the light leans toward it, after it lifts the pull fades with the photon decay.
+     */
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        if (photon && backdrop != null) {
+            int a = ev.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_MOVE) {
+                fingerX = ev.getX();
+                fingerY = ev.getY();
+                if (a == android.view.MotionEvent.ACTION_DOWN) {
+                    fingerDown = true;
+                    meteorToTile(ev);
+                    startTouchTick();
+                }
+            } else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL
+                    || a == android.view.MotionEvent.ACTION_POINTER_DOWN) {
+                fingerDown = false;
+                startTouchTick();
+            }
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
+    private void meteorToTile(android.view.MotionEvent ev) {
+        if (backdrop == null || backdrop.isStealth()) {
+            return;
+        }
+        float cx = ev.getX();
+        float cy = ev.getY() + getScrollY();
+        for (int i = 0; i < tileViews.size(); i++) {
+            View t = tileViews.get(i);
+            float[] c = contentCentre(t);
+            if (c == null) {
+                continue;
+            }
+            float r = t.getWidth() * 0.6f;
+            if (Math.abs(cx - c[0]) < r && Math.abs(cy - c[1]) < r) {
+                // the meteor layer is this view's foreground, drawn in content coordinates
+                backdrop.spawnTargetedMeteor(c[0], c[1], android.os.SystemClock.uptimeMillis());
+                updateBreathing();
+                return;
+            }
+        }
+    }
+
+    private float[] contentCentre(View v) {
+        if (v == null || v.getWidth() == 0) {
+            return null;
+        }
+        float x = v.getWidth() / 2f;
+        float y = v.getHeight() / 2f;
+        View cur = v;
+        while (cur != null && cur != this) {
+            x += cur.getLeft() + cur.getTranslationX();
+            y += cur.getTop() + cur.getTranslationY();
+            Object p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+        }
+        return cur == this ? new float[]{x, y} : null;
+    }
+
+    private void startTouchTick() {
+        removeCallbacks(touchTick);
+        touchTickAt = android.os.SystemClock.uptimeMillis();
+        postOnAnimation(touchTick);
+    }
+
+    /** Moves the touch strength toward 1 (finger down, 100 ms attack) or 0 (lifted, 340 ms decay). */
+    private final Runnable touchTick = new Runnable() {
+        @Override
+        public void run() {
+            VeloWarpBackdrop bd = backdrop;
+            if (bd == null || !isAttachedToWindow()) {
+                return;
+            }
+            long now = android.os.SystemClock.uptimeMillis();
+            float dt = Math.max(1L, now - touchTickAt);
+            touchTickAt = now;
+            float s = bd.getTouchStrength();
+            if (fingerDown) {
+                s = Math.min(1f, s + dt / VeloMotionSpec.PHOTON_ATTACK_MS);
+            } else {
+                s = Math.max(0f, s - dt / VeloMotionSpec.PHOTON_DECAY_MS);
+            }
+            bd.setTouch(fingerX, fingerY, s);
+            if (fingerDown || s > 0f) {
+                postOnAnimation(this);
+            }
+        }
+    };
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
@@ -727,7 +885,7 @@ public final class NewTabPageView extends ScrollView {
     };
 
     private boolean shouldBreathe() {
-        if (backdrop == null || !isAttachedToWindow() || !isShown() || !hasWindowFocus()
+        if (backdrop == null || backdrop.isStealth() || !isAttachedToWindow() || !isShown() || !hasWindowFocus()
                 || !VeloMotion.spatial(getContext())
                 || (listener != null && listener.isSearchOverlayOpen())) {
             return false;
@@ -752,12 +910,16 @@ public final class NewTabPageView extends ScrollView {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         updateBreathing();
+        postDelayed(shimmerSoon, 220);
     }
 
     @Override
     protected void onDetachedFromWindow() {
         breathing = false;
         removeCallbacks(breathTick);
+        removeCallbacks(touchTick);
+        removeCallbacks(shimmerSoon);
+        fingerDown = false;
         stopWarpAnimators();
         if (backdrop != null) {
             backdrop.setWarp(0f);
@@ -772,6 +934,10 @@ public final class NewTabPageView extends ScrollView {
                 && (listener == null || !listener.isSearchOverlayOpen())) {
             stopWarpAnimators();
             backdrop.setWarp(0f);
+        }
+        if (visibility == VISIBLE && isShown()) {
+            removeCallbacks(shimmerSoon);
+            postDelayed(shimmerSoon, 220);
         }
         updateBreathing();
     }
