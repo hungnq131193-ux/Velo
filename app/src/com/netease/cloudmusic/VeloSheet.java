@@ -61,6 +61,10 @@ public final class VeloSheet {
         card.setClickable(true);
         card.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, incognito),
                 24f, 1, VeloTheme.divider(ctx, incognito)));
+        // top specular highlight: a 1 px glass edge, bright at the top and gone by the bottom (1.1.3)
+        if (VeloTheme.isDark(ctx, incognito)) {
+            card.setForeground(VeloActionLight.rim(ctx, 24f, true));
+        }
         final int p = VeloTheme.dp(ctx, 18);
         final int basePadBottom = VeloTheme.dp(ctx, 20);
         card.setPadding(p, VeloTheme.dp(ctx, 12), p, basePadBottom);

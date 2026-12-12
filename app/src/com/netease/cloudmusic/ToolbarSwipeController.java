@@ -31,6 +31,9 @@ final class ToolbarSwipeController {
 
         void switchTo(int index);
 
+        /** Light colour for a tab (its page tint softened, or the theme accent). */
+        int lightColor(int index);
+
         /** Sends ACTION_CANCEL down the normal view tree so buttons under the finger do not click. */
         void cancelChildren(MotionEvent ev);
     }
@@ -43,6 +46,10 @@ final class ToolbarSwipeController {
     private float downX;
     private float downY;
     private VelocityTracker velocity;
+    /** Swipe light ribbon on the page area's parent (does not move with the dragged page). */
+    private VeloActionLight.EdgeGlow glow;
+    private View glowHost;
+    private boolean fromTopBar = true;
 
     ToolbarSwipeController(Context ctx, Host host) {
         this.ctx = ctx;
@@ -68,6 +75,31 @@ final class ToolbarSwipeController {
         return x >= loc[0] && x < loc[0] + v.getWidth() && y >= loc[1] && y < loc[1] + v.getHeight();
     }
 
+    private VeloActionLight.EdgeGlow glow() {
+        View vp = host.viewport();
+        if (vp == null || !(vp.getParent() instanceof View) || !VeloActionLight.enabled(ctx)) {
+            return null;
+        }
+        View parent = (View) vp.getParent();
+        if (glow == null || glowHost != parent) {
+            if (glow != null && glowHost != null) {
+                glowHost.getOverlay().remove(glow);
+            }
+            glowHost = parent;
+            glow = VeloActionLight.attach(parent, new VeloActionLight.EdgeGlow(ctx));
+        }
+        VeloActionLight.fit(parent, glow);
+        // the streak runs along the edge of the bar being dragged: page top for the top bar, else page bottom
+        glow.setBarEdge(fromTopBar ? vp.getTop() : vp.getBottom() - dp(2));
+        return glow;
+    }
+
+    private void releaseGlow() {
+        if (glow != null) {
+            glow.release();
+        }
+    }
+
     private void releaseVelocity() {
         if (velocity != null) {
             velocity.recycle();
@@ -85,6 +117,7 @@ final class ToolbarSwipeController {
                     && (isInsideShown(host.topBar(), ev.getX(), ev.getY())
                     || isInsideShown(host.bottomBar(), ev.getX(), ev.getY()));
             if (candidate) {
+                fromTopBar = isInsideShown(host.topBar(), ev.getX(), ev.getY());
                 downX = ev.getX();
                 downY = ev.getY();
                 velocity = VelocityTracker.obtain();
@@ -108,6 +141,7 @@ final class ToolbarSwipeController {
             releaseVelocity();
             if (was) {
                 settle();
+                releaseGlow();
             }
             return was;
         }
@@ -126,9 +160,17 @@ final class ToolbarSwipeController {
                     return false;
                 }
             }
-            boolean hasTarget = swipeTargetIndex(host.activeIndex(), host.tabCount(), dx) >= 0;
+            int tgt = swipeTargetIndex(host.activeIndex(), host.tabCount(), dx);
+            boolean hasTarget = tgt >= 0;
             if (VeloMotion.enabled(ctx)) {
                 viewport.setTranslationX(dx * (hasTarget ? 0.3f : 0.08f));
+            }
+            VeloActionLight.EdgeGlow g = glow();
+            if (g != null) {
+                // the edge the new tab will come from lights up as the pull tightens
+                float k = VeloMotionSpec.swipeGlowIntensity(dx, dp(84));
+                g.drag(VeloMotionSpec.swipeGlowSide(dx), hasTarget ? k : k * 0.25f,
+                        host.lightColor(hasTarget ? tgt : host.activeIndex()));
             }
             return true;
         }
@@ -148,9 +190,14 @@ final class ToolbarSwipeController {
             boolean fling = Math.abs(dx) > dp(32) && Math.abs(vx) > dp(500) && Math.signum(vx) == Math.signum(dx);
             int target = swipeTargetIndex(host.activeIndex(), host.tabCount(), dx);
             if (a == MotionEvent.ACTION_UP && target >= 0 && (Math.abs(dx) > dp(84) || fling)) {
+                VeloActionLight.EdgeGlow g = glow();
+                if (g != null) {
+                    g.burst(VeloMotionSpec.swipeGlowSide(dx), host.lightColor(target));
+                }
                 swipeTo(target, dx < 0);
             } else {
                 settle();
+                releaseGlow();
             }
             return true;
         }

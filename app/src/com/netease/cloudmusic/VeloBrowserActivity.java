@@ -279,6 +279,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     private int createdThemeMode = 0;
+    /** Whether the bars were built with action light on ("Hiệu ứng ánh sáng động" / motion level). */
+    private boolean appliedPhoton = false;
 
     /**
      * The in-app theme choice (Sáng/Tối) also becomes the activity's night mode, so web pages see the
@@ -967,6 +969,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 acc, VeloTheme.accentSoft(this, inc)));
 
         loadProgressBar.setProgressDrawable(buildProgressDrawable(acc, dark));
+        appliedPhoton = VeloActionLight.enabled(this);
 
         findBar.setBackgroundColor(VeloTheme.surface(this, inc));
         styleTranslateBar();
@@ -1211,6 +1214,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     /** Rounded accent gradient progress line on a transparent track. */
     private android.graphics.drawable.Drawable buildProgressDrawable(int accent, boolean dark) {
+        if (VeloActionLight.enabled(this)) {
+            // Laser beam: white-hot head leading the progress, short flash to both edges at 100 %.
+            android.graphics.drawable.LayerDrawable laser = new android.graphics.drawable.LayerDrawable(
+                    new android.graphics.drawable.Drawable[]{
+                            new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT),
+                            new VeloActionLight.LaserProgress(this, accent, dark)});
+            laser.setId(0, android.R.id.background);
+            laser.setId(1, android.R.id.progress);
+            return laser;
+        }
         android.graphics.drawable.GradientDrawable fill = new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{(accent & 0x00FFFFFF) | 0x66000000, accent, dark ? 0xFFB79CFF : 0xFF7B5CF0});
@@ -1919,8 +1932,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             gleamView.setFocusable(false);
             gleamView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
+        boolean gleamDark = VeloTheme.isDark(this, isIncognitoMode());
         int accent = VeloTheme.accent(this, isIncognitoMode());
-        int glow = VeloTheme.isDark(this, isIncognitoMode()) ? 0xFFFFFFFF : accent;
+        BrowserTab gleamTab = activeTab();
+        if (VeloActionLight.enabled(this) && gleamTab != null && !gleamTab.isNtp() && gleamTab.pageTint != 0) {
+            // the streak takes the page's own colour (red, green, orange brand pages...)
+            accent = VeloMotionSpec.photonTone(gleamTab.pageTint, accent, gleamDark);
+        }
+        int glow = gleamDark ? 0xFFFFFFFF : accent;
         gleamView.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{accent & 0x00FFFFFF, (accent & 0x00FFFFFF) | 0x99000000, glow,
@@ -2261,6 +2280,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 @Override
                 public void switchTo(int index) {
                     switchToTab(index);
+                }
+
+                @Override
+                public int lightColor(int index) {
+                    boolean d = VeloTheme.isDark(VeloBrowserActivity.this, isIncognitoMode());
+                    int acc = VeloTheme.accent(VeloBrowserActivity.this, isIncognitoMode());
+                    if (index < 0 || index >= tabs.size()) {
+                        return acc;
+                    }
+                    BrowserTab t = tabs.get(index);
+                    return VeloMotionSpec.photonTone(t.isNtp() ? 0 : t.pageTint, acc, d);
                 }
 
                 @Override
@@ -2619,7 +2649,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         for (int i = 0; i < tabs.size(); i++) {
             BrowserTab t = tabs.get(i);
             cards.add(new TabSwitcherView.TabCardModel(t.id, i, t.title, t.url, t.thumbnail, t.thumbVersion,
-                    i == activeTabIndex));
+                    i == activeTabIndex, t.isNtp() ? 0 : t.pageTint));
         }
         tabSwitcherOverlay.renderTabs(cards);
     }
@@ -2680,6 +2710,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private void openOmniboxEditor() {
         showBars(false);
         BrowserTab cur = activeTab();
+        omniboxOverlay.setLightTint(cur != null && !cur.isNtp() ? cur.pageTint : 0);
         omniboxOverlay.show(cur != null ? cur.url : "", cur != null ? cur.title : "");
     }
 
@@ -5152,6 +5183,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         if (!VeloConfig.isAutoHideBars(this)) {
             showBars(false);
+        }
+        if (VeloActionLight.enabled(this) != appliedPhoton && loadProgressBar != null) {
+            applyThemeColorsToBars(); // action light switched in Settings: progress bar, NTP, switcher follow
         }
         if (!isIncognitoMode() && VeloConfig.getThemeMode(this) != createdThemeMode
                 && activeCustomVideoView == null && !isInPipCompat()) {

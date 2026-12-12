@@ -26,6 +26,8 @@ final class VeloWarpBackdrop extends Drawable {
     private static final float[] RAY_ALPHA = {0.07f, 0.18f, 0.12f, 0.08f};
 
     private final boolean dark;
+    /** Incognito variant (1.1.3): violet smoke aura and fine rays, no stars or shooting stars. */
+    private final boolean stealth;
     private final float density;
     private final Paint auraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,10 +45,22 @@ final class VeloWarpBackdrop extends Drawable {
     /** 0..1 breathing phase. */
     private float breath = 0f;
 
+    /** Finger the light leans toward (backdrop coordinates) and how strongly (0..1). */
+    private float touchX;
+    private float touchY;
+    private float touchStrength = 0f;
+    private float builtOx = 0f;
+    private float builtOy = 0f;
+
     VeloWarpBackdrop(float density, boolean dark) {
+        this(density, dark, false);
+    }
+
+    VeloWarpBackdrop(float density, boolean dark, boolean stealth) {
         this.density = density;
-        this.dark = dark;
-        this.bgColor = dark ? DARK_BG : LIGHT_BG;
+        this.dark = dark || stealth;
+        this.stealth = stealth;
+        this.bgColor = stealth ? VeloTheme.INCOGNITO_BG : (dark ? DARK_BG : LIGHT_BG);
         rayPaint.setStyle(Paint.Style.STROKE);
         rayPaint.setStrokeWidth(Math.max(1f, density));
         rayPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -62,6 +76,26 @@ final class VeloWarpBackdrop extends Drawable {
         logoRadius = logoHalf > 0 ? logoHalf : logoRadius;
         raysDirty = true;
         invalidateSelf();
+    }
+
+    /** Interactive gravity warp: rays and aura lean toward ({@code x}, {@code y}) by {@code strength}. */
+    void setTouch(float x, float y, float strength) {
+        strength = Math.max(0f, Math.min(1f, strength));
+        if (x == touchX && y == touchY && strength == touchStrength) {
+            return;
+        }
+        touchX = x;
+        touchY = y;
+        touchStrength = strength;
+        invalidateSelf();
+    }
+
+    float getTouchStrength() {
+        return touchStrength;
+    }
+
+    boolean isStealth() {
+        return stealth;
     }
 
     void setWarp(float w) {
@@ -96,27 +130,32 @@ final class VeloWarpBackdrop extends Drawable {
         float w = Math.max(1, b.width());
         float h = Math.max(1, b.height());
         auraRadius = Math.max(150f * density, Math.min(w, h) * 0.62f);
-        int[] auraColors = dark
+        int[] auraColors = stealth
+                ? new int[]{0x527B5CF0, 0x2E5B45C8, 0x122C2836, 0x00000000}
+                : dark
                 ? new int[]{0x704C7DFF, 0x3A6A5CF0, 0x147B5CF0, 0x00000000}
                 : new int[]{0x66A9C2FF, 0x40D7C4FF, 0x18FFD6E8, 0x00FFFFFF};
         auraPaint.setShader(new RadialGradient(0f, 0f, auraRadius, auraColors,
                 new float[]{0f, 0.32f, 0.66f, 1f}, Shader.TileMode.CLAMP));
         rayReach = (float) Math.hypot(w, h);
-        int rc = dark ? 0xFFC8D6FF : 0xFF4E5F95;
+        int rc = stealth ? 0xFFB9A8FF : (dark ? 0xFFC8D6FF : 0xFF4E5F95);
         int rcFade = rc & 0x00FFFFFF;
         rayPaint.setShader(new RadialGradient(0f, 0f, rayReach * 0.85f, new int[]{rc, rc, rcFade},
                 new float[]{0f, 0.18f, 1f}, Shader.TileMode.CLAMP));
     }
 
     /** Rays relative to the focal point: four per corner, fanned a few degrees around the corner direction. */
-    private void buildRays() {
+    private void buildRays(float ox, float oy) {
         Rect b = getBounds();
-        float[][] corners = {{b.left, b.top}, {b.right, b.top}, {b.left, b.bottom}, {b.right, b.bottom}};
         int k = 0;
         float start = logoRadius * 1.3f;
-        for (float[] c : corners) {
-            double base = Math.atan2(c[1] - focalY, c[0] - focalX);
-            float len = (float) Math.hypot(c[0] - focalX, c[1] - focalY) * 1.08f;
+        float fx = focalX + ox;
+        float fy = focalY + oy;
+        for (int ci = 0; ci < 4; ci++) {
+            float cx = (ci & 1) == 0 ? b.left : b.right;
+            float cy = ci < 2 ? b.top : b.bottom;
+            double base = Math.atan2(cy - fy, cx - fx);
+            float len = (float) Math.hypot(cx - fx, cy - fy) * 1.08f;
             for (int i = 0; i < RAYS_PER_CORNER; i++) {
                 double a = base + Math.toRadians(RAY_SPREAD_DEG[i]);
                 float cos = (float) Math.cos(a);
@@ -127,6 +166,8 @@ final class VeloWarpBackdrop extends Drawable {
                 rayLines[k++] = sin * Math.max(start, len);
             }
         }
+        builtOx = ox;
+        builtOy = oy;
         raysDirty = false;
     }
 
@@ -141,28 +182,36 @@ final class VeloWarpBackdrop extends Drawable {
         if (fade <= 0.001f) {
             return;
         }
-        if (raysDirty) {
-            buildRays();
+        float cap = 56f * density;
+        float ox = touchStrength > 0f ? VeloMotionSpec.rayBendOffset(focalX, touchX, touchStrength, cap) : 0f;
+        float oy = touchStrength > 0f ? VeloMotionSpec.rayBendOffset(focalY, touchY, touchStrength, cap) : 0f;
+        if (raysDirty || Math.abs(ox - builtOx) > 0.5f || Math.abs(oy - builtOy) > 0.5f) {
+            buildRays(ox, oy);
         }
+        float lift = 1f + 0.6f * touchStrength;
         int save = canvas.save();
         canvas.clipRect(b);
-        canvas.translate(focalX, focalY);
+        canvas.translate(focalX + builtOx, focalY + builtOy);
         float ws = 1f + (VeloMotionSpec.WARP_SCALE - 1f) * warp;
         canvas.scale(ws, ws);
         // rays: one shader, four alpha bands (16 rays, no allocation)
         for (int band = 0; band < RAY_SPREAD_DEG.length; band++) {
-            rayPaint.setAlpha(Math.round(255f * RAY_ALPHA[band] * fade * (dark ? 1f : 0.9f)));
+            float ra = Math.min(1f, RAY_ALPHA[band] * lift * (stealth ? 0.75f : 1f));
+            rayPaint.setAlpha(Math.round(255f * ra * fade * (dark ? 1f : 0.9f)));
             for (int corner = 0; corner < 4; corner++) {
                 int o = (corner * RAYS_PER_CORNER + band) * 4;
                 canvas.drawLine(rayLines[o], rayLines[o + 1], rayLines[o + 2], rayLines[o + 3], rayPaint);
             }
         }
         // aura: breathes 4.5 s (scale +7 %, alpha 70 → 100 %)
-        float bs = 1f + 0.07f * breath;
+        float bs = 1f + 0.07f * breath + 0.05f * touchStrength;
         canvas.scale(bs, bs);
-        auraPaint.setAlpha(Math.round(255f * (0.7f + 0.3f * breath) * fade));
+        auraPaint.setAlpha(Math.round(255f * Math.min(1f, 0.7f + 0.3f * breath + 0.15f * touchStrength) * fade));
         canvas.drawCircle(0f, 0f, auraRadius, auraPaint);
         canvas.restoreToCount(save);
+        if (stealth) {
+            return;
+        }
         drawStars(canvas, fade);
         if (!meteorsOnTop) {
             drawMeteors(canvas, fade);
@@ -274,7 +323,7 @@ final class VeloWarpBackdrop extends Drawable {
             }
             any |= mLive[i];
         }
-        if (now >= nextMeteorAt && warp < 0.5f && b.width() > 0) {
+        if (!stealth && now >= nextMeteorAt && warp < 0.5f && b.width() > 0) {
             // a meteor every 0.4–1.2 s, and now and then a small shower of two or three
             int want = rnd.nextFloat() < 0.22f ? 2 + rnd.nextInt(2) : 1;
             for (int i = 0; i < MAX_METEORS && want > 0; i++) {
@@ -288,6 +337,47 @@ final class VeloWarpBackdrop extends Drawable {
         }
         invalidateSelf();
         return any;
+    }
+
+    /**
+     * A shooting star that crosses ({@code tx}, {@code ty}) (the tapped shortcut, in the meteor layer's
+     * coordinates) mid-flight, falling the usual way, top-right to bottom-left.
+     */
+    void spawnTargetedMeteor(float tx, float ty, long now) {
+        if (stealth) {
+            return;
+        }
+        Rect b = getBounds();
+        if (b.width() <= 0) {
+            return;
+        }
+        if (!starsBuilt) {
+            buildStars();
+        }
+        int slot = -1;
+        for (int i = 0; i < MAX_METEORS; i++) {
+            if (!mLive[i]) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            slot = 0;
+        }
+        double ang = Math.toRadians(180f - 34f);
+        float travel = (float) Math.hypot(b.width(), b.height()) * 0.55f;
+        mDx[slot] = (float) Math.cos(ang) * travel;
+        mDy[slot] = (float) Math.sin(ang) * travel;
+        // eased position at p = 0.5 is 0.75 of the flight: start so the head is on the target then
+        mX[slot] = tx - mDx[slot] * 0.75f;
+        mY[slot] = ty - mDy[slot] * 0.75f;
+        mAngle[slot] = (float) Math.toDegrees(ang);
+        mTail[slot] = density * 210f;
+        mDur[slot] = 640L;
+        mStart[slot] = now;
+        mLive[slot] = true;
+        nowMs = now;
+        invalidateSelf();
     }
 
     /** A meteor falls diagonally, top-right to bottom-left (sometimes the mirror), in 0.7–1.1 s. */

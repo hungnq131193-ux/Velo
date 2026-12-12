@@ -37,7 +37,131 @@ public final class VeloMotionSpec {
     /** "Giảm": fades only, 60 % of the time. */
     public static final float REDUCED_FACTOR = 0.6f;
 
+    /** Action light (1.1.3): every light flares fast on a touch and fades softly after it. */
+    public static final long ORBIT_SWEEP_MS = 420;
+    public static final long PULSE_IDLE_MS = 600;
+    public static final long SHIMMER_MS = 650;
+    public static final long SHOCKWAVE_MS = 520;
+    public static final long TOGGLE_PULSE_MS = 320;
+    public static final long EDGE_FADE_MS = 260;
+    public static final long LASER_FLASH_MS = 240;
+    public static final long ZAP_MS = 180;
+    public static final long PHOTON_ATTACK_MS = 100;
+    public static final long PHOTON_DECAY_MS = 340;
+    /** Orbit speed while typing: degrees per millisecond (one turn in 0.8 s). */
+    public static final float PULSE_DEG_PER_MS = 0.45f;
+    /** Largest bend of the NTP light toward a finger, as a fraction of the finger distance. */
+    public static final float RAY_BEND_MAX = 0.22f;
+    /** Shimmer band angle across the wordmark, degrees from vertical. */
+    public static final float SHIMMER_ANGLE_DEG = 25f;
+
     private VeloMotionSpec() {
+    }
+
+    /**
+     * Photon attack-decay envelope: 0 at t=0, 1 after {@code attackMs}, back to 0 after
+     * {@code attackMs + decayMs} (quadratic ease-out fall). Outside the window it is 0.
+     */
+    public static float attackDecay(long t, long attackMs, long decayMs) {
+        if (t < 0 || t > attackMs + decayMs) {
+            return 0f;
+        }
+        if (t < attackMs) {
+            return attackMs <= 0 ? 1f : t / (float) attackMs;
+        }
+        if (decayMs <= 0) {
+            return 0f;
+        }
+        float d = (t - attackMs) / (float) decayMs;
+        return (1f - d) * (1f - d);
+    }
+
+    /** Angle in degrees (-90 = top centre) of the orbit head during one surge of {@code durMs}. */
+    public static float orbitAngle(long t, long durMs) {
+        if (durMs <= 0) {
+            return 270f;
+        }
+        float p = Math.max(0f, Math.min(1f, t / (float) durMs));
+        float e = 1f - (1f - p) * (1f - p) * (1f - p);
+        return -90f + 360f * e;
+    }
+
+    /** Brightness of the orbit while typing: full until {@code idleMs} after the last key, then fades in decay. */
+    public static float pulseLevel(long sinceLastKey, long idleMs, long decayMs) {
+        if (sinceLastKey < 0) {
+            return 0f;
+        }
+        if (sinceLastKey <= idleMs) {
+            return 1f;
+        }
+        if (decayMs <= 0 || sinceLastKey >= idleMs + decayMs) {
+            return 0f;
+        }
+        return 1f - (sinceLastKey - idleMs) / (float) decayMs;
+    }
+
+    /**
+     * How far the light leans toward a finger (px along one axis): proportional to the distance, at most
+     * {@link #RAY_BEND_MAX} of it, and capped at {@code capPx}; scaled by the touch strength 0..1.
+     */
+    public static float rayBendOffset(float focal, float touch, float strength, float capPx) {
+        float s = Math.max(0f, Math.min(1f, strength));
+        float d = (touch - focal) * RAY_BEND_MAX * s;
+        if (capPx > 0f) {
+            d = Math.max(-capPx, Math.min(capPx, d));
+        }
+        return d;
+    }
+
+    /** Glow of the swipe ribbon for a drag of {@code dx} px: 0 at rest, 1 at {@code thresholdPx}, eased. */
+    public static float swipeGlowIntensity(float dx, float thresholdPx) {
+        if (thresholdPx <= 0f) {
+            return 0f;
+        }
+        float p = Math.min(1f, Math.abs(dx) / thresholdPx);
+        return p * (2f - p);
+    }
+
+    /** Which edge lights for a toolbar drag: dragging left (next tab) lights the right edge (+1), else left (-1). */
+    public static int swipeGlowSide(float dx) {
+        return dx < 0f ? 1 : -1;
+    }
+
+    /** Shimmer band centre, as a fraction of (width + 2 band widths), for elapsed {@code t}; -1 when done. */
+    public static float shimmerProgress(long t, long durMs) {
+        if (t < 0 || durMs <= 0 || t > durMs) {
+            return -1f;
+        }
+        float p = t / (float) durMs;
+        return p < 0.5f ? 2f * p * p : 1f - (float) Math.pow(-2f * p + 2f, 2) / 2f;
+    }
+
+    /** Laser progress head position in px for a ProgressBar level (0..10000). */
+    public static float laserHead(int level, float width) {
+        float l = Math.max(0, Math.min(10000, level)) / 10000f;
+        return l * Math.max(0f, width);
+    }
+
+    /** Shockwave ring radius (eased out) and alpha for elapsed {@code t}; alpha 0 means finished. */
+    public static float shockRadius(long t, long durMs, float maxRadius) {
+        if (durMs <= 0 || t < 0) {
+            return 0f;
+        }
+        float p = Math.min(1f, t / (float) durMs);
+        return maxRadius * (1f - (1f - p) * (1f - p));
+    }
+
+    public static float shockAlpha(long t, long durMs) {
+        if (durMs <= 0 || t < 0 || t >= durMs) {
+            return 0f;
+        }
+        float p = t / (float) durMs;
+        return (1f - p) * (float) Math.sqrt(1f - p);
+    }
+
+    /** Light effects run only in full motion mode with the setting on. */
+    public static boolean photonAllowed(int mode, boolean settingOn) {
+        return settingOn && mode == MODE_FULL;
     }
 
     /** Direction of the slipstream: +1 = the new tab comes from the right (higher index), -1 = from the left. */
@@ -60,5 +184,61 @@ public final class VeloMotionSpec {
         }
         long d = hiding ? Math.round(base * HIDE_FACTOR) : base;
         return mode == MODE_REDUCED ? Math.round(d * REDUCED_FACTOR) : d;
+    }
+
+    /**
+     * The light colour for a page tint: hue of the page, saturation kept in 0.35..0.85 and brightness high
+     * enough to glow (dark UI) or deep enough to show on white (light UI). {@code tint == 0} gives the
+     * fallback (theme accent) unchanged.
+     */
+    public static int photonTone(int tint, int fallback, boolean dark) {
+        if (tint == 0) {
+            return fallback;
+        }
+        float r = ((tint >> 16) & 0xFF) / 255f;
+        float g = ((tint >> 8) & 0xFF) / 255f;
+        float b = (tint & 0xFF) / 255f;
+        float max = Math.max(r, Math.max(g, b));
+        float min = Math.min(r, Math.min(g, b));
+        float d = max - min;
+        if (d < 0.06f) {
+            return fallback; // grey / white / black pages: no hue to borrow
+        }
+        float h;
+        if (max == r) {
+            h = ((g - b) / d) % 6f;
+        } else if (max == g) {
+            h = (b - r) / d + 2f;
+        } else {
+            h = (r - g) / d + 4f;
+        }
+        h *= 60f;
+        if (h < 0f) {
+            h += 360f;
+        }
+        float sat = max <= 0f ? 0f : d / max;
+        sat = Math.max(0.35f, Math.min(0.85f, sat));
+        float val = dark ? Math.max(0.82f, max) : Math.max(0.50f, Math.min(0.80f, max));
+        float c = val * sat;
+        float x = c * (1f - Math.abs((h / 60f) % 2f - 1f));
+        float m = val - c;
+        float rr;
+        float gg;
+        float bb;
+        if (h < 60f) {
+            rr = c; gg = x; bb = 0f;
+        } else if (h < 120f) {
+            rr = x; gg = c; bb = 0f;
+        } else if (h < 180f) {
+            rr = 0f; gg = c; bb = x;
+        } else if (h < 240f) {
+            rr = 0f; gg = x; bb = c;
+        } else if (h < 300f) {
+            rr = x; gg = 0f; bb = c;
+        } else {
+            rr = c; gg = 0f; bb = x;
+        }
+        return 0xFF000000 | (Math.round((rr + m) * 255f) << 16) | (Math.round((gg + m) * 255f) << 8)
+                | Math.round((bb + m) * 255f);
     }
 }

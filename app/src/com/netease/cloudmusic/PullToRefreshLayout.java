@@ -5,7 +5,9 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.widget.FrameLayout;
@@ -40,6 +42,17 @@ public final class PullToRefreshLayout extends FrameLayout {
     private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF arcBounds = new RectF();
     private final Path arrowPath = new Path();
+
+    // Photon core spinner (1.1.3): halo, two converging arcs, armed flash, release shockwave.
+    private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint armPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF arcBounds2 = new RectF();
+    private boolean photon = false;
+    private int photonColor = 0;
+    private boolean armed = false;
+    private long armedAt = -1L;
+    private VeloActionLight.Shockwave shock;
 
     private Callback callback;
     private float currentOffsetPx = 0f;
@@ -125,6 +138,20 @@ public final class PullToRefreshLayout extends FrameLayout {
         int acc = VeloTheme.accent(ctx, incognito);
         arcPaint.setColor(acc);
         arrowPaint.setColor(acc);
+        photon = VeloActionLight.enabled(ctx);
+        if (photon && photonColor != acc) {
+            photonColor = acc;
+            haloPaint.setShader(new RadialGradient(0f, 0f, 1f,
+                    new int[]{VeloActionLight.withAlpha(acc, 0x90), VeloActionLight.withAlpha(acc, 0x30),
+                            VeloActionLight.withAlpha(acc, 0)},
+                    new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            corePaint.setShader(new RadialGradient(0f, 0f, 1f,
+                    new int[]{0xFFFFFFFF, VeloActionLight.withAlpha(acc, 0xC0), VeloActionLight.withAlpha(acc, 0)},
+                    new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            armPaint.setStyle(Paint.Style.STROKE);
+            armPaint.setStrokeWidth(1.6f * density);
+            armPaint.setColor(acc);
+        }
         if (currentOffsetPx > 0f || refreshing) {
             invalidate();
         }
@@ -248,6 +275,7 @@ public final class PullToRefreshLayout extends FrameLayout {
                 resetTouchTracking();
                 if (wasDragging && !refreshing && callback != null
                         && shouldTriggerRefresh(finalOffset, triggerOffsetPx)) {
+                    fireShockwave(finalOffset);
                     setRefreshing(true);
                     callback.onRefreshTriggered();
                 } else if (currentOffsetPx > 0f && !refreshing) {
@@ -285,8 +313,27 @@ public final class PullToRefreshLayout extends FrameLayout {
         float next = computeDragOffsetPx(dy, 0f, maxOffsetPx);
         if (Math.abs(next - currentOffsetPx) >= 0.5f) {
             currentOffsetPx = next;
+            boolean nowArmed = shouldTriggerRefresh(next, triggerOffsetPx);
+            if (nowArmed && !armed) {
+                armedAt = SystemClock.uptimeMillis(); // charged: a short flash on the core
+            }
+            armed = nowArmed;
             invalidate();
         }
+    }
+
+    /** Released past the threshold: a thin ring of light opens across the page from the core. */
+    private void fireShockwave(float offset) {
+        if (!photon || getWidth() == 0) {
+            return;
+        }
+        if (shock == null) {
+            shock = VeloActionLight.attach(this, new VeloActionLight.Shockwave(getContext()));
+        }
+        VeloActionLight.fit(this, shock);
+        float cy = -circleRadiusPx + offset;
+        shock.fire(getWidth() * 0.5f, cy, photonColor, getWidth() * 0.62f);
+        shock.fire(getWidth() * 0.5f, cy, photonColor, getWidth() * 0.4f, 90L, false);
     }
 
     private void resetTouchTracking() {
@@ -297,6 +344,7 @@ public final class PullToRefreshLayout extends FrameLayout {
         lastMoveDownward = false;
         multiTouchAborted = false;
         dragging = false;
+        armed = false;
     }
 
     private void cancelSettleAnimator() {
@@ -336,6 +384,10 @@ public final class PullToRefreshLayout extends FrameLayout {
         float cy = -circleRadiusPx + currentOffsetPx;
         float progress = Math.min(1f, currentOffsetPx / Math.max(1f, triggerOffsetPx));
         int alpha = Math.min(255, Math.max(90, Math.round(255f * Math.min(1f, currentOffsetPx / (28f * density)))));
+        if (photon && photonColor != 0) {
+            drawPhotonCore(canvas, cx, cy, progress, alpha);
+            return;
+        }
 
         canvas.save();
         shadowPaint.setAlpha(Math.min(42, alpha / 5));
@@ -364,6 +416,82 @@ public final class PullToRefreshLayout extends FrameLayout {
             drawArrowHead(canvas, cx, cy, startAngle + sweep);
         }
         canvas.restore();
+    }
+
+    /**
+     * Photon core: a halo that brightens with the pull, two light arcs that spiral in toward the core as the
+     * pull charges, a flash when the threshold is reached, and counter-rotating arcs while refreshing.
+     */
+    private void drawPhotonCore(Canvas canvas, float cx, float cy, float progress, int alpha) {
+        long now = SystemClock.uptimeMillis();
+        float level = refreshing ? 1f : progress;
+        boolean again = refreshing;
+        // halo
+        int hs = canvas.save();
+        float hr = circleRadiusPx * (1.1f + 0.9f * level);
+        if (refreshing) {
+            hr *= 1f + 0.08f * (float) Math.sin((now - spinStartUptimeMs) / 160.0);
+        }
+        canvas.translate(cx, cy);
+        canvas.scale(hr, hr);
+        haloPaint.setAlpha(Math.round(alpha * (0.35f + 0.65f * level)));
+        canvas.drawCircle(0f, 0f, 1f, haloPaint);
+        canvas.restoreToCount(hs);
+        // glass disc
+        discFillPaint.setAlpha(Math.round(230f * Math.min(1f, alpha / 255f)));
+        canvas.drawCircle(cx, cy, circleRadiusPx * 0.86f, discFillPaint);
+        discBorderPaint.setAlpha(alpha);
+        canvas.drawCircle(cx, cy, circleRadiusPx * 0.86f, discBorderPaint);
+        // two symmetric arcs: wide and faint far out, converging to the core as the pull charges
+        arcPaint.setAlpha(refreshing ? 255 : alpha);
+        float r1;
+        float start;
+        float sweep;
+        if (refreshing) {
+            long el = now - spinStartUptimeMs;
+            r1 = arcRadiusPx;
+            start = (el * 0.42f) % 360f;
+            sweep = 70f + 40f * (float) Math.sin(el / 210.0);
+        } else {
+            r1 = arcRadiusPx * (1.75f - 0.75f * progress);
+            start = -90f + progress * 270f;
+            sweep = 30f + progress * 95f;
+        }
+        arcBounds.set(cx - r1, cy - r1, cx + r1, cy + r1);
+        canvas.drawArc(arcBounds, start, sweep, false, arcPaint);
+        canvas.drawArc(arcBounds, start + 180f, sweep, false, arcPaint);
+        if (refreshing) {
+            float r2 = arcRadiusPx * 0.55f;
+            arcBounds2.set(cx - r2, cy - r2, cx + r2, cy + r2);
+            armPaint.setAlpha(200);
+            float s2 = 360f - ((now - spinStartUptimeMs) * 0.6f) % 360f;
+            canvas.drawArc(arcBounds2, s2, 90f, false, armPaint);
+            canvas.drawArc(arcBounds2, s2 + 180f, 90f, false, armPaint);
+        }
+        // core
+        int cs = canvas.save();
+        float cr = arcRadiusPx * (0.25f + 0.35f * level);
+        canvas.translate(cx, cy);
+        canvas.scale(cr, cr);
+        corePaint.setAlpha(Math.round(alpha * (0.4f + 0.6f * level)));
+        canvas.drawCircle(0f, 0f, 1f, corePaint);
+        canvas.restoreToCount(cs);
+        // armed flash: one bright ring when the pull is charged
+        if (armedAt >= 0) {
+            long t = now - armedAt;
+            if (t > VeloMotionSpec.TOGGLE_PULSE_MS) {
+                armedAt = -1L;
+            } else {
+                float f = VeloMotionSpec.attackDecay(t, 50L, VeloMotionSpec.TOGGLE_PULSE_MS - 50L);
+                armPaint.setAlpha(Math.round(255f * f));
+                canvas.drawCircle(cx, cy, circleRadiusPx * (0.9f + 0.35f * (t / (float) VeloMotionSpec.TOGGLE_PULSE_MS)),
+                        armPaint);
+                again = true;
+            }
+        }
+        if (again && isShown()) {
+            postInvalidateOnAnimation();
+        }
     }
 
     private void drawArrowHead(Canvas canvas, float cx, float cy, float endAngleDeg) {

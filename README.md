@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Phiên bản | 1.1.1 |
+| Phiên bản | 1.1.3 |
 | Mã gói | `com.netease.cloudmusic` |
 | Android | 7.0 trở lên (API 24), nhắm tới API 35 |
 | Kích thước | ~1,8 MB |
@@ -21,6 +21,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **Ba kiểu bố cục thanh:** thanh địa chỉ ở trên + công cụ ở dưới, một thanh gộp ở trên, hoặc một thanh gộp ở dưới để dùng một tay.
 - **Tự ẩn thanh khi đọc:** cuộn xuống là thanh trượt đi, vuốt lên là hiện lại. Hoạt động cả với trang cuộn trong khung riêng.
 - **Vuốt thanh công cụ để đổi tab**, hoàn tác đóng tab trong 5 giây, mở liên kết trong tab nền.
+- **Ánh sáng hành động:** viền thanh địa chỉ sáng theo nhịp gõ, tia tải trang kiểu laser, mép màn hình sáng khi vuốt đổi tab, lõi sáng khi kéo làm mới, ánh sáng trên trang chủ nghiêng theo ngón tay. Chỉ chạy khi có thao tác, bật/tắt trong Cài đặt.
 - **Trang chủ "Velo Warp":** nền chiều sâu, hào quang và mưa sao băng vẽ trực tiếp, chữ VELO dạng vector. Hiệu ứng tự dừng khi tiết kiệm pin.
 - **Chuyển động đồng bộ** cho mọi lớp giao diện, có ba mức Đầy đủ / Giảm / Tắt. Giao diện Sáng / Tối / Theo hệ thống.
 - **Menu dạng lưới**, chạm vào phần tử để ẩn nó khỏi trang, tìm trong trang, chế độ xem trang cho máy tính.

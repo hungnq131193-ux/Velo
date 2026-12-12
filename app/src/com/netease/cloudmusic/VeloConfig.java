@@ -273,6 +273,17 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_PAGE_TINT, on).apply();
     }
 
+    private static final String KEY_PHOTON_FX = "photon_fx_v113";
+
+    /** "Hiệu ứng ánh sáng động": light that answers touches, swipes, typing and page loads (1.1.3). */
+    public static boolean isPhotonFx(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_PHOTON_FX, true);
+    }
+
+    public static void setPhotonFx(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_PHOTON_FX, on).apply();
+    }
+
     public static int getToolbarPositionIndex(Context ctx) {
         return getToolbarLayout(ctx);
     }

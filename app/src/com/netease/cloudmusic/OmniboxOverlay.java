@@ -178,6 +178,9 @@ public final class OmniboxOverlay extends LinearLayout {
             @Override
             public void afterTextChanged(Editable s) {
                 String q = s != null ? s.toString() : "";
+                if (pillLight != null && getVisibility() == VISIBLE && !q.isEmpty()) {
+                    pillLight.pulse();
+                }
                 refreshActionIcon(q);
                 updateSuggestions(q);
             }
@@ -191,11 +194,38 @@ public final class OmniboxOverlay extends LinearLayout {
         topHeader.setBackgroundColor(VeloTheme.toolbarBg(ctx, incognito));
         dividerLine.setBackgroundColor(VeloTheme.divider(ctx, incognito));
         pillBox.setBackground(VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 21f, 0, 0));
+        applyPillLight(ctx);
         backBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.BACK, 21, VeloTheme.textPrimary(ctx, incognito)));
         inputField.setTextColor(VeloTheme.textPrimary(ctx, incognito));
         inputField.setHintTextColor(VeloTheme.textSecondary(ctx, incognito));
         CharSequence cur = inputField.getText();
         refreshActionIcon(cur != null ? cur.toString() : "");
+    }
+
+    private VeloActionLight.OrbitBorder pillLight;
+    /** Colour of the light: the current page's tint (softened), else the theme accent. */
+    private int lightTint = 0;
+
+    /** Photon edge sweep around the input pill (rebuilt with the theme; null when the setting is off). */
+    private void applyPillLight(Context ctx) {
+        boolean dark = VeloTheme.isDark(ctx, incognito);
+        if (!VeloActionLight.enabled(ctx)) {
+            pillLight = null;
+            pillBox.setForeground(null);
+            return;
+        }
+        int c = VeloMotionSpec.photonTone(lightTint, VeloTheme.accent(ctx, incognito), dark);
+        if (pillLight == null) {
+            pillLight = new VeloActionLight.OrbitBorder(ctx, 21f, c, dark, dark);
+        } else {
+            pillLight.setColor(c);
+        }
+        pillBox.setForeground(pillLight);
+    }
+
+    /** Page colour for the light ring (0 = theme accent); set before {@link #show}. */
+    public void setLightTint(int tint) {
+        lightTint = tint;
     }
 
     public static boolean shouldShowCurrentPageQuickRow(String activeUrl, String typedQuery) {
@@ -307,6 +337,11 @@ public final class OmniboxOverlay extends LinearLayout {
         boolean wasVisible = getVisibility() == VISIBLE;
         if (!wasVisible) {
             applyTheme();
+        } else {
+            applyPillLight(getContext());
+        }
+        if (pillLight != null) {
+            pillLight.surge();
         }
         boolean realPage = currentUrl != null
                 && (currentUrl.startsWith("http://") || currentUrl.startsWith("https://"));
@@ -395,6 +430,9 @@ public final class OmniboxOverlay extends LinearLayout {
             return;
         }
         hideKeyboard();
+        if (pillLight != null) {
+            pillLight.surge();
+        }
         animateOut();
         if (listener != null) {
             listener.onSubmitInput(text);
