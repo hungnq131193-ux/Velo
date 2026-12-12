@@ -10,7 +10,11 @@ Mỗi phần nằm trong một lớp riêng; màn hình trình duyệt chỉ gh�
 | Lớp | Việc |
 | --- | --- |
 | `BarsAutoHider` | Tự ẩn / hiện thanh địa chỉ và thanh công cụ khi cuộn |
-| `ToolbarSwipeController` | Vuốt ngang trên thanh để đổi tab |
+| `ToolbarSwipeController` | Cử chỉ bắt đầu trên thanh: vuốt ngang → `TabCarousel`, vuốt khỏi mép thanh → `TabStrip` |
+| `TabCarousel` | (1.1.4) Băng chuyền đổi tab: trang đi 1:1 theo ngón tay, ảnh tab bên cạnh vẽ trong overlay, spring khi thả; đổi tab thật dưới tấm phủ cùng ảnh |
+| `TabStrip` | (1.1.4) Dải ảnh tab: rê ngón chọn, thả để mở; chỉ thêm vào màn hình khi đang mở |
+| `CapsuleBar` | (1.1.4) Các phần tự vẽ của thanh địa chỉ: chấm vị trí tab, viền tiến trình (`Ring`), biểu tượng trang (`Badge`), ô đọc thu gọn (`Island`) |
+| `PlusMenu` | (1.1.4) Menu khi giữ nút +: giữ‑rê‑thả hoặc chạm |
 | `PageTintController` + `PageTint` | Màu thanh theo trang (theme-color, đầu trang, nền trang), chuyển màu mượt |
 | `VeloYoutubeHd` | Chất lượng YouTube (tối đa theo Cài đặt, dữ liệu di động 720p) |
 | `VeloWordmark` | Chữ VELO dạng vector từ `assets/velo_wordmark.svg` cho trang chủ |
@@ -39,6 +43,12 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - Một lớp chỉ xin khung hình tiếp (`invalidateSelf`) khi ánh sáng còn đang tắt dần; tách khỏi cửa sổ là mất callback nên vòng vẽ tự dừng. Không timer, không animator chạy tự do.
 - Toán thời gian (attack 100 ms / decay 340 ms, vòng 420 ms, ánh kim 650 ms, sóng 520 ms…) nằm trong `VeloMotionSpec` để test trên JVM.
 - Chỉ chạy khi bật "Hiệu ứng ánh sáng động" và chuyển động ở mức Đầy đủ (`VeloActionLight.enabled`). Màu sáng lấy từ màu trang qua `VeloMotionSpec.photonTone` (giữ sắc độ, giới hạn độ bão hòa/độ sáng).
+
+## Capsule Bar và băng chuyền tab (1.1.4)
+
+- Thanh tiến trình tải vẫn là `ProgressBar` (mọi lời gọi `VeloMotion.progressTo` giữ nguyên); nó được đặt chồng lên ô địa chỉ trong `capsuleFrame` với drawable `CapsuleBar.Ring`, nhận `setLevel` và vẽ đoạn viền tương ứng. Ở chế độ YouTube nó trở lại thành dải 2dp với tia laser.
+- Băng chuyền không thêm view: khung trang (`viewportContainer`) được dịch và thu nhỏ, bo góc bằng outline; tab bên cạnh là `TabCarousel.Peek` trong overlay của cột thanh. Khi thả, spring (`VeloMotionSpec.springStep`, dừng ngay khi chạm đích bằng `carouselClamp`) chạy bằng `postOnAnimation`; tới nơi thì `switchToTab` chạy với `carouselCommitting` (chỉ phủ ảnh tab cho tới khi WebView vẽ xong, không slipstream, không gleam).
+- Toán cử chỉ (ngưỡng, quyết định chuyển, spring, ánh xạ dải tab, cửa sổ chấm) nằm trong `VeloMotionSpec` và được test trên JVM (`Velo114FeaturesTest`).
 
 ## Quy tắc khi thêm tính năng
 

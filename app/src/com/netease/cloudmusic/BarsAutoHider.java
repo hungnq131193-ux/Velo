@@ -37,6 +37,9 @@ final class BarsAutoHider {
 
         /** The Back button rests dimmed while disabled. */
         View backButton();
+
+        /** The bars finished hiding (true) or start showing again (false): the reading island follows. */
+        void onBarsHidden(boolean hidden);
     }
 
     private final Context ctx;
@@ -58,6 +61,11 @@ final class BarsAutoHider {
 
     boolean isHidden() {
         return hidden;
+    }
+
+    /** While hidden: the bottom bar is the one that went away (the island sits at the bottom). */
+    boolean bottomHidden() {
+        return bottomHidden;
     }
 
     /** WebView scroll (main document). */
@@ -170,6 +178,7 @@ final class BarsAutoHider {
                 for (View v : below) {
                     v.setTranslationY(0f);
                 }
+                host.onBarsHidden(true);
             }
         };
         if (d <= 0) {
@@ -205,6 +214,7 @@ final class BarsAutoHider {
         final LinearLayout bottomBar = host.bottomBar();
         final boolean top = topHidden;
         final boolean bottom = bottomHidden && bottomBar != null;
+        host.onBarsHidden(false);
         topHidden = false;
         bottomHidden = false;
         final List<View> below = top ? viewsBelowTopBar() : new ArrayList<View>();
