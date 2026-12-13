@@ -25,6 +25,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **Ánh sáng hành động:** viền thanh địa chỉ sáng theo nhịp gõ, tia tải trang kiểu laser, mép màn hình sáng khi vuốt đổi tab, lõi sáng khi kéo làm mới, ánh sáng trên trang chủ nghiêng theo ngón tay. Chỉ chạy khi có thao tác, bật/tắt trong Cài đặt.
 - **Trang chủ "Velo Warp":** nền chiều sâu, hào quang và mưa sao băng vẽ trực tiếp, chữ VELO dạng vector. Hiệu ứng tự dừng khi tiết kiệm pin.
 - **Chuyển động đồng bộ** cho mọi lớp giao diện, có ba mức Đầy đủ / Giảm / Tắt. Giao diện Sáng / Tối / Theo hệ thống.
+- **Cài đặt dạng ngăn kéo:** bảy nhóm rõ ràng, mỗi nhóm ghi sẵn giá trị đang dùng; kéo xuống hoặc chạm để mở, chọn ngay tại chỗ bằng nút trượt, thẻ chọn và hình minh họa vị trí thanh. Ô tìm kiếm gõ không dấu vẫn ra.
 - **Menu dạng lưới**, chạm vào phần tử để ẩn nó khỏi trang, tìm trong trang, chế độ xem trang cho máy tính.
 
 ### Video và âm nhạc
@@ -165,4 +166,4 @@ Xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) trước khi sửa hoặc thêm
 
 ## Ủng hộ
 
-Nếu thấy Velo hữu ích, bạn có thể ủng hộ tác giả bằng nút **Ủng hộ** trên trang chủ hoặc trong Cài đặt (VietQR).
+Nếu thấy Velo hữu ích, bạn có thể ủng hộ tác giả bằng nút **Ủng hộ** trên trang chủ (VietQR).
