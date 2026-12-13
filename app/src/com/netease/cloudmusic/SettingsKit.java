@@ -80,7 +80,7 @@ final class SettingsKit {
         return t;
     }
 
-    private static LinearLayout textColumn(Context ctx, boolean incognito, String t, String s, TextView[] subOut) {
+    static LinearLayout textColumn(Context ctx, boolean incognito, String t, String s, TextView[] subOut) {
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
         col.addView(title(ctx, incognito, t));

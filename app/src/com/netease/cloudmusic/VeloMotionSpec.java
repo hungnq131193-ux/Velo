@@ -169,6 +169,27 @@ public final class VeloMotionSpec {
         return toIndex >= fromIndex ? 1 : -1;
     }
 
+    /**
+     * (1.1.6) Active tab index after the tab at {@code closed} is removed ({@code sizeAfter} tabs left):
+     * a tab on the left closing keeps the same tab in front; the front tab closing hands over to its
+     * right neighbour (or the new last tab).
+     */
+    public static int activeAfterClose(int active, int closed, int sizeAfter) {
+        if (sizeAfter <= 0) {
+            return 0;
+        }
+        int a = closed < active ? active - 1 : active;
+        return Math.max(0, Math.min(a, sizeAfter - 1));
+    }
+
+    /** (1.1.6) Island rim light: ‰ from the page → 0..1, negative (hidden) when unknown. */
+    public static float readFraction(int permille) {
+        if (permille < 0) {
+            return -1f;
+        }
+        return Math.min(1000, permille) / 1000f;
+    }
+
     /** Aura breathing phase (0..1..0 over one period) for an elapsed time; smooth cosine, never jumps. */
     public static float breathPhase(long elapsedMs, long periodMs) {
         if (periodMs <= 0) {

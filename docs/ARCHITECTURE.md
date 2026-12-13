@@ -66,3 +66,19 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 2. Không tạo `new Thread` / thread pool riêng: dùng `VeloExecutors` (bộ test kiểm tra điều này).
 3. Không đọc/ghi đĩa hay mạng trên luồng giao diện.
 4. Phần tính toán thuần (không cần Android) để dạng hàm `static` và viết test JVM trong `app/test`.
+
+## Bộ nhớ đệm & giao diện (1.1.6)
+
+| Module | Vai trò |
+|---|---|
+| `VeloCacheJanitor` | Tự dọn khi Velo vào nền (≤ 12 giờ/lần, `onStop`, không ẩn danh): tệp tạm tải xuống/OTA, `WebView.clearCache` khi bộ nhớ đệm vượt giới hạn theo dung lượng trống (48/128/256 MB), `WebStorage.deleteOrigin` cho trang ≥ 25 MB không mở 45 ngày (giữ cookie, tab mở, dấu trang, lối tắt, Google/YouTube; cần lịch sử dài hơn 45 ngày). Chính sách là hàm thuần (test JVM). |
+| `SettingsTank` | Bình chất lỏng đo bộ nhớ đệm trong Cài đặt: sóng + bọt khi mức đổi, rồi đứng yên (không vẽ thêm khung hình). |
+| `CapsuleBar.Island` | Vệt sáng tiến độ đọc chạy quanh viền đảo (`BARS_SCROLL_JS` gửi ‰ qua `__veloBars.p`, rAF). |
+| `TabSwitcherView` | Thẻ tab đang ngủ (`webView == null`): ảnh nhạt màu + nhãn "Đang ngủ". |
+| `VeloSiteRules` (1.1.6) | Thêm cỡ chữ (`textZoom`, 70–200 %) và lựa chọn Tối trang riêng cho từng trang (`darkOverride`), lưu theo tên miền đăng ký. |
+| `ReadingPositions` | "Đọc tiếp": ‰ đã đọc của mỗi trang (≤ 300 trang, ≤ 30 ngày), cuộn lại khi trang mở lại ở đầu. |
+| `ContinueWatching` | "Xem tiếp": video xem dở từ báo cáo media session (mỗi 15 s khi đang phát), hàng thẻ trên trang chủ. |
+| `MemoryGuard.shouldSleepIdleTab` | Tab tự ngủ sau 30 phút không dùng (khi chuyển tab và khi vào nền). |
+| `VeloUpdateManager` | OTA đối chiếu SHA-256 `digest` của tệp phát hành GitHub. |
+| `VeloXhrRelay.DIRECT_HOSTS` | Trang lớn không cần relay X-Requested-With: đi thẳng WebView. |
+

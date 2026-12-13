@@ -278,6 +278,8 @@ public final class VeloVideoScriptBuilder {
                 + "if(msT)clearTimeout(msT);msT=setTimeout(msReport,e.type==='pause'?350:120);}"
                 + "var MSEV=['play','playing','pause','ended','seeked','ratechange','durationchange','volumechange'];"
                 + "for(var mi=0;mi<MSEV.length;mi++)document.addEventListener(MSEV[mi],msEvent,true);"
+                // 1.1.6: while playing, a quiet report every 15 s ("Xem tiếp" keeps the place)
+                + "setInterval(function(){if(msEl&&!msEl.paused&&!document.hidden)msReport();},15000);"
                 + "function msBind(el){if(!el||el.__veloMs)return;el.__veloMs=1;for(var k=0;k<MSEV.length;k++)el.addEventListener(MSEV[k],msEvent);}"
                 + "try{var _mpl=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){if(!this.isConnected)msBind(this);return _mpl.apply(this,arguments);};}catch(e){}"
                 + "window.__veloMediaCmd=function(c,arg){var t=msEl;"

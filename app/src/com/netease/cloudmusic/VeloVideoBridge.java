@@ -77,6 +77,8 @@ public final class VeloVideoBridge {
         volatile String normPageKey = "";
         volatile long lastTouchUptimeMs = 0L;
         volatile boolean playing = false;
+        /** (1.1.6) Last media-session report said the playing element is muted (autoplay preview). */
+        volatile boolean mediaMuted = false;
         volatile boolean hasVideo = false;
         volatile boolean pipTransitionActive = false;
         volatile boolean jsSeekClaimed = false;
@@ -267,6 +269,7 @@ public final class VeloVideoBridge {
             if (!sameCleanedPage) {
                 boolean ytVideo = VeloYoutubeExtractor.isYoutubeUrl(newUrl);
                 setPlaying(webView, st, false);
+                st.mediaMuted = false;
                 st.hasVideo = ytVideo;
                 st.pipTransitionActive = false;
                 st.jsSeekClaimed = false;
@@ -481,6 +484,21 @@ public final class VeloVideoBridge {
     /** Screen stays on for fullscreen video or a video playing in the front tab, never otherwise. */
     public static boolean shouldKeepScreenOn(boolean fullscreenVideo, boolean frontTabVideoPlaying) {
         return fullscreenVideo || frontTabVideoPlaying;
+    }
+
+    /**
+     * (1.1.6) Muted inline videos (autoplay previews, looping backgrounds, feed clips) never hold the
+     * screen on: only fullscreen video or a playing video with sound does.
+     */
+    public static boolean shouldKeepScreenOn(boolean fullscreenVideo, boolean frontTabVideoPlaying,
+                                             boolean frontTabMuted) {
+        return fullscreenVideo || (frontTabVideoPlaying && !frontTabMuted);
+    }
+
+    /** A video plays in this tab and the last media report did not say it is muted. */
+    public static boolean isAudibleVideoPlaying(WebView webView) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        return st != null && st.playing && !st.mediaMuted;
     }
 
     /** Sets the tab's playing flag and tells the browser when it really changed. */
@@ -1421,12 +1439,18 @@ public final class VeloVideoBridge {
                     if (!JsBridgeGuard.canNotify(state.bridgeToken, token, webView.getUrl(), pageUrl)) {
                         return;
                     }
-                    if (state.callback != null && state.callback.isIncognito()) {
-                        return; // the media service lives in the main process only
-                    }
                     VeloMediaService.Info info = parseMediaSessionJson(json, pageUrl);
                     if (info == null) {
                         return;
+                    }
+                    if (state.mediaMuted != info.muted) {
+                        state.mediaMuted = info.muted;
+                        if (state.callback != null) {
+                            state.callback.onVideoPlayingChanged(webView, state.playing);
+                        }
+                    }
+                    if (state.callback != null && state.callback.isIncognito()) {
+                        return; // the media service lives in the main process only
                     }
                     if (info.muted) {
                         // Muted autoplay previews never get system media controls.
@@ -1437,6 +1461,11 @@ public final class VeloVideoBridge {
                         }
                     }
                     VeloMediaService.update(webView.getContext(), webView, info);
+                    // 1.1.6 "Xem tiếp": remember half-watched videos of the top page (never incognito: returned above)
+                    String top = info.muted ? null : webView.getUrl();
+                    ContinueWatching.record(webView.getContext(), top,
+                            !TextUtils.isEmpty(info.title) ? info.title : webView.getTitle(),
+                            info.positionSec, info.durationSec);
                 }
             });
         }

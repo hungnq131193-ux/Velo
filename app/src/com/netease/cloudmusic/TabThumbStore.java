@@ -71,8 +71,34 @@ final class TabThumbStore {
         save(ctx, tabId, bmp, ".t.jpg", true);
     }
 
-    static void saveFavicon(Context ctx, String tabId, Bitmap bmp) {
-        save(ctx, tabId, bmp, ".f.png", false);
+    /**
+     * (1.1.6) The icon file carries its site ({@link #faviconSuffix}): a tab that moved on to a site
+     * without an icon never gets the previous site's icon back after a restart.
+     */
+    static void saveFavicon(Context ctx, String tabId, String host, Bitmap bmp) {
+        String suffix = faviconSuffix(host);
+        if (suffix != null) {
+            save(ctx, tabId, bmp, suffix, false);
+        }
+    }
+
+    /** ".f-<hash of host>.png", or null without a host. */
+    static String faviconSuffix(String host) {
+        if (host == null || host.isEmpty()) {
+            return null;
+        }
+        return ".f-" + Integer.toHexString(host.toLowerCase(java.util.Locale.US).hashCode()) + ".png";
+    }
+
+    /** True for the stored icon files of {@code stem} other than {@code keep} (older sites, 1.1.5 names). */
+    static boolean isStaleFavicon(String fileName, String stem, String keep) {
+        return fileName != null && fileName.startsWith(stem + ".f") && !fileName.equals(keep)
+                && !fileName.endsWith(".tmp");
+    }
+
+    /** Removes every stored file of tabs that are gone (closed tab, closed all). */
+    static void forget(Context ctx, Collection<String> liveIds) {
+        prune(ctx, liveIds);
     }
 
     private static void save(Context ctx, String tabId, Bitmap bmp, final String suffix, final boolean lossy) {
@@ -111,18 +137,36 @@ final class TabThumbStore {
                 }
                 if (!tmp.renameTo(out)) {
                     VeloLog.w("TabThumbStore", "rename failed", null);
+                    return;
+                }
+                if (!lossy) {
+                    File[] old = d.listFiles();
+                    if (old != null) {
+                        for (File f : old) {
+                            if (isStaleFavicon(f.getName(), stem, out.getName()) && !f.delete()) {
+                                VeloLog.w("TabThumbStore", "old icon left behind", null);
+                            }
+                        }
+                    }
                 }
             }
         });
     }
 
-    /** Reads the stored preview + icon of each tab id; {@code cb} runs once per id that has something. */
-    static void load(Context ctx, final Collection<String> tabIds, final Loaded cb) {
-        if (ctx == null || tabIds == null || tabIds.isEmpty() || cb == null) {
+    /**
+     * Reads the stored preview + icon of each tab (id → current host; the icon only when it was saved
+     * for that host); {@code cb} runs once per id that has something.
+     */
+    static void load(Context ctx, final java.util.Map<String, String> tabHosts, final Loaded cb) {
+        if (ctx == null || tabHosts == null || tabHosts.isEmpty() || cb == null) {
             return;
         }
         final Context app = ctx.getApplicationContext();
-        final String[] ids = tabIds.toArray(new String[0]);
+        final String[] ids = tabHosts.keySet().toArray(new String[0]);
+        final String[] favSuffix = new String[ids.length];
+        for (int i = 0; i < ids.length; i++) {
+            favSuffix[i] = faviconSuffix(tabHosts.get(ids[i]));
+        }
         VeloExecutors.io(new Runnable() {
             @Override
             public void run() {
@@ -130,13 +174,14 @@ final class TabThumbStore {
                 if (!d.isDirectory()) {
                     return;
                 }
-                for (final String id : ids) {
+                for (int i = 0; i < ids.length; i++) {
+                    final String id = ids[i];
                     String stem = safeName(id);
                     if (stem == null) {
                         continue;
                     }
                     final Bitmap thumb = decode(new File(d, stem + ".t.jpg"), true);
-                    final Bitmap fav = decode(new File(d, stem + ".f.png"), false);
+                    final Bitmap fav = favSuffix[i] == null ? null : decode(new File(d, stem + favSuffix[i]), false);
                     if (thumb == null && fav == null) {
                         continue;
                     }
