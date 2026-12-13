@@ -169,7 +169,8 @@ final class SettingsMirror extends View {
     // ---- auto-hide demo: bars fold into the island and come back, only while on screen
 
     private void updateLoop() {
-        boolean want = state.autoHide && isAttachedToWindow() && VeloMotion.enabled(getContext());
+        boolean want = state.autoHide && isAttachedToWindow() && getWindowVisibility() == VISIBLE
+                && VeloMotion.enabled(getContext());
         if (!want) {
             if (loop != null) {
                 loop.cancel();
@@ -219,6 +220,13 @@ final class SettingsMirror extends View {
             morph = null;
         }
         super.onDetachedFromWindow();
+    }
+
+    /** 1.1.6: the demo loop stops while Settings sits in the background (no frames for nobody). */
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        updateLoop();
     }
 
     @Override

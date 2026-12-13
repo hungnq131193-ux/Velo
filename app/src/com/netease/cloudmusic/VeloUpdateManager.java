@@ -56,6 +56,8 @@ public final class VeloUpdateManager {
         public final String downloadUrl;
         public final long apkSizeBytes;
         public final boolean hasUpdate;
+        /** (1.1.6) Lower-case hex SHA-256 GitHub publishes for the APK ("digest"), or "" if none. */
+        public String sha256 = "";
 
         public ReleaseInfo(String version, String tagName, String releaseNotes, String htmlUrl,
                            String apkName, String downloadUrl, long apkSizeBytes, boolean hasUpdate) {
@@ -168,10 +170,12 @@ public final class VeloUpdateManager {
         String chosenApkName = "";
         String chosenApkUrl = null;
         long chosenApkSize = -1L;
+        String chosenApkDigest = "";
 
         String curAssetName = "";
         String curAssetUrl = "";
         long curAssetSize = -1L;
+        String curAssetDigest = "";
 
         int len = json.length();
         int i = 0;
@@ -192,6 +196,7 @@ public final class VeloUpdateManager {
                     curAssetName = "";
                     curAssetUrl = "";
                     curAssetSize = -1L;
+                    curAssetDigest = "";
                 }
                 i++;
                 continue;
@@ -203,6 +208,7 @@ public final class VeloUpdateManager {
                         chosenApkName = curAssetName;
                         chosenApkUrl = curAssetUrl;
                         chosenApkSize = curAssetSize;
+                        chosenApkDigest = curAssetDigest;
                     }
                 }
                 objDepth = Math.max(0, objDepth - 1);
@@ -255,6 +261,7 @@ public final class VeloUpdateManager {
                         i = vp[0];
                         if ("name".equals(token)) curAssetName = val;
                         else if ("browser_download_url".equals(token)) curAssetUrl = val;
+                        else if ("digest".equals(token)) curAssetDigest = sha256FromDigest(val);
                         else if ("size".equals(token)) {
                             try {
                                 curAssetSize = Long.parseLong(val);
@@ -275,8 +282,57 @@ public final class VeloUpdateManager {
         }
         String normLatest = normalizeVersion(tagName);
         boolean newer = chosenApkUrl != null && compareVersions(currentVersion, normLatest) < 0;
-        return new ReleaseInfo(normLatest, tagName, body, htmlUrl, chosenApkName,
+        ReleaseInfo ri = new ReleaseInfo(normLatest, tagName, body, htmlUrl, chosenApkName,
                 chosenApkUrl, chosenApkSize, newer);
+        ri.sha256 = chosenApkDigest;
+        return ri;
+    }
+
+    /** "sha256:ABCD…" (64 hex) → "abcd…"; anything else → "" (older releases carry no digest). */
+    static String sha256FromDigest(String digest) {
+        if (digest == null) {
+            return "";
+        }
+        String d = digest.trim().toLowerCase(Locale.ROOT);
+        if (!d.startsWith("sha256:")) {
+            return "";
+        }
+        String hex = d.substring(7);
+        if (hex.length() != 64) {
+            return "";
+        }
+        for (int k = 0; k < hex.length(); k++) {
+            char ch = hex.charAt(k);
+            if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+                return "";
+            }
+        }
+        return hex;
+    }
+
+    /** SHA-256 of a file as lower-case hex, or "" when it cannot be read. */
+    static String sha256Hex(File f) {
+        try (InputStream in = new java.io.FileInputStream(f)) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[16384];
+            int r;
+            while ((r = in.read(buf)) != -1) {
+                md.update(buf, 0, r);
+            }
+            StringBuilder b = new StringBuilder(64);
+            for (byte x : md.digest()) {
+                b.append(Character.forDigit((x >> 4) & 0xF, 16)).append(Character.forDigit(x & 0xF, 16));
+            }
+            return b.toString();
+        } catch (IOException | java.security.NoSuchAlgorithmException e) {
+            VeloLog.w(TAG, "OTA hash failed", e);
+            return "";
+        }
+    }
+
+    /** No published digest: size + archive checks only (as before). Published: it must match. */
+    static boolean digestMatches(String expectedHex, String actualHex) {
+        return expectedHex == null || expectedHex.isEmpty() || expectedHex.equals(actualHex);
     }
 
     private static int skipWs(String s, int idx) {
@@ -817,6 +873,14 @@ public final class VeloUpdateManager {
                         VeloLog.i(TAG, "Replacing previous OTA APK");
                     }
                     ok = partFile.renameTo(targetFile) && isValidDownloadedApkFile(targetFile, info.apkSizeBytes);
+                    // 1.1.6: the file must be exactly the one GitHub published (broken / swapped download)
+                    if (ok && !digestMatches(info.sha256, sha256Hex(targetFile))) {
+                        VeloLog.i(TAG, "OTA APK SHA-256 mismatch");
+                        ok = false;
+                        if (!targetFile.delete()) {
+                            VeloLog.i(TAG, "Mismatched OTA APK left behind");
+                        }
+                    }
                 }
                 if (!ok && partFile.exists() && !partFile.delete()) {
                     VeloLog.i(TAG, "Cleaned partial OTA file");

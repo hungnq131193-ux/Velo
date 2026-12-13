@@ -118,4 +118,133 @@ public final class VeloSiteRules {
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
+
+    // ------------------------------------------------------------------ 1.1.6: text size + dark per site
+
+    private static final String KEY_ZOOM = "text_zoom_sites_v116";
+    private static final String KEY_DARK = "dark_sites_v116";
+    static final int ZOOM_MIN = 70;
+    static final int ZOOM_MAX = 200;
+    static final int ZOOM_STEP = 10;
+    private static java.util.Map<String, Integer> zoom;
+    private static java.util.Map<String, Integer> dark;
+
+    /** Text size (%) for the site, 100 = page default. */
+    public static int textZoom(Context ctx, String url) {
+        loadExtra(ctx);
+        Integer z = zoom.get(siteKey(url));
+        return z == null ? 100 : clampZoom(z);
+    }
+
+    static int clampZoom(int z) {
+        return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+    }
+
+    /** One step bigger (+1) or smaller (-1) from {@code cur}, on the 10 % grid. */
+    static int stepZoom(int cur, int dir) {
+        int base = Math.round(cur / (float) ZOOM_STEP) * ZOOM_STEP;
+        return clampZoom(base + (dir > 0 ? ZOOM_STEP : -ZOOM_STEP));
+    }
+
+    public static void setTextZoom(Context ctx, String url, int z, boolean incognito) {
+        loadExtra(ctx);
+        String k = siteKey(url);
+        if (k.isEmpty()) {
+            return;
+        }
+        if (z == 100) {
+            zoom.remove(k);
+        } else if (zoom.size() < MAX_SITES || zoom.containsKey(k)) {
+            zoom.put(k, clampZoom(z));
+        }
+        if (!incognito) {
+            saveMap(ctx, KEY_ZOOM, zoom);
+        }
+    }
+
+    /** Dark choice made for this site only: TRUE / FALSE, or null to follow "Làm tối trang web". */
+    public static Boolean darkOverride(Context ctx, String url) {
+        loadExtra(ctx);
+        Integer v = dark.get(siteKey(url));
+        return v == null ? null : Boolean.valueOf(v != 0);
+    }
+
+    /** The site's dark state: its own choice, else the global setting. */
+    static boolean effectiveDark(Boolean override, boolean global) {
+        return override != null ? override.booleanValue() : global;
+    }
+
+    /** Stores {@code on} for the site; equal to the global setting = no override kept. */
+    public static void setDark(Context ctx, String url, boolean on, boolean global, boolean incognito) {
+        loadExtra(ctx);
+        String k = siteKey(url);
+        if (k.isEmpty()) {
+            return;
+        }
+        if (on == global) {
+            dark.remove(k);
+        } else if (dark.size() < MAX_SITES || dark.containsKey(k)) {
+            dark.put(k, on ? 1 : 0);
+        }
+        if (!incognito) {
+            saveMap(ctx, KEY_DARK, dark);
+        }
+    }
+
+    /** "site=value" entries → map (broken entries skipped). */
+    static java.util.Map<String, Integer> parseMap(Set<String> entries) {
+        java.util.Map<String, Integer> out = new java.util.HashMap<String, Integer>();
+        if (entries == null) {
+            return out;
+        }
+        for (String e : entries) {
+            int eq = e == null ? -1 : e.lastIndexOf('=');
+            if (eq <= 0) {
+                continue;
+            }
+            try {
+                out.put(e.substring(0, eq), Integer.parseInt(e.substring(eq + 1)));
+            } catch (NumberFormatException ex) {
+                VeloLog.w("VeloSiteRules", "bad site entry", ex);
+            }
+        }
+        return out;
+    }
+
+    static Set<String> toEntries(java.util.Map<String, Integer> m) {
+        Set<String> out = new HashSet<String>();
+        for (java.util.Map.Entry<String, Integer> e : m.entrySet()) {
+            out.add(e.getKey() + "=" + e.getValue());
+        }
+        return out;
+    }
+
+    static synchronized void resetExtraForTest() {
+        zoom = new java.util.HashMap<String, Integer>();
+        dark = new java.util.HashMap<String, Integer>();
+    }
+
+    private static synchronized void loadExtra(Context ctx) {
+        if (zoom != null && dark != null) {
+            return;
+        }
+        if (ctx == null) {
+            if (zoom == null) zoom = new java.util.HashMap<String, Integer>();
+            if (dark == null) dark = new java.util.HashMap<String, Integer>();
+            return;
+        }
+        SharedPreferences p = prefs(ctx);
+        if (zoom == null) {
+            zoom = parseMap(p.getStringSet(KEY_ZOOM, Collections.<String>emptySet()));
+        }
+        if (dark == null) {
+            dark = parseMap(p.getStringSet(KEY_DARK, Collections.<String>emptySet()));
+        }
+    }
+
+    private static void saveMap(Context ctx, String key, java.util.Map<String, Integer> m) {
+        if (ctx != null) {
+            prefs(ctx).edit().putStringSet(key, toEntries(m)).apply();
+        }
+    }
 }

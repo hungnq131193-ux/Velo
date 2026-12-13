@@ -284,6 +284,17 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_PAGE_TINT, on).apply();
     }
 
+    private static final String KEY_TAB_SLEEP = "tab_sleep_v116";
+
+    /** (1.1.6) Tabs left alone for 30 minutes fall asleep (their page is released, history kept). */
+    public static boolean isTabSleep(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_TAB_SLEEP, true);
+    }
+
+    public static void setTabSleep(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_TAB_SLEEP, on).apply();
+    }
+
     private static final String KEY_PHOTON_FX = "photon_fx_v113";
 
     /** "Hiệu ứng ánh sáng động": light that answers touches, swipes, typing and page loads (1.1.3). */

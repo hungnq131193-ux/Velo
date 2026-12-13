@@ -201,6 +201,12 @@ public final class VeloMediaService extends Service {
         }
     }
 
+    /** (1.1.6) Any page plays (or just paused) media through the system controls. */
+    public static boolean isAnyActive() {
+        Info i = current;
+        return i != null && (i.playing || inPauseGrace(lastPlayingAtElapsed, SystemClock.elapsedRealtime()));
+    }
+
     /** True while this WebView's page is playing audible media (video or audio-only). */
     public static boolean isPlayingIn(WebView webView) {
         Info i = current;

@@ -85,7 +85,8 @@ public final class NewTabPageView extends ScrollView {
                 + "|" + VeloGoogleSyncManager.getAccountEmail(ctx)
                 + "|" + BrowserStorage.generation("velo_shortcuts.tsv")
                 + "|" + VeloDnsVpnService.getSecureDnsSubtitle(ctx)
-                + "|" + getResources().getConfiguration().screenWidthDp;
+                + "|" + getResources().getConfiguration().screenWidthDp
+                + "|" + ContinueWatching.signature(ctx);
     }
 
     /** Rebuilds only when something shown on the page changed; otherwise just refreshes the counter. */
@@ -260,6 +261,15 @@ public final class NewTabPageView extends ScrollView {
 
         container.addView(buildSearchCapsule(ctx, dark));
 
+        // 1.1.6 "Xem tiếp": half-watched videos, one swipeable row
+        View cw = buildContinueWatching(ctx, dark);
+        if (cw != null) {
+            LinearLayout.LayoutParams cwlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cwlp.topMargin = VeloTheme.dp(ctx, 18);
+            container.addView(cw, cwlp);
+        }
+
         // Shortcuts card: 4x2 squircle tiles
         List<BrowserStorage.ShortcutItem> items = storage != null
                 ? storage.loadShortcuts() : new ArrayList<BrowserStorage.ShortcutItem>();
@@ -379,6 +389,102 @@ public final class NewTabPageView extends ScrollView {
     }
 
     private static final int STATUS_VALUE_TAG = 0x7f0b1002;
+
+    /** (1.1.6) "Xem tiếp" row, or null when nothing is half-watched. */
+    private View buildContinueWatching(final Context ctx, boolean dark) {
+        List<ContinueWatching.Entry> list = ContinueWatching.list(ctx);
+        if (list.isEmpty()) {
+            return null;
+        }
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView head = VeloTheme.text(ctx, "Xem tiếp", 15f, VeloTheme.textPrimary(ctx, false), true);
+        head.setCompoundDrawablesWithIntrinsicBounds(
+                VeloIcons.stroke(ctx, VeloIcons.PLAY, 16, VeloTheme.accent(ctx, false)), null, null, null);
+        head.setCompoundDrawablePadding(VeloTheme.dp(ctx, 6));
+        head.setPadding(VeloTheme.dp(ctx, 4), 0, 0, VeloTheme.dp(ctx, 8));
+        box.addView(head);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(ctx);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setClipToPadding(false);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < list.size(); i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 228),
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) {
+                lp.leftMargin = VeloTheme.dp(ctx, 10);
+            }
+            row.addView(watchCard(ctx, dark, list.get(i)), lp);
+        }
+        hs.addView(row);
+        box.addView(hs);
+        return box;
+    }
+
+    private View watchCard(final Context ctx, boolean dark, final ContinueWatching.Entry e) {
+        String host = UrlClassifier.extractHost(e.url);
+        int color = VeloMotionSpec.badgeColor(host);
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 11), VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 12));
+        card.setBackground(VeloTheme.ripple(ctx, VeloTheme.surface(ctx, false), 18f, dark));
+        if (dark) {
+            card.setForeground(VeloActionLight.rim(ctx, 18f, true));
+        }
+        LinearLayout top = new LinearLayout(ctx);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView badge = new ImageView(ctx);
+        badge.setImageDrawable(new CapsuleBar.Badge(ctx, null, VeloMotionSpec.badgeLetter(host), color, dark));
+        top.addView(badge, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 22), VeloTheme.dp(ctx, 22)));
+        TextView site = VeloTheme.text(ctx, UrlClassifier.formatDisplayHost(e.url) + " · " + ContinueWatching.remaining(e),
+                11.5f, VeloTheme.textSecondary(ctx, false), false);
+        site.setSingleLine(true);
+        site.setEllipsize(TextUtils.TruncateAt.END);
+        site.setPadding(VeloTheme.dp(ctx, 8), 0, 0, 0);
+        top.addView(site, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(top);
+        TextView title = VeloTheme.text(ctx, TextUtils.isEmpty(e.title) ? UrlClassifier.formatDisplayHost(e.url) : e.title,
+                13.5f, VeloTheme.textPrimary(ctx, false), true);
+        title.setMaxLines(2);
+        title.setMinLines(2);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setPadding(0, VeloTheme.dp(ctx, 8), 0, VeloTheme.dp(ctx, 10));
+        card.addView(title);
+        // progress: a thin bar in the site's colour
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackground(VeloTheme.rounded(ctx, dark ? 0x26FFFFFF : 0x1A000000, 3f, 0, 0));
+        bar.setClipToOutline(true);
+        float p = Math.max(0.03f, e.progress());
+        View fill = new View(ctx);
+        fill.setBackground(VeloTheme.rounded(ctx, color, 3f, 0, 0));
+        bar.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, p));
+        bar.addView(new View(ctx), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - p));
+        card.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, VeloTheme.dp(ctx, 4)));
+        card.setContentDescription("Xem tiếp " + title.getText() + ", " + ContinueWatching.remaining(e));
+        card.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) {
+                    listener.onOpenUrl(ContinueWatching.resumeUrl(e));
+                }
+            }
+        });
+        card.setOnLongClickListener(new OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                ContinueWatching.remove(ctx, e.key);
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                android.widget.Toast.makeText(ctx, "Đã bỏ khỏi Xem tiếp", android.widget.Toast.LENGTH_SHORT).show();
+                rebuild();
+                return true;
+            }
+        });
+        VeloMotion.pressFeedback(card);
+        return card;
+    }
 
     private void buildIncognitoBody(Context ctx, boolean dark) {
         ImageView hat = new ImageView(ctx);

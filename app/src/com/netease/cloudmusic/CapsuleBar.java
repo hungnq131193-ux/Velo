@@ -366,6 +366,14 @@ final class CapsuleBar {
         private final GradientDrawable bg = new GradientDrawable();
         private String host = "";
         private String position = "";
+        /** (1.1.6) Reading progress 0..1 drawn as a light running round the rim; < 0 = unknown. */
+        private float progress = -1f;
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path rimPath = new android.graphics.Path();
+        private final android.graphics.Path rimPart = new android.graphics.Path();
+        private final android.graphics.PathMeasure rimMeasure = new android.graphics.PathMeasure();
+        private float rimLen;
 
         Island(Context ctx) {
             super(ctx);
@@ -378,10 +386,51 @@ final class CapsuleBar {
             setElevation(3f * density);
             setClickable(true);
             setFocusable(true);
+            rimPaint.setStyle(Paint.Style.STROKE);
+            rimPaint.setStrokeWidth(2f * density);
+            rimPaint.setStrokeCap(Paint.Cap.ROUND);
+            rimTrack.setStyle(Paint.Style.STROKE);
+            rimTrack.setStrokeWidth(2f * density);
+        }
+
+        /** Reading progress of the page (0..1), or a negative value to hide the rim light. */
+        void setProgress(float p) {
+            float v = p < 0f ? -1f : Math.min(1f, p);
+            if (Math.abs(v - progress) >= 0.004f || (v < 0f) != (progress < 0f)) {
+                progress = v;
+                invalidate();
+            }
+        }
+
+        float progress() {
+            return progress;
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            float in = 1f * density;
+            float r = Math.min(14f * density, h / 2f) - in;
+            // starts at the top centre and runs clockwise round the pill
+            rimPath.reset();
+            float cx = w / 2f;
+            rimPath.moveTo(cx, in);
+            rimPath.lineTo(w - in - r, in);
+            rimPath.arcTo(new android.graphics.RectF(w - in - 2 * r, in, w - in, in + 2 * r), -90f, 90f);
+            rimPath.lineTo(w - in, h - in - r);
+            rimPath.arcTo(new android.graphics.RectF(w - in - 2 * r, h - in - 2 * r, w - in, h - in), 0f, 90f);
+            rimPath.lineTo(in + r, h - in);
+            rimPath.arcTo(new android.graphics.RectF(in, h - in - 2 * r, in + 2 * r, h - in), 90f, 90f);
+            rimPath.lineTo(in, in + r);
+            rimPath.arcTo(new android.graphics.RectF(in, in, in + 2 * r, in + 2 * r), 180f, 90f);
+            rimPath.lineTo(cx, in);
+            rimMeasure.setPath(rimPath, false);
+            rimLen = rimMeasure.getLength();
         }
 
         void setColors(int fillColor, int textColor) {
             bg.setColor(fillColor);
+            rimTrack.setColor(alpha(textColor, 0x22));
             text.setColor(textColor);
             dim.setColor(alpha(textColor, 0xA6));
             invalidate();
@@ -391,6 +440,7 @@ final class CapsuleBar {
             String h = host != null ? host : "";
             String p = count > 1 ? " · " + (index + 1) + "/" + count : "";
             dotPaint.setColor(dotColor);
+            rimPaint.setColor(dotColor);
             setContentDescription(h.isEmpty() ? "Hiện thanh địa chỉ" : h + ", hiện thanh địa chỉ");
             if (!h.equals(this.host) || !p.equals(this.position)) {
                 this.host = h;
@@ -437,6 +487,13 @@ final class CapsuleBar {
             }
             if (!position.isEmpty()) {
                 canvas.drawText(position, x + hw, base, dim);
+            }
+            if (progress >= 0f && rimLen > 0f) {
+                canvas.drawPath(rimPath, rimTrack);
+                rimPart.rewind();
+                float end = Math.max(rimPaint.getStrokeWidth(), rimLen * progress);
+                rimMeasure.getSegment(0f, end, rimPart, true);
+                canvas.drawPath(rimPart, rimPaint);
             }
         }
     }

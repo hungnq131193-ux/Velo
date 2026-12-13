@@ -69,4 +69,18 @@ public final class MemoryGuard {
         }
         return Math.min(normalMax, pressureBudget);
     }
+
+    /** (1.1.6) A background tab left alone this long falls asleep. */
+    public static final long TAB_IDLE_SLEEP_MS = 30L * 60L * 1000L;
+
+    /**
+     * (1.1.6) Smart tab sleep: a live tab that is not in front, not loading, not playing and was last
+     * used {@link #TAB_IDLE_SLEEP_MS} ago gives its page back. Unknown use time (0) never sleeps.
+     */
+    public static boolean shouldSleepIdleTab(boolean active, boolean live, boolean awake, long lastUsedMs, long nowMs) {
+        if (active || !live || awake || lastUsedMs <= 0L) {
+            return false;
+        }
+        return nowMs - lastUsedMs >= TAB_IDLE_SLEEP_MS;
+    }
 }

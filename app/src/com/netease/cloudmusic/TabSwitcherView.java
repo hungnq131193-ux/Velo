@@ -31,6 +31,8 @@ public final class TabSwitcherView extends LinearLayout {
         public final int tint;
         /** Site icon (may be null): shown in the card header and on the placeholder. */
         public final Bitmap favicon;
+        /** (1.1.6) The tab's page is asleep (released to save memory): muted preview + moon badge. */
+        public boolean sleeping;
 
         public TabCardModel(int index, String title, String url, Bitmap thumbnail, boolean selected) {
             this(String.valueOf(index), index, title, url, thumbnail, 0L, selected);
@@ -236,8 +238,109 @@ public final class TabSwitcherView extends LinearLayout {
         lt.setAnimator(android.animation.LayoutTransition.APPEARING, null);
         lt.setAnimator(android.animation.LayoutTransition.DISAPPEARING, null);
         grid.setLayoutTransition(lt);
-        scroll.addView(grid);
+        // 1.1.6: "Tìm tab" field at the top of the list (shown from 4 tabs), filters as you type
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(VERTICAL);
+        searchField = new android.widget.EditText(ctx);
+        searchField.setSingleLine(true);
+        searchField.setHint("Tìm tab theo tên hoặc địa chỉ");
+        searchField.setTextSize(14f);
+        searchField.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        searchField.setCompoundDrawablePadding(VeloTheme.dp(ctx, 10));
+        int sp = VeloTheme.dp(ctx, 14);
+        searchField.setPadding(sp, VeloTheme.dp(ctx, 9), sp, VeloTheme.dp(ctx, 9));
+        searchField.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence c, int a, int b, int d) {
+                applyFilter();
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.leftMargin = gp;
+        slp.rightMargin = gp;
+        slp.topMargin = gp;
+        body.addView(searchField, slp);
+        emptyLbl = VeloTheme.text(ctx, "Không có tab nào khớp", 14f, VeloTheme.textSecondary(ctx, incognito), false);
+        emptyLbl.setGravity(Gravity.CENTER);
+        emptyLbl.setPadding(0, VeloTheme.dp(ctx, 32), 0, 0);
+        emptyLbl.setVisibility(GONE);
+        body.addView(emptyLbl);
+        body.addView(grid);
+        scroll.addView(body);
         addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        styleSearch(ctx);
+    }
+
+    private final android.widget.EditText searchField;
+    private final TextView emptyLbl;
+
+    private void styleSearch(Context ctx) {
+        searchField.setBackground(VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 20f, 0, 0));
+        searchField.setTextColor(VeloTheme.textPrimary(ctx, incognito));
+        searchField.setHintTextColor(VeloTheme.textSecondary(ctx, incognito));
+        searchField.setCompoundDrawablesWithIntrinsicBounds(
+                VeloIcons.stroke(ctx, VeloIcons.SEARCH, 17, VeloTheme.textSecondary(ctx, incognito)), null, null, null);
+    }
+
+    /** True when the card's title / address contains every word of the query (accents ignored). */
+    static boolean matches(String title, String url, String query) {
+        String q = SettingsSpec.fold(query == null ? "" : query).trim();
+        if (q.isEmpty()) {
+            return true;
+        }
+        String hay = SettingsSpec.fold((title == null ? "" : title) + " " + (url == null ? "" : url));
+        for (String w : q.split("\\s+")) {
+            if (!w.isEmpty() && !hay.contains(w)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void applyFilter() {
+        String q = searchField.getText().toString();
+        int shown = 0;
+        for (CardHolder h : cards.values()) {
+            boolean ok = h.model == null || matches(h.model.title, h.model.url, q);
+            h.card.setVisibility(ok ? VISIBLE : GONE);
+            if (ok) {
+                shown++;
+            }
+        }
+        emptyLbl.setVisibility(shown == 0 && !cards.isEmpty() ? VISIBLE : GONE);
+    }
+
+    /** Focuses "Tìm tab" with the keyboard up (from the tab button's hold menu). */
+    public void openSearch() {
+        searchField.setVisibility(VISIBLE);
+        searchField.requestFocus();
+        android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager)
+                getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (im != null) {
+            im.showSoftInput(searchField, 0);
+        }
+    }
+
+    /** Empties the search and hides the keyboard (the switcher closed). */
+    public void resetSearch() {
+        if (searchField.getText().length() > 0) {
+            searchField.setText("");
+        }
+        searchField.clearFocus();
+        android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager)
+                getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (im != null) {
+            im.hideSoftInputFromWindow(searchField.getWindowToken(), 0);
+        }
     }
 
     public void applyTheme() {
@@ -257,6 +360,9 @@ public final class TabSwitcherView extends LinearLayout {
         incognitoSegment.setTextColor(incognito ? VeloTheme.DARK_ACCENT : VeloTheme.textSecondary(ctx, false));
         closeAllBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.DELETE, 19, VeloTheme.textSecondary(ctx, incognito)));
         doneBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 20, VeloTheme.textPrimary(ctx, incognito)));
+        if (searchField != null) {
+            styleSearch(ctx);
+        }
     }
 
     public void renderTabs(List<TabCardModel> tabs) {
@@ -299,14 +405,19 @@ public final class TabSwitcherView extends LinearLayout {
                 grid.addView(h.card, Math.min(i, grid.getChildCount()));
             }
         }
+        boolean searching = searchField.getText().length() > 0 || searchField.hasFocus();
+        searchField.setVisibility(tabs.size() >= 4 || searching ? VISIBLE : GONE);
+        applyFilter();
     }
 
     /** Updates one card's preview after an asynchronous capture; no other card is touched. */
     public void updateThumbnail(String tabId, Bitmap bmp, long version) {
         CardHolder h = cards.get(tabId);
         if (h != null && h.model != null) {
-            h.bind(getContext(), new TabCardModel(h.model.id, h.model.index, h.model.title, h.model.url,
-                    bmp, version, h.model.selected, h.model.tint));
+            TabCardModel m = new TabCardModel(h.model.id, h.model.index, h.model.title, h.model.url,
+                    bmp, version, h.model.selected, h.model.tint, h.model.favicon);
+            m.sleeping = h.model.sleeping; // 1.1.6: keep icon and sleep state on a preview refresh
+            h.bind(getContext(), m);
         }
     }
 
@@ -470,6 +581,46 @@ public final class TabSwitcherView extends LinearLayout {
                 bindPlaceholder(ctx, m);
             }
             bindHeaderIcon(ctx, m);
+            bindSleep(ctx, m.sleeping && !m.selected);
+        }
+
+        private TextView sleepBadge;
+        private boolean boundSleep;
+
+        /** Asleep: the preview fades to soft greys and a small moon badge says so. */
+        private void bindSleep(Context ctx, boolean asleep) {
+            if (asleep == boundSleep && (sleepBadge != null || !asleep)) {
+                return;
+            }
+            boundSleep = asleep;
+            if (asleep) {
+                android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+                cm.setSaturation(0.15f);
+                preview.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
+                preview.setImageAlpha(205);
+                if (sleepBadge == null) {
+                    sleepBadge = VeloTheme.text(ctx, "Đang ngủ", 11f, 0xFFF4F5F8, true);
+                    sleepBadge.setCompoundDrawablesWithIntrinsicBounds(
+                            VeloIcons.stroke(ctx, VeloIcons.MOON, 12, 0xFFF4F5F8), null, null, null);
+                    sleepBadge.setCompoundDrawablePadding(VeloTheme.dp(ctx, 4));
+                    sleepBadge.setPadding(VeloTheme.dp(ctx, 7), VeloTheme.dp(ctx, 3), VeloTheme.dp(ctx, 8),
+                            VeloTheme.dp(ctx, 3));
+                    sleepBadge.setBackground(VeloTheme.rounded(ctx, 0xB3171A22, 10f, 0, 0));
+                    android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                            Gravity.BOTTOM | Gravity.START);
+                    lp.leftMargin = VeloTheme.dp(ctx, 6);
+                    lp.bottomMargin = VeloTheme.dp(ctx, 6);
+                    thumbFrame.addView(sleepBadge, lp);
+                }
+                sleepBadge.setVisibility(VISIBLE);
+            } else {
+                preview.clearColorFilter();
+                preview.setImageAlpha(255);
+                if (sleepBadge != null) {
+                    sleepBadge.setVisibility(GONE);
+                }
+            }
         }
 
         private String placeholderKey;
@@ -643,6 +794,24 @@ public final class TabSwitcherView extends LinearLayout {
             setClipChildren(false);
         }
 
+        private View[] shown = new View[0];
+
+        /** 1.1.6: cards hidden by "Tìm tab" take no place in the grid. */
+        private int visible() {
+            int n = getChildCount();
+            if (shown.length < n) {
+                shown = new View[n];
+            }
+            int k = 0;
+            for (int i = 0; i < n; i++) {
+                View c = getChildAt(i);
+                if (c.getVisibility() != GONE) {
+                    shown[k++] = c;
+                }
+            }
+            return k;
+        }
+
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
             int w = MeasureSpec.getSize(widthSpec);
@@ -650,11 +819,11 @@ public final class TabSwitcherView extends LinearLayout {
             int colW = Math.max(0, (w - getPaddingLeft() - getPaddingRight() - gap) / 2);
             int cs = MeasureSpec.makeMeasureSpec(colW, MeasureSpec.EXACTLY);
             int h = getPaddingTop();
-            int n = getChildCount();
+            int n = visible();
             for (int i = 0; i < n; i += 2) {
                 int rowH = 0;
                 for (int j = i; j < Math.min(n, i + 2); j++) {
-                    View c = getChildAt(j);
+                    View c = shown[j];
                     c.measure(cs, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
                     rowH = Math.max(rowH, c.getMeasuredHeight());
                 }
@@ -669,11 +838,11 @@ public final class TabSwitcherView extends LinearLayout {
             int gap = VeloTheme.dp(getContext(), 10);
             int colW = Math.max(0, (r - l - getPaddingLeft() - getPaddingRight() - gap) / 2);
             int y = getPaddingTop();
-            int n = getChildCount();
+            int n = visible();
             for (int i = 0; i < n; i += 2) {
                 int rowH = 0;
                 for (int j = i; j < Math.min(n, i + 2); j++) {
-                    View c = getChildAt(j);
+                    View c = shown[j];
                     int x = getPaddingLeft() + (j - i) * (colW + gap);
                     c.layout(x, y, x + colW, y + c.getMeasuredHeight());
                     rowH = Math.max(rowH, c.getMeasuredHeight());

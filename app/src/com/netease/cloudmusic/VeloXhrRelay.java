@@ -183,6 +183,9 @@ public final class VeloXhrRelay {
         if (body != null && body.length() > MAX_BODY_CHARS) {
             return "";
         }
+        if (isDirectHost(url)) {
+            return ""; // 1.1.6: big app sites ignore the header; their XHRs keep the fast WebView path
+        }
         if (requestedWith.indexOf('\r') >= 0 || requestedWith.indexOf('\n') >= 0 || requestedWith.length() > 256) {
             return "";
         }
@@ -197,6 +200,34 @@ public final class VeloXhrRelay {
                 requestedWith, defaultContentType == null ? "" : defaultContentType,
                 referrer == null ? "" : referrer, nowMs));
         return id;
+    }
+
+    /**
+     * (1.1.6) Large sites that never check X-Requested-With and send many XHRs (feeds, video, maps):
+     * relaying them only costs HTTP/2 / QUIC and the WebView cache, so they always go direct.
+     */
+    static final String[] DIRECT_HOSTS = {
+            "google.com", "youtube.com", "googlevideo.com", "gstatic.com", "googleapis.com",
+            "facebook.com", "messenger.com", "instagram.com", "threads.net", "tiktok.com",
+            "x.com", "twitter.com", "reddit.com", "zalo.me", "shopee.vn", "lazada.vn", "tiki.vn",
+            "wikipedia.org", "github.com", "netflix.com", "spotify.com"};
+
+    static boolean isDirectHost(String url) {
+        String o = origin(url);
+        if (o == null) {
+            return false;
+        }
+        String h = o.substring(o.indexOf("://") + 3);
+        int colon = h.indexOf(':');
+        if (colon >= 0) {
+            h = h.substring(0, colon);
+        }
+        for (String d : DIRECT_HOSTS) {
+            if (h.equals(d) || h.endsWith("." + d)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean isRelayableMethod(String m) {

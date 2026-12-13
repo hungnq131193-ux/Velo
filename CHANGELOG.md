@@ -1,32 +1,48 @@
 # Changelog
 
-## v1.1.5 (2026-12-13)
+## v1.1.6 (2026-12-13)
 
-**Cài đặt làm lại từ đầu**
-- **Gương Velo** ở thẻ đầu trang: một trình duyệt thu nhỏ hiện đúng Velo của bạn. Đổi vị trí thanh, nút Quay lại, màu thanh theo trang, làm tối trang web hay chủ đề Sáng/Tối là gương biến hình theo ngay, kèm một vệt sáng lướt qua. Bật "Tự ẩn thanh" thì gương diễn lại cảnh thanh co thành đảo nhỏ rồi hiện lại.
-- Gương cũng là nút điều khiển: kéo thanh trong gương lên trên hoặc xuống dưới để chuyển thanh địa chỉ (có vùng thả sáng lên và rung nhẹ), chạm vào gương để thử lần lượt Trên → Dưới → Tách đôi. Có nút Hoàn tác.
-- **Cực quang**: nền màn hình Cài đặt là những dải sáng mềm trôi chậm. Mở một ngăn thì cả căn phòng đổi sang màu của nhóm đó và vùng sáng chính trôi đến nằm sau ngăn đang mở; cuộn trang thì ánh sáng trôi theo, chậm hơn trang một chút tạo chiều sâu. Các thẻ hơi trong để ánh sáng xuyên qua.
-- **Pháo sáng**: bật một cài đặt là tia sáng màu của nhóm bắn ra từ công tắc kèm vòng sóng lan ra; tắt đi thì ánh sáng bị hút ngược vào công tắc rồi tắt. Mở ngăn: pháo sáng bung từ biểu tượng nhóm, biểu tượng bật nảy, một vòng sáng chạy quanh thẻ và các mục lần lượt lướt vào như chia bài. Thả thanh trong gương cũng nổ pháo sáng.
-- Mỗi nhóm có màu riêng (biểu tượng và lớp màu nhẹ ở góc thẻ).
-- Bảy ngăn kéo thay cho danh sách 27 mục dài: Tài khoản & bảo mật · Giao diện · Thanh địa chỉ & cử chỉ · Tìm kiếm & trang web · Video & YouTube · Chặn quảng cáo & riêng tư · Tải xuống & ứng dụng.
-- Kéo tiêu đề một ngăn xuống là các mục mở ra theo đúng ngón tay; đẩy lên để gập lại. Thả quá khoảng 1/3 hoặc hất nhanh thì ngăn tự đi nốt, có rung nhẹ khi qua điểm mở. Chạm vào tiêu đề cũng được.
-- Mỗi lần chỉ mở một ngăn; ngăn vừa mở tự cuộn vào giữa màn hình.
-- Dưới tên mỗi ngăn có dòng tóm tắt giá trị đang dùng (vd: "Tối • Màu theo trang • Chuyển động đầy đủ"), không cần mở ra mới biết.
-- Chọn ngay tại chỗ, không còn hộp thoại bật lên:
-  - Chủ đề, Hiệu ứng chuyển động, Chất lượng YouTube: nút trượt nhiều nấc.
-  - Công cụ tìm kiếm, Ngôn ngữ dịch: thẻ chọn.
-  - Vị trí thanh: ba ô có hình điện thoại nhỏ minh họa thanh ở trên / ở dưới / tách đôi.
-- Ô **Tìm cài đặt** ở đầu trang: gõ không dấu vẫn tìm được ("quang cao", "toi", "youtube"), các ngăn có kết quả tự mở và chỉ hiện đúng mục khớp.
-- Thẻ đầu trang: chữ VELO, phiên bản, nút "Đặt làm mặc định" (hoặc "Đang là mặc định") và "Kiểm tra cập nhật".
-- Mô tả từng mục viết lại ngắn gọn, dễ hiểu hơn. Tất cả cài đặt cũ vẫn còn đủ.
-- Quay lại từ màn hình Google, Mật khẩu, DNS… thì ngăn đang mở và vị trí cuộn được giữ nguyên; đổi chủ đề Sáng/Tối cũng mở lại đúng ngăn đó.
-- Sửa lỗi ở giao diện sáng: chữ của lựa chọn đang chọn (Chủ đề, Hiệu ứng chuyển động, Chất lượng YouTube) bị nền trắng che mất.
-- Tôn trọng mức chuyển động: Giảm thì ngắn hơn và ít tia sáng hơn, Tắt thì không có hiệu ứng, cực quang đứng yên, mở/gập tức thì. Cực quang dừng hẳn khi rời màn hình Cài đặt.
+**Tự dọn bộ nhớ đệm thông minh**
+- Khi Velo chạy nền (tối đa 12 giờ một lần), Velo tự dọn: tệp tạm của lượt tải dở, gói cập nhật đã cài; làm trống bộ nhớ đệm trang khi vượt giới hạn. Giới hạn tự co giãn theo dung lượng trống của máy: 48 MB khi máy gần đầy, 128 MB, tối đa 256 MB khi còn rộng.
+- Dữ liệu lớn (từ 25 MB) của trang đã 45 ngày không mở cũng được xoá. Không bao giờ đụng tới đăng nhập (cookie), tab đang mở, dấu trang, lối tắt trang chủ, Google và YouTube. Lịch sử phải đủ dài (trên 45 ngày) thì Velo mới xét trang nào lâu không dùng, nên xoá lịch sử không làm mất dữ liệu trang.
+- Không dọn khi đang phát nhạc/video chạy nền.
+- Cài đặt → Tải xuống & ứng dụng → **Bộ nhớ đệm**: bình chất lỏng cho thấy bộ nhớ đệm so với giới hạn (xanh → vàng → đỏ), sóng sánh và bọt nổi lên khi mức thay đổi. Nút **Dọn ngay** rút cạn bình, bắn pháo sáng và báo dung lượng đã giải phóng. Có công tắc "Tự dọn thông minh".
+
+**Nhớ theo từng trang**
+- Thẻ trang trong menu có thêm **Cỡ chữ** (A− / % / A+, chạm số % để về mặc định): mỗi trang giữ cỡ chữ riêng.
+- **Tối trang** giờ cũng theo từng trang: bật/tắt cho riêng trang đó, các trang khác vẫn theo "Làm tối trang web" trong Cài đặt. Bản máy tính và Tự dịch vẫn được nhớ như trước.
+
+**Đọc tiếp**
+- Velo nhớ bạn đã đọc tới đâu trên mỗi trang. Mở lại trang (tab vừa ngủ dậy, mở lại ứng dụng, mở từ lịch sử) là cuộn tới đúng chỗ đó, kèm nút "Về đầu trang" vài giây. Không áp dụng cho tab ẩn danh.
+
+**Xem tiếp**
+- Trang chủ có hàng thẻ **Xem tiếp**: video đã xem dở (từ 3 phút trở lên, đã xem quá 30 giây) với tên, trang, thời gian còn lại và thanh tiến độ. Chạm để xem tiếp (YouTube mở đúng giây đã dừng), giữ để bỏ khỏi danh sách. Xem hết hoặc sau 14 ngày thì tự biến mất. Không ghi video tắt tiếng tự phát và tab ẩn danh.
+
+**Tìm tab**
+- Lưới tab có ô **Tìm tab** (từ 4 tab): gõ tên hoặc địa chỉ, không dấu cũng được, các thẻ không khớp ẩn đi ngay. Giữ nút số tab → "Tìm tab" để mở thẳng ô tìm.
+
+**Tab tự ngủ**
+- Tab không dùng 30 phút sẽ nhả bộ nhớ (giữ lịch sử và chỗ đang đọc), mở lại là tải tiếp. Tab đang tải hoặc đang phát nhạc/video không ngủ. Tắt được trong Cài đặt → Tải xuống & ứng dụng.
+
+**An toàn & nhanh hơn**
+- Bản cập nhật trong ứng dụng được kiểm tra mã SHA-256 mà GitHub công bố cho tệp APK; tệp tải về sai lệch sẽ bị từ chối.
+- Các trang lớn (Google, YouTube, Facebook, TikTok…) không còn đi qua lớp chuyển tiếp XHR, giữ đường mạng nhanh nhất của WebView; các trang đọc truyện vẫn được xử lý như cũ.
+
+**Giao diện**
+- Đảo đọc (khi thanh tự ẩn) có vệt sáng chạy quanh viền cho biết đã đọc tới đâu trên trang, màu theo trang.
+- Trình chuyển tab: tab đang ngủ (đã nhả bộ nhớ, sẽ tải lại khi mở) có ảnh xem trước nhạt màu và nhãn mặt trăng "Đang ngủ".
+
+**Sửa lỗi**
+- Trình chuyển tab: ảnh xem trước của tab mở lại sau khi khởi động lại ứng dụng giờ được cập nhật bình thường (trước đây đứng yên ở ảnh cũ mãi).
+- Đóng một tab nằm bên trái tab đang xem không còn nhảy sang tab khác.
+- Biểu tượng trang trên thẻ tab luôn đúng trang đang mở, không còn hiện biểu tượng của trang trước đó sau khi mở lại ứng dụng.
+- Ảnh xem trước của tab đã đóng được xóa khỏi máy ngay.
 
 **Xem video**
-- Màn hình không tự tắt khi đang xem video, cả khi xem trong trang lẫn toàn màn hình. Tạm dừng, xem hết, hoặc chuyển sang tab khác thì màn hình lại tắt theo thời gian chờ bình thường.
+- Video tự phát không tiếng (quảng cáo, ảnh động, video nền trang) không còn giữ màn hình sáng; chỉ video có tiếng hoặc toàn màn hình mới giữ.
 
-**Trình chuyển tab**
-- Sửa lỗi các tab chỉ hiện tên trang web thay cho ảnh xem trước: ảnh xem trước và biểu tượng trang giờ được lưu trên máy (chỉ tab thường, không bao giờ với tab ẩn danh), nên vẫn còn sau khi Android dọn bộ nhớ, sau khi mở lại ứng dụng hoặc khi tab chưa được mở lại.
-- Ảnh của tab đang xem được chụp lại mỗi khi rời ứng dụng, nên luôn mới.
-- Tab chưa có ảnh (ví dụ chưa từng tải) hiện biểu tượng trang lớn trên nền màu của trang, thay cho dòng chữ xám. Tiêu đề thẻ tab cũng hiện biểu tượng trang thay cho hình quả địa cầu.
+**Tải lên**
+- Chọn được nhiều tệp/ảnh một lần khi trang cho phép (ô tải lên "nhiều tệp").
+
+**Nhẹ hơn**
+- Hoạt cảnh "tự ẩn thanh" trong Gương Velo dừng khi màn hình Cài đặt chạy nền.

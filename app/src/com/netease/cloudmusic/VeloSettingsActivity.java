@@ -840,6 +840,9 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
             }
         });
         if (!incognito) {
+            buildStorageRows(gApp);
+        }
+        if (!incognito) {
             final TextView defSub = link(gApp, VeloIcons.GLOBE, "Trình duyệt mặc định", VeloDefaultBrowser.subtitle(this),
                     new View.OnClickListener() {
                         @Override
@@ -873,6 +876,147 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
             @Override
             public void run() {
                 refreshSummaries();
+            }
+        });
+    }
+
+    // ---- 1.1.6 storage: liquid gauge, "Dọn ngay", smart cleaning switch
+
+    private SettingsTank tank;
+    private TextView storageSub;
+    private TextView cleanBtn;
+    private boolean cleaning;
+
+    private void buildStorageRows(final SettingsKit.Drawer d) {
+        final Activity a = this;
+        SettingsKit.Row row = new SettingsKit.Row(this, incognito,
+                d.groupTitle + " Bộ nhớ đệm dung lượng dọn cache bộ nhớ");
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(16), dp(13), dp(16), dp(14));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView[] sub = new TextView[1];
+        head.addView(SettingsKit.textColumn(this, incognito, "Bộ nhớ đệm", "Đang đo…", sub),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        storageSub = sub[0];
+        int acc = VeloTheme.accent(this, incognito);
+        cleanBtn = VeloTheme.text(this, "Dọn ngay", 13.5f, acc, true);
+        cleanBtn.setGravity(Gravity.CENTER);
+        cleanBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
+        cleanBtn.setBackground(VeloTheme.rounded(this, (acc & 0x00FFFFFF) | 0x1F000000, 16f, 0, 0));
+        cleanBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cleanNow(d.hue);
+            }
+        });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.leftMargin = dp(10);
+        head.addView(cleanBtn, blp);
+        row.addView(head);
+        tank = new SettingsTank(this, incognito);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(12);
+        row.addView(tank, tlp);
+        d.addRow(row);
+        toggle(d, "Tự dọn thông minh",
+                "Khi Velo chạy nền (tối đa 12 giờ/lần): xoá tệp tạm, làm trống bộ nhớ đệm khi vượt giới hạn "
+                        + "theo dung lượng trống của máy, xoá dữ liệu lớn của trang đã 45 ngày không mở. "
+                        + "Không bao giờ đụng tới đăng nhập, tab đang mở, dấu trang.",
+                VeloCacheJanitor.isEnabled(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloCacheJanitor.setEnabled(a, checked);
+                        measureStorage();
+                    }
+                });
+        toggle(d, "Tab tự ngủ", "Tab không dùng 30 phút sẽ nhả bộ nhớ (vẫn giữ lịch sử và chỗ đang đọc), "
+                        + "mở lại là tải tiếp. Tab đang phát nhạc/video không ngủ.",
+                VeloConfig.isTabSleep(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setTabSleep(a, checked);
+                    }
+                });
+        final SettingsTank built = tank;
+        refreshers.add(new Runnable() {
+            @Override
+            public void run() {
+                // after the screen has settled: the site-storage query may wake the WebView engine
+                built.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (built == tank) {
+                            measureStorage();
+                        }
+                    }
+                }, 350);
+            }
+        });
+    }
+
+    private void measureStorage() {
+        final SettingsTank t = tank;
+        final TextView sub = storageSub;
+        if (t == null || sub == null) {
+            return;
+        }
+        VeloCacheJanitor.measure(this, new VeloCacheJanitor.Done() {
+            @Override
+            public void onDone(VeloCacheJanitor.Report r) {
+                if (isFinishing() || t != tank) {
+                    return;
+                }
+                showStorage(r);
+            }
+        });
+    }
+
+    private void showStorage(VeloCacheJanitor.Report r) {
+        float fill = r.cap > 0 ? r.httpCache / (float) r.cap : 0f;
+        String line = VeloCacheJanitor.storageLine(r, VeloCacheJanitor.freedTotal(this),
+                VeloCacheJanitor.isEnabled(this));
+        storageSub.setText(line);
+        tank.setLevel(fill, "Bộ nhớ đệm " + VeloCacheJanitor.formatBytes(r.httpCache) + " trên giới hạn "
+                + VeloCacheJanitor.formatBytes(r.cap));
+    }
+
+    private void cleanNow(final int hue) {
+        if (cleaning || tank == null) {
+            return;
+        }
+        cleaning = true;
+        cleanBtn.setText("Đang dọn…");
+        cleanBtn.setEnabled(false);
+        android.webkit.WebView tmp = null;
+        try {
+            tmp = new android.webkit.WebView(this);
+        } catch (RuntimeException e) {
+            VeloLog.w("VeloSettings", "no WebView for cache clearing", e);
+        }
+        final android.webkit.WebView helper = tmp;
+        VeloCacheJanitor.runIfDue(this, VeloCacheJanitor.standardHost(new BrowserStorage(getFilesDir()), null,
+                helper, VeloMediaService.isAnyActive()), true, new VeloCacheJanitor.Done() {
+            @Override
+            public void onDone(VeloCacheJanitor.Report r) {
+                if (helper != null) {
+                    helper.destroy();
+                }
+                cleaning = false;
+                if (isFinishing() || cleanBtn == null) {
+                    return;
+                }
+                cleanBtn.setText("Dọn ngay");
+                cleanBtn.setEnabled(true);
+                if (sparks != null) {
+                    sparks.ignite(cleanBtn, hue, 30);
+                }
+                showSnack(r.freed > 0 ? "Đã giải phóng " + VeloCacheJanitor.formatBytes(r.freed)
+                        : "Bộ nhớ đệm đã gọn sẵn", -1);
+                measureStorage(); // the tank drains to the new level
             }
         });
     }

@@ -45,6 +45,10 @@ public final class SiteCardMenu {
         public boolean translated;
         public boolean autoTranslate;
         public boolean webDark;
+        /** (1.1.6) The site has its own dark choice (differs from "Làm tối trang web"). */
+        public boolean webDarkSite;
+        /** (1.1.6) Text size of the site in %. */
+        public int textZoom = 100;
         public boolean certAccepted;
         public String translateTarget = "vi";
         /** Title of a tab closed in the last minutes (offered as "Mở lại"), or null. */
@@ -65,6 +69,9 @@ public final class SiteCardMenu {
         boolean toggleSiteTranslate();
 
         boolean toggleWebDark();
+
+        /** (1.1.6) Text size one step bigger (+1), smaller (-1) or back to 100 % (0); returns the new %. */
+        int changeTextZoom(int dir);
 
         /** Runs {@link #PROBE_JS} in the page; {@code cb} gets the raw result or null. */
         void probePage(ValueCallback<String> cb);
@@ -227,6 +234,14 @@ public final class SiteCardMenu {
 
     static String darkState(boolean on) {
         return on ? "Mọi trang web" : "Tắt";
+    }
+
+    /** (1.1.6) "Tối trang" is per site now: says whether it follows the global setting. */
+    static String darkSiteState(boolean on, boolean ownChoice) {
+        if (ownChoice) {
+            return on ? "Bật cho trang này" : "Tắt cho trang này";
+        }
+        return on ? "Theo cài đặt chung" : "Tắt";
     }
 
     private static boolean isBlank(String s) {
@@ -605,7 +620,7 @@ public final class SiteCardMenu {
             desktop.set(st.desktop, desktopState(st.desktop, st.desktopRemembered));
             boolean trOn = st.translated || st.autoTranslate;
             translate.set(trOn, translateState(st.translated, st.autoTranslate));
-            darkT.set(st.webDark, darkState(st.webDark));
+            darkT.set(st.webDark, darkSiteState(st.webDark, st.webDarkSite));
 
             shields.view.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -645,7 +660,8 @@ public final class SiteCardMenu {
                 @Override
                 public void onClick(View v) {
                     st.webDark = host.toggleWebDark();
-                    darkT.set(st.webDark, darkState(st.webDark));
+                    st.webDarkSite = !st.webDarkSite;
+                    darkT.set(st.webDark, darkSiteState(st.webDark, st.webDarkSite));
                     darkT.confirm(false);
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
@@ -656,15 +672,72 @@ public final class SiteCardMenu {
             ((LinearLayout.LayoutParams) second.getLayoutParams()).topMargin = dp(8);
             box.addView(second);
 
+            box.addView(textSizeRow());
+
             String site = UrlClassifier.formatDisplayHost(st.url);
             TextView note = VeloTheme.text(ctx, st.incognito
                     ? "Ẩn danh: lựa chọn chỉ dùng trong phiên này"
-                    : "Velo nhớ lựa chọn cho " + site + " (trừ Tối trang: áp dụng mọi trang)", 11.5f, textSec, false);
+                    : "Velo nhớ mọi lựa chọn ở đây cho " + site, 11.5f, textSec, false);
             note.setPadding(dp(4), dp(8), dp(4), 0);
             note.setMaxLines(2);
             note.setEllipsize(TextUtils.TruncateAt.END);
             box.addView(note);
             return box;
+        }
+
+        /** (1.1.6) "Cỡ chữ": A−  [ 110% ]  A+ ; tapping the value goes back to 100 %. */
+        View textSizeRow() {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(4), dp(6), dp(4));
+            row.setBackground(VeloTheme.rounded(ctx, tileBg, 16f, 0, 0));
+            TextView label = VeloTheme.text(ctx, "Cỡ chữ", 14f, textPri, true);
+            row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            final TextView value = VeloTheme.text(ctx, st.textZoom + "%", 14f, st.textZoom == 100 ? textSec : accent, true);
+            value.setGravity(Gravity.CENTER);
+            value.setMinWidth(dp(64));
+            value.setContentDescription("Cỡ chữ " + st.textZoom + " phần trăm, chạm để về mặc định");
+            final View minus = zoomButton("A", 13f, -1, value);
+            final View plus = zoomButton("A", 18f, 1, value);
+            value.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    applyZoom(host.changeTextZoom(0), value);
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                }
+            });
+            row.addView(minus, new LinearLayout.LayoutParams(dp(44), dp(40)));
+            row.addView(value);
+            row.addView(plus, new LinearLayout.LayoutParams(dp(44), dp(40)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(8);
+            row.setLayoutParams(lp);
+            return row;
+        }
+
+        View zoomButton(String text, float size, final int dir, final TextView value) {
+            TextView b = VeloTheme.text(ctx, text, size, textPri, true);
+            b.setGravity(Gravity.CENTER);
+            b.setContentDescription(dir > 0 ? "Chữ to hơn" : "Chữ nhỏ hơn");
+            b.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 14f, dark));
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    applyZoom(host.changeTextZoom(dir), value);
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                }
+            });
+            VeloMotion.pressFeedback(b);
+            return b;
+        }
+
+        void applyZoom(int z, TextView value) {
+            st.textZoom = z;
+            value.setText(z + "%");
+            value.setTextColor(z == 100 ? textSec : accent);
+            value.setContentDescription("Cỡ chữ " + z + " phần trăm, chạm để về mặc định");
         }
 
         View pair(View a, View b) {
