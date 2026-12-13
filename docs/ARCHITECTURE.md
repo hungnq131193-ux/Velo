@@ -60,14 +60,7 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - Hiệu ứng ở `SettingsFx`: `Aurora` (nền, đổi màu theo ngăn đang mở, 30 khung/giây, dừng khi tắt chuyển động hoặc rời màn hình) và `Sparks` (lớp phủ không nhận chạm; pháo sáng khi bật/tắt công tắc, mở ngăn). Không cấp phát trong `onDraw`.
 - Màn hình sáng khi xem video: mọi thay đổi trạng thái phát đi qua `VeloVideoBridge.setPlaying` → `onVideoPlayingChanged` → `VeloBrowserActivity.syncKeepScreenOn()`.
 
-## Quy tắc khi thêm tính năng
-
-1. Tính năng mới là một lớp riêng với `Host` nhỏ; `VeloBrowserActivity` chỉ tạo và gọi nó.
-2. Không tạo `new Thread` / thread pool riêng: dùng `VeloExecutors` (bộ test kiểm tra điều này).
-3. Không đọc/ghi đĩa hay mạng trên luồng giao diện.
-4. Phần tính toán thuần (không cần Android) để dạng hàm `static` và viết test JVM trong `app/test`.
-
-## Bộ nhớ đệm & giao diện (1.1.6)
+## Bộ nhớ đệm, nhớ theo trang, đọc/xem tiếp (1.1.6)
 
 | Module | Vai trò |
 |---|---|
@@ -82,3 +75,13 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 | `VeloUpdateManager` | OTA đối chiếu SHA-256 `digest` của tệp phát hành GitHub. |
 | `VeloXhrRelay.DIRECT_HOSTS` | Trang lớn không cần relay X-Requested-With: đi thẳng WebView. |
 
+- Vị trí đọc và "Xem tiếp" không bao giờ được ghi ở tab ẩn danh; video tắt tiếng tự phát không vào "Xem tiếp".
+- `BARS_SCROLL_JS` luôn được chèn (để đo tiến độ đọc); thanh chỉ phản ứng khi bật Tự ẩn thanh.
+- Test: `Velo116FixesTest` (sửa lỗi + dọn cache), `Velo116UpgradesTest` (nhớ theo trang, đọc/xem tiếp, tìm tab, tab ngủ, OTA, XHR).
+
+## Quy tắc khi thêm tính năng
+
+1. Tính năng mới là một lớp riêng với `Host` nhỏ; `VeloBrowserActivity` chỉ tạo và gọi nó.
+2. Không tạo `new Thread` / thread pool riêng: dùng `VeloExecutors` (bộ test kiểm tra điều này).
+3. Không đọc/ghi đĩa hay mạng trên luồng giao diện.
+4. Phần tính toán thuần (không cần Android) để dạng hàm `static` và viết test JVM trong `app/test`.
