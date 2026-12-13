@@ -29,6 +29,8 @@ public final class TabSwitcherView extends LinearLayout {
         public final boolean selected;
         /** Page colour of the tab (0 = none), for the selected card's light rim. */
         public final int tint;
+        /** Site icon (may be null): shown in the card header and on the placeholder. */
+        public final Bitmap favicon;
 
         public TabCardModel(int index, String title, String url, Bitmap thumbnail, boolean selected) {
             this(String.valueOf(index), index, title, url, thumbnail, 0L, selected);
@@ -41,6 +43,12 @@ public final class TabSwitcherView extends LinearLayout {
 
         public TabCardModel(String id, int index, String title, String url, Bitmap thumbnail,
                             long thumbVersion, boolean selected, int tint) {
+            this(id, index, title, url, thumbnail, thumbVersion, selected, tint, null);
+        }
+
+        public TabCardModel(String id, int index, String title, String url, Bitmap thumbnail,
+                            long thumbVersion, boolean selected, int tint, Bitmap favicon) {
+            this.favicon = favicon;
             this.tint = tint;
             this.id = id != null ? id : String.valueOf(index);
             this.index = index;
@@ -385,8 +393,10 @@ public final class TabSwitcherView extends LinearLayout {
             preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
             thumbFrame.addView(preview, new android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            hostLbl = VeloTheme.text(ctx, "", 15f, VeloTheme.textSecondary(ctx, incognito), true);
+            hostLbl = VeloTheme.text(ctx, "", 13.5f, VeloTheme.textSecondary(ctx, incognito), true);
             hostLbl.setGravity(Gravity.CENTER);
+            hostLbl.setCompoundDrawablePadding(VeloTheme.dp(ctx, 10));
+            hostLbl.setPadding(VeloTheme.dp(ctx, 8), 0, VeloTheme.dp(ctx, 8), 0);
             thumbFrame.addView(hostLbl, new android.widget.FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             card.addView(thumbFrame, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, VeloTheme.dp(ctx, 154)));
@@ -457,8 +467,61 @@ public final class TabSwitcherView extends LinearLayout {
                 }
                 preview.setVisibility(GONE);
                 hostLbl.setVisibility(VISIBLE);
-                hostLbl.setText(m.url.startsWith("velo://") ? "Velo" : UrlClassifier.formatDisplayHost(m.url));
+                bindPlaceholder(ctx, m);
             }
+            bindHeaderIcon(ctx, m);
+        }
+
+        private String placeholderKey;
+        private String headerKey;
+
+        /**
+         * No preview yet (tab restored but not opened since): a soft wash of the site's colour with
+         * its icon (or first letter) and name, instead of grey text on white.
+         */
+        private void bindPlaceholder(Context ctx, TabCardModel m) {
+            boolean ntp = m.url.startsWith("velo://");
+            String host = ntp ? "" : UrlClassifier.extractHost(m.url);
+            String key = m.url + "|" + m.tint + "|" + (m.favicon != null ? System.identityHashCode(m.favicon) : 0);
+            if (key.equals(placeholderKey)) {
+                return;
+            }
+            placeholderKey = key;
+            boolean dark = VeloTheme.isDark(ctx, incognito);
+            int base = ntp || host.isEmpty() ? VeloTheme.accent(ctx, incognito)
+                    : (m.tint != 0 ? VeloMotionSpec.photonTone(m.tint, VeloTheme.accent(ctx, incognito), dark)
+                    : VeloMotionSpec.badgeColor(host));
+            int bg = VeloTheme.bg(ctx, incognito);
+            thumbFrame.setBackground(VeloTheme.gradient(PageTint.blend(bg, base, dark ? 0.30f : 0.20f),
+                    PageTint.blend(bg, base, dark ? 0.08f : 0.05f), VeloTheme.dp(ctx, 10)));
+            android.graphics.drawable.Drawable badge = new CapsuleBar.Badge(ctx, m.favicon,
+                    ntp ? "V" : VeloMotionSpec.badgeLetter(host), base, dark);
+            int sz = VeloTheme.dp(ctx, 44);
+            badge.setBounds(0, 0, sz, sz);
+            hostLbl.setCompoundDrawables(null, badge, null, null);
+            hostLbl.setText(ntp ? "Trang chủ Velo" : UrlClassifier.formatDisplayHost(m.url));
+        }
+
+        private void bindHeaderIcon(Context ctx, TabCardModel m) {
+            if (incognito) {
+                return;
+            }
+            boolean ntp = m.url.startsWith("velo://");
+            String host = ntp ? "" : UrlClassifier.extractHost(m.url);
+            String key = host + "|" + (m.favicon != null ? System.identityHashCode(m.favicon) : 0) + "|" + m.tint;
+            if (key.equals(headerKey)) {
+                return;
+            }
+            headerKey = key;
+            if (ntp || host.isEmpty()) {
+                fav.setImageDrawable(VeloIcons.stroke(ctx, ntp ? VeloIcons.HOME : VeloIcons.GLOBE, 15,
+                        VeloTheme.textSecondary(ctx, incognito)));
+                return;
+            }
+            boolean dark = VeloTheme.isDark(ctx, incognito);
+            int color = m.tint != 0 ? VeloMotionSpec.photonTone(m.tint, VeloTheme.accent(ctx, incognito), dark)
+                    : VeloMotionSpec.badgeColor(host);
+            fav.setImageDrawable(new CapsuleBar.Badge(ctx, m.favicon, VeloMotionSpec.badgeLetter(host), color, dark));
         }
 
         /** Drops the card's preview bitmap (the tab is going away). */

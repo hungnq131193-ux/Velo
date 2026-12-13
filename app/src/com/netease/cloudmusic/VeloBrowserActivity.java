@@ -156,6 +156,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         /** Incremented when the (reused) thumbnail bitmap gets new pixels. */
         long thumbVersion;
         long thumbTimeMs;
+        /** Last time the preview was written to disk (TabThumbStore), at most every 4 s per tab. */
+        long thumbSavedMs;
         boolean thumbScrollDirty;
         long lastUsedSeq;
         String earlyCosmeticUrl;
@@ -1790,6 +1792,62 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         pendingActiveTabId = null;
         switchToTab(activeTabIndex);
+        if (!isIncognitoMode()) {
+            List<String> ids = new ArrayList<String>(tabs.size());
+            for (BrowserTab t : tabs) {
+                ids.add(t.id);
+            }
+            TabThumbStore.prune(this, ids);
+            reloadStoredThumbs(true);
+        }
+    }
+
+    /**
+     * (1.1.5) Fills tabs that have no preview / icon in memory from TabThumbStore (restored tabs,
+     * previews dropped on low memory). {@code all}: every tab, else only those missing a preview.
+     */
+    private void reloadStoredThumbs(boolean all) {
+        if (isIncognitoMode()) {
+            return;
+        }
+        List<String> ids = new ArrayList<String>();
+        for (BrowserTab t : tabs) {
+            if (all || t.thumbnail == null || t.favicon == null) {
+                ids.add(t.id);
+            }
+        }
+        TabThumbStore.load(this, ids, new TabThumbStore.Loaded() {
+            @Override
+            public void onLoaded(String tabId, Bitmap thumb, Bitmap fav) {
+                if (isFinishing()) {
+                    return;
+                }
+                for (BrowserTab t : tabs) {
+                    if (!t.id.equals(tabId)) {
+                        continue;
+                    }
+                    boolean changed = false;
+                    if (thumb != null && t.thumbnail == null) {
+                        t.thumbnail = thumb;
+                        t.thumbVersion++;
+                        changed = true;
+                    }
+                    String host = UrlClassifier.extractHost(t.url);
+                    if (fav != null && t.favicon == null && !host.isEmpty()) {
+                        t.favicon = fav;
+                        t.faviconHost = host;
+                        changed = true;
+                        if (t == activeTab()) {
+                            refreshToolbarForActiveTab();
+                        }
+                    }
+                    if (changed && tabSwitcherOverlay != null && tabSwitcherOverlay.getVisibility() == View.VISIBLE) {
+                        refreshTabSwitcherCards();
+                    }
+                    return;
+                }
+            }
+        });
     }
 
     @Override
@@ -1899,6 +1957,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         activeTabIndex = target;
         BrowserTab cur = tabs.get(activeTabIndex);
         cur.lastUsedSeq = ++tabAccessClock;
+        syncKeepScreenOn(); // a video playing in the tab left behind no longer holds the screen
         resumeWebViewTimersIfFrozen();
 
         for (int i = 0; i < viewportContainer.getChildCount(); i++) {
@@ -3309,6 +3368,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         tab.thumbnail = bmp;
         tab.thumbVersion++;
         tab.thumbTimeMs = System.currentTimeMillis();
+        if (!isIncognitoMode() && tab.thumbTimeMs - tab.thumbSavedMs > 4000L) {
+            tab.thumbSavedMs = tab.thumbTimeMs;
+            TabThumbStore.saveThumb(this, tab.id, bmp);
+        }
         if (tabSwitcherOverlay != null && tabSwitcherOverlay.getVisibility() == View.VISIBLE) {
             tabSwitcherOverlay.updateThumbnail(tab.id, bmp, tab.thumbVersion);
         }
@@ -3344,6 +3407,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private void openTabSwitcherNow() {
         refreshTabSwitcherCards();
+        reloadStoredThumbs(false);
         tabSwitcherOverlay.revealSelected();
         // grid fades in and grows from 0.96 (220 ms, GPU layer)
         tabSwitcherOverlay.setPivotX(rootStack.getWidth() / 2f);
@@ -3428,8 +3492,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         List<TabSwitcherView.TabCardModel> cards = new ArrayList<TabSwitcherView.TabCardModel>(tabs.size());
         for (int i = 0; i < tabs.size(); i++) {
             BrowserTab t = tabs.get(i);
+            String host = UrlClassifier.extractHost(t.url);
+            Bitmap fav = t.favicon != null && !t.favicon.isRecycled() && host.equals(t.faviconHost) ? t.favicon : null;
             cards.add(new TabSwitcherView.TabCardModel(t.id, i, t.title, t.url, t.thumbnail, t.thumbVersion,
-                    i == activeTabIndex, t.isNtp() ? 0 : t.pageTint));
+                    i == activeTabIndex, t.isNtp() ? 0 : t.pageTint, fav));
         }
         tabSwitcherOverlay.renderTabs(cards);
     }
@@ -4581,6 +4647,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 tab.favicon = small;
                 tab.faviconHost = host;
+                if (!isIncognitoMode()) {
+                    TabThumbStore.saveFavicon(VeloBrowserActivity.this, tab.id, small);
+                }
                 if (tab == activeTab()) {
                     refreshToolbarForActiveTab();
                 }
@@ -4714,6 +4783,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 mainBarsColumn.setVisibility(View.GONE);
                 applyFullscreenVideoSystemBars();
                 VeloVideoBridge.syncBrowserPipState(VeloBrowserActivity.this, tab.webView, activeCustomVideoView);
+                syncKeepScreenOn();
             }
 
             @Override
@@ -4724,6 +4794,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 fullscreenVideoContainer.clearVideo();
                 fullscreenVideoContainer.setVisibility(View.GONE);
                 activeCustomVideoView = null;
+                syncKeepScreenOn();
                 if (activeCustomVideoCallback != null) {
                     activeCustomVideoCallback.onCustomViewHidden();
                     activeCustomVideoCallback = null;
@@ -5551,6 +5622,26 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     @Override
+    public void onVideoPlayingChanged(WebView webView, boolean playing) {
+        syncKeepScreenOn();
+    }
+
+    /**
+     * The screen never dims while a video plays: fullscreen video, or a video playing in the
+     * active tab. Paused, ended or another tab in front: the normal screen timeout is back.
+     */
+    void syncKeepScreenOn() {
+        BrowserTab t = tabs.isEmpty() ? null : activeTab();
+        boolean keep = VeloVideoBridge.shouldKeepScreenOn(activeCustomVideoView != null,
+                t != null && VeloVideoBridge.isVideoPlaying(t.webView));
+        if (keep) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    @Override
     public void onPipBarsHiddenChanged(boolean hiddenForPip) {
         if (hiddenForPip) {
             pipSessionFromFullscreen = true;
@@ -6009,6 +6100,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         activityResumed = false;
         capturePipLayoutWidth();
         endBarGestures();
+        // 1.1.5: keep the tab grid fresh after a trip to the background (the copy is also saved to disk).
+        captureThumbnailAsync(activeTab(), false);
         super.onPause();
         if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
             swipeRefreshLayout.setRefreshing(false);

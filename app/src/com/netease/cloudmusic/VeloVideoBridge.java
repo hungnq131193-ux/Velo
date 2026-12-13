@@ -59,6 +59,8 @@ public final class VeloVideoBridge {
     public interface VideoUiCallback {
         void onVideoAvailableChanged(WebView webView, boolean available);
         void onPipBarsHiddenChanged(boolean hiddenForPip);
+        /** A video in this tab started or stopped playing (the screen stays on while one plays). */
+        void onVideoPlayingChanged(WebView webView, boolean playing);
         boolean isIncognito();
         boolean isVideoFullscreen();
 
@@ -264,7 +266,7 @@ public final class VeloVideoBridge {
             st.normPageKey = nextNormPage;
             if (!sameCleanedPage) {
                 boolean ytVideo = VeloYoutubeExtractor.isYoutubeUrl(newUrl);
-                st.playing = false;
+                setPlaying(webView, st, false);
                 st.hasVideo = ytVideo;
                 st.pipTransitionActive = false;
                 st.jsSeekClaimed = false;
@@ -474,6 +476,20 @@ public final class VeloVideoBridge {
         }
         long elapsed = SystemClock.uptimeMillis() - st.lastTouchUptimeMs;
         return elapsed >= 0L && elapsed <= maxAgeMs;
+    }
+
+    /** Screen stays on for fullscreen video or a video playing in the front tab, never otherwise. */
+    public static boolean shouldKeepScreenOn(boolean fullscreenVideo, boolean frontTabVideoPlaying) {
+        return fullscreenVideo || frontTabVideoPlaying;
+    }
+
+    /** Sets the tab's playing flag and tells the browser when it really changed. */
+    static void setPlaying(WebView webView, TabMediaState st, boolean playing) {
+        boolean was = st.playing;
+        st.playing = playing;
+        if (was != playing && st.callback != null) {
+            st.callback.onVideoPlayingChanged(webView, playing);
+        }
     }
 
     public static boolean isVideoPlaying(WebView webView) {
@@ -1049,7 +1065,7 @@ public final class VeloVideoBridge {
             webView.evaluateJavascript("if(window.__veloPipControl)window.__veloPipControl('" + cmd + "');", null);
             TabMediaState st = STATES.get(webView);
             if (st != null && ACTION_PIP_PLAY_PAUSE.equals(action)) {
-                st.playing = !st.playing;
+                setPlaying(webView, st, !st.playing);
                 syncLivePipParams(act, st);
             }
         }
@@ -1302,7 +1318,7 @@ public final class VeloVideoBridge {
                     if (!JsBridgeGuard.canNotify(state.bridgeToken, token, webView.getUrl(), pageUrl)) {
                         return;
                     }
-                    state.playing = playing;
+                    setPlaying(webView, state, playing);
                     if (playing) {
                         state.hasVideo = true;
                         if (state.callback != null) {
@@ -1369,7 +1385,7 @@ public final class VeloVideoBridge {
                     } else if ("det".equals(kind) || "state".equals(kind)) {
                         media = src;
                         if ("state".equals(kind)) {
-                            state.playing = "1".equals(arg);
+                            setPlaying(webView, state, "1".equals(arg));
                         }
                         if (VeloVideoSniffer.isDirectHttpMediaUrl(media)) {
                             state.domSrc = media;

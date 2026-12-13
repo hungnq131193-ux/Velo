@@ -23,6 +23,7 @@ Mỗi phần nằm trong một lớp riêng; màn hình trình duyệt chỉ gh�
 | `VeloDesktopMode` | Trang web cho máy tính (User-Agent, khung 1024 px, thu nhỏ vừa màn hình) |
 | `TranslateBar` | Thanh trạng thái khi dịch trang |
 | `MemoryGuard` | Chính sách trả bộ nhớ khi Android báo thiếu RAM (`onTrimMemory`) |
+| `SettingsKit` + `SettingsSpec` | (1.1.5) Màn hình Cài đặt: ngăn kéo kéo‑để‑mở (`Drawer`/`Header`), hàng cài đặt, nút trượt nhiều nấc, thẻ chọn, ô chọn vị trí thanh; toán kéo/thả và tìm kiếm không dấu ở `SettingsSpec` |
 | `VeloActionLight` | Ánh sáng hành động (1.1.3): viền chạy sáng `OrbitBorder`, sóng `Shockwave`, dải mép `EdgeGlow`, cột mức `LevelColumn`, tia tải trang `LaserProgress` |
 
 Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view của màn hình, nên sửa một phần không đụng phần khác.
@@ -49,6 +50,15 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - Thanh tiến trình tải vẫn là `ProgressBar` (mọi lời gọi `VeloMotion.progressTo` giữ nguyên); nó được đặt chồng lên ô địa chỉ trong `capsuleFrame` với drawable `CapsuleBar.Ring`, nhận `setLevel` và vẽ đoạn viền tương ứng. Ở chế độ YouTube nó trở lại thành dải 2dp với tia laser.
 - Băng chuyền không thêm view: khung trang (`viewportContainer`) được dịch và thu nhỏ, bo góc bằng outline; tab bên cạnh là `TabCarousel.Peek` trong overlay của cột thanh. Khi thả, spring (`VeloMotionSpec.springStep`, dừng ngay khi chạm đích bằng `carouselClamp`) chạy bằng `postOnAnimation`; tới nơi thì `switchToTab` chạy với `carouselCommitting` (chỉ phủ ảnh tab cho tới khi WebView vẽ xong, không slipstream, không gleam).
 - Toán cử chỉ (ngưỡng, quyết định chuyển, spring, ánh xạ dải tab, cửa sổ chấm) nằm trong `VeloMotionSpec` và được test trên JVM (`Velo114FeaturesTest`).
+
+## Cài đặt (1.1.5)
+
+- `VeloSettingsActivity` chỉ ghép: thẻ đầu trang, ô tìm kiếm, 7 `SettingsKit.Drawer`. Thêm cài đặt mới = thêm một hàng (`toggle`/`choice`/`link`) vào đúng ngăn và một dòng trong `refreshSummaries()`.
+- Tiêu đề ngăn giữ cử chỉ từ lúc chạm (`requestDisallowInterceptTouchEvent(true)`); kéo đúng hướng thì kéo ngăn, kéo ngược hướng thì trả lại cho ScrollView để cuộn trang.
+- Ngăn đang mở dùng chiều cao `WRAP_CONTENT` (nội dung đổi vẫn đúng); chỉ khi đang kéo/chạy hoạt ảnh mới đặt chiều cao theo tiến độ.
+- `onResume` không dựng lại màn hình: chỉ chạy các `refreshers` cập nhật dòng trạng thái.
+- Hiệu ứng ở `SettingsFx`: `Aurora` (nền, đổi màu theo ngăn đang mở, 30 khung/giây, dừng khi tắt chuyển động hoặc rời màn hình) và `Sparks` (lớp phủ không nhận chạm; pháo sáng khi bật/tắt công tắc, mở ngăn). Không cấp phát trong `onDraw`.
+- Màn hình sáng khi xem video: mọi thay đổi trạng thái phát đi qua `VeloVideoBridge.setPlaying` → `onVideoPlayingChanged` → `VeloBrowserActivity.syncKeepScreenOn()`.
 
 ## Quy tắc khi thêm tính năng
 
