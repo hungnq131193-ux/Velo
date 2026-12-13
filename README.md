@@ -4,10 +4,10 @@
 
 | | |
 |---|---|
-| Phiên bản | 1.1.3 |
+| Phiên bản | 1.1.6 |
 | Mã gói | `com.netease.cloudmusic` |
 | Android | 7.0 trở lên (API 24), nhắm tới API 35 |
-| Kích thước | ~1,8 MB |
+| Kích thước | ~1,9 MB |
 | Ngôn ngữ giao diện | Tiếng Việt |
 
 Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các bản Velo đều ký cùng một khóa, nên cài đè giữ nguyên dữ liệu. Velo cũng tự báo khi có bản mới.
@@ -19,13 +19,16 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 ### Giao diện và thao tác
 - **Màu thanh theo trang web:** thanh địa chỉ, thanh công cụ và thanh trạng thái chuyển màu mượt theo trang đang xem. Chữ và biểu tượng tự đổi sáng/tối cho dễ đọc, trang đã mở trước đó hiện đúng màu ngay. Bật/tắt trong Cài đặt.
 - **Ba kiểu bố cục thanh:** thanh địa chỉ ở trên + công cụ ở dưới, một thanh gộp ở trên, hoặc một thanh gộp ở dưới để dùng một tay.
-- **Tự ẩn thanh khi đọc:** cuộn xuống là thanh co lại thành ô nhỏ ghi tên trang và số tab, vuốt lên hoặc chạm vào ô là hiện lại. Hoạt động cả với trang cuộn trong khung riêng.
+- **Tự ẩn thanh khi đọc:** cuộn xuống là thanh co lại thành ô nhỏ ghi tên trang và số tab, viền ô sáng dần theo phần trang đã đọc; vuốt lên hoặc chạm vào ô là hiện lại. Hoạt động cả với trang cuộn trong khung riêng.
 - **Thanh địa chỉ Capsule:** biểu tượng trang, tên miền gọn, chấm vị trí tab, viền sáng theo tiến trình tải và nút đôi [số tab | +]. Giữ + để mở tab ẩn danh, link vừa sao chép hoặc nhân bản tab; giữ ô địa chỉ để xem lịch sử của tab.
 - **Vuốt thanh để đổi tab** theo kiểu băng chuyền: trang chạy theo ngón tay, thấy trước tab bên cạnh. Vuốt lên (hoặc xuống với thanh trên) để mở dải tab và rê chọn. Hoàn tác đóng tab trong 5 giây, mở liên kết trong tab nền.
 - **Ánh sáng hành động:** viền thanh địa chỉ sáng theo nhịp gõ, tia tải trang kiểu laser, mép màn hình sáng khi vuốt đổi tab, lõi sáng khi kéo làm mới, ánh sáng trên trang chủ nghiêng theo ngón tay. Chỉ chạy khi có thao tác, bật/tắt trong Cài đặt.
 - **Trang chủ "Velo Warp":** nền chiều sâu, hào quang và mưa sao băng vẽ trực tiếp, chữ VELO dạng vector. Hiệu ứng tự dừng khi tiết kiệm pin.
 - **Chuyển động đồng bộ** cho mọi lớp giao diện, có ba mức Đầy đủ / Giảm / Tắt. Giao diện Sáng / Tối / Theo hệ thống.
+- **Trình chuyển tab dạng lưới:** ảnh xem trước và biểu tượng trang được lưu trên máy nên không mất khi mở lại ứng dụng. Ô **Tìm tab** (từ 4 tab) lọc theo tên hoặc địa chỉ, gõ không dấu vẫn ra; giữ nút số tab → "Tìm tab" để mở thẳng. Tab đang ngủ hiện mờ kèm nhãn "Đang ngủ".
 - **Cài đặt dạng ngăn kéo:** bảy nhóm rõ ràng, mỗi nhóm ghi sẵn giá trị đang dùng; kéo xuống hoặc chạm để mở, chọn ngay tại chỗ bằng nút trượt, thẻ chọn và hình minh họa vị trí thanh. Ô tìm kiếm gõ không dấu vẫn ra.
+- **Gương Velo** trong Cài đặt: trình duyệt thu nhỏ biến hình theo từng thay đổi, kéo thanh trong gương để đổi vị trí thanh. Nền cực quang đổi màu theo nhóm đang mở, pháo sáng khi bật công tắc.
+- **Nhớ theo từng trang** (thẻ trang trong menu): bản máy tính, tự dịch, **cỡ chữ** (70–200%) và **tối trang** được giữ riêng cho mỗi trang web.
 - **Menu dạng lưới**, chạm vào phần tử để ẩn nó khỏi trang, tìm trong trang, chế độ xem trang cho máy tính.
 
 ### Video và âm nhạc
@@ -38,6 +41,8 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **YouTube nét:** tự chọn chất lượng cao nhất tới 1080p (dùng dữ liệu di động thì tối đa 720p). Có thể chọn mức trong Cài đặt.
 - **Chế độ YouTube như ứng dụng**, phát nền khi tắt màn hình, hình trong hình (PiP).
 - **Thanh điều khiển nổi** cho video trên trang và trong khung nhúng: tốc độ, tải về, toàn màn hình. Nhấn giữ để xem 2×.
+- **Xem tiếp:** trang chủ có hàng thẻ video đang xem dở (tên, thời gian còn lại, thanh tiến độ). Chạm để xem tiếp, YouTube mở đúng giây đã dừng; giữ để bỏ khỏi danh sách. Không ghi ở tab ẩn danh.
+- **Màn hình không tự tắt** khi đang xem video có tiếng; tạm dừng hoặc chuyển tab thì tắt như bình thường.
 - **Âm thanh:** hẹn giờ tắt (15/30/60 phút hoặc hết bài), tốc độ phát, khuếch đại âm lượng tới 150% có chống rè, chế độ chỉ nghe tiếng.
 
 ### Tải xuống
@@ -57,9 +62,11 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
   - AES-256-GCM, khóa bọc bằng mật khẩu chính (Argon2id) và Android Keystore;
   - mở bằng vân tay;
   - chỉ tự điền đúng trang đã lưu.
+- **Cập nhật an toàn:** bản cập nhật trong ứng dụng được đối chiếu mã SHA-256 mà GitHub công bố cho tệp APK; tệp sai lệch bị từ chối.
 - Không telemetry, không cho phép sao lưu dữ liệu ra ngoài, chỉ tin chứng chỉ của hệ thống.
 
 ### Đọc và đồng bộ
+- **Đọc tiếp:** Velo nhớ bạn đã đọc tới đâu trên mỗi trang (tối đa 300 trang, 30 ngày). Mở lại trang là cuộn tới đúng chỗ đó, kèm nút "Về đầu trang". Không lưu ở tab ẩn danh.
 - Chế độ đọc sạch (Giấy ấm / Đen OLED / Sáng), đọc bài thành tiếng.
 - Dịch trang, lưu trang ngoại tuyến hoặc PDF.
 - Đăng nhập Google để đồng bộ hai chiều lịch sử, lịch sử tìm kiếm và dấu trang qua Google Drive.
@@ -72,6 +79,9 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
   - lịch sử, tab và dấu trang được giữ trong bộ nhớ;
   - chỉ ghi xuống máy theo lô, và ghi ngay khi Velo vào nền.
 - **Tự giải phóng RAM:** khi Android báo thiếu bộ nhớ, tab nền được cho ngủ và bộ nhớ đệm được dọn. Tab đang xem và tab đang phát nhạc được giữ nguyên.
+- **Tab tự ngủ:** tab không dùng 30 phút nhả bộ nhớ nhưng giữ lịch sử và chỗ đang đọc; mở lại là tải tiếp. Tắt được trong Cài đặt.
+- **Tự dọn cache thông minh:** tối đa 12 giờ một lần, khi Velo vào nền. Bộ đệm web giữ trong hạn mức theo dung lượng trống của máy (48/128/256 MB); tệp tạm cũ được xóa; dữ liệu của trang lớn mà 45 ngày không mở được dọn, còn trang trong tab, dấu trang và lối tắt thì luôn giữ. Không dọn khi đang phát nhạc/video. Cài đặt có thước đo dung lượng và nút "Dọn ngay".
+- **Đường mạng nhanh:** các trang lớn đi thẳng qua WebView, chỉ trang cần thiết mới qua lớp chuyển tiếp XHR.
 - **Việc nền chạy qua một bộ điều phối chung,** ưu tiên thấp hơn giao diện.
 - **Báo lỗi khi app tắt đột ngột:** lần mở sau, Velo hỏi bạn có muốn gửi báo cáo lỗi kỹ thuật không.
 
@@ -150,7 +160,10 @@ Màn hình trình duyệt (`VeloBrowserActivity`) chỉ điều phối. Mỗi ph
 - `PageTintController`: màu theo trang;
 - `FullscreenVideoLayer`: video toàn màn hình;
 - `BarsAutoHider`: tự ẩn thanh;
-- `MemoryGuard`: giải phóng RAM;
+- `MemoryGuard`: giải phóng RAM, tab tự ngủ;
+- `VeloCacheJanitor`: tự dọn cache;
+- `VeloSiteRules`: lựa chọn riêng cho từng trang;
+- `ReadingPositions`, `ContinueWatching`: đọc tiếp, xem tiếp;
 - `VeloExecutors`: luồng nền;
 - `BrowserStorage`: lưu dữ liệu.
 
