@@ -303,10 +303,31 @@ public final class VeloVideoScriptBuilder {
                 + "if(!isRealHidden()&&!fsPipActive)notifyPlay(false,t);}},true);"
                 + "document.addEventListener('ended',function(e){if(e.target&&e.target.tagName==='VIDEO')notifyPlay(false,e.target);},true);"
                 + "var skHud=null,skHideT=null,skCand=false,skOn=false,skVid=null,skIframeSteps=0,skIsIframe=false,skX=0,skY=0,skStart=0,skTarget=0,skW=300,skBlockClickUntil=0;"
-                + "var lpT=null,lpOn=false,lpVid=null,lpPrev=1;"
+                + "var lpT=null,lpOn=false,lpVid=null,lpPrev=1,lpX=0,lpY=0,lpDown=false,lpW=null;"
                 + "function fmtRate(r){return (Math.round(r*100)/100)+'\u00d7';}"
                 // press and hold on a playing video = 2x while the finger stays down
-                + "function endHold(){if(!lpOn)return;lpOn=false;try{if(lpVid)lpVid.playbackRate=lpPrev;}catch(e){}lpVid=null;hideSeekHud(150);}"
+                + "function endHold(){clearTimeout(lpT);lpT=null;lpWatch(null);if(!lpOn)return;lpOn=false;try{if(lpVid)lpVid.playbackRate=lpPrev;}catch(e){}lpVid=null;hideSeekHud(150);}"
+                // 1.1.7: the hold is watched on the whole window (passive), not only on the player box: on feeds
+                // like YouTube Shorts the finger lands on overlays outside the box, so a swipe to the next video was
+                // never seen, the 400 ms timer turned 2x on and no touchend ever turned it off again.
+                + "function lpMove(ev){if(!lpT&&!lpOn)return;var tc=ev.touches&&ev.touches[0];if(!tc)return;"
+                + "var dx=tc.clientX-lpX,dy=tc.clientY-lpY;"
+                + "if(!lpOn){if(dx*dx+dy*dy>144){clearTimeout(lpT);lpT=null;lpWatch(null);}return;}"
+                + "if(Math.abs(dy)>40&&Math.abs(dy)>Math.abs(dx))endHold();}"
+                // finger up anywhere: the player box's own touchend (finishSeek) runs first and eats the click;
+                // this one only makes sure the speed comes back when that box never saw the touch
+                + "function lpUp(){lpDown=false;if(lpT){clearTimeout(lpT);lpT=null;}"
+                + "if(lpOn)setTimeout(function(){if(lpOn){endHold();skBlockClickUntil=Date.now()+400;}},0);else lpWatch(null);}"
+                // passive window listeners exist only while a finger rests on a playing video (never slow scrolling)
+                + "function lpWatch(w){if(lpW===w)return;var o={passive:true,capture:true};"
+                + "if(lpW){try{lpW.removeEventListener('touchmove',lpMove,o);lpW.removeEventListener('touchend',lpUp,o);}catch(e){}}"
+                + "lpW=w;if(w){try{w.addEventListener('touchmove',lpMove,o);w.addEventListener('touchend',lpUp,o);}catch(e){}}}"
+                // a swipe feed / short: speed-up never starts there (the page scrolls to the next video)
+                + "function lpAllowed(){try{return !/\\/shorts\\//.test(location.pathname);}catch(e){return true;}}"
+                // the held video loads another clip (same element reused): put its speed back first
+                + "document.addEventListener('loadstart',function(e){if(lpOn&&e.target===lpVid)endHold();},true);"
+                + "document.addEventListener('emptied',function(e){if(lpOn&&e.target===lpVid)endHold();},true);"
+                + "document.addEventListener('visibilitychange',function(){if(document.hidden&&lpOn)endHold();});"
                 + "function fmtSec(sec){var t=Math.max(0,Math.floor(sec));var h=Math.floor(t/3600),m=Math.floor((t%3600)/60),s=t%60;"
                 + "var mm=(m<10?'0':'')+m,ss=(s<10?'0':'')+s;return h>0?(h+':'+mm+':'+ss):(mm+':'+ss);}"
                 + "function showSeekHud(txt){"
@@ -356,7 +377,7 @@ public final class VeloVideoScriptBuilder {
                 + "if(w.__veloSwipeBind){w.__veloSwipeBind(v);var h=swipeHostOf(v);if(h&&h!==v)w.__veloSwipeBind(h);}}catch(e){}}"
                 + "function attachSwipeToWindow(w,oxFn,oyFn){if(!w||w.__veloSwipeBound)return;w.__veloSwipeBound=true;"
                 + "function onSwipeStart(ev){"
-                + "clearTimeout(lpT);if(lpOn)endHold();"
+                + "clearTimeout(lpT);lpT=null;if(lpOn)endHold();else lpWatch(null);"
                 + "skCand=false;skOn=false;skVid=null;skIsIframe=false;skIframeSteps=0;"
                 + "if(!ev.touches||ev.touches.length!==1||fsPipActive||!vidKnown(w)){setNativeClaim(false);return;}"
                 + "if(isThinScrubberEl(ev.target)){setNativeClaim(true);return;}"
@@ -365,9 +386,10 @@ public final class VeloVideoScriptBuilder {
                 + "if(hit&&hit.v){"
                 + "skCand=true;skVid=hit.v;activeVid=hit.v;skX=tc.clientX;skY=tc.clientY;"
                 + "skStart=hit.v.currentTime||0;skTarget=skStart;skW=hit.w;"
-                + "clearTimeout(lpT);lpT=setTimeout(function(){if(skCand&&!skOn&&skVid&&!skVid.paused&&!skVid.ended){"
+                + "clearTimeout(lpT);lpT=null;lpX=tc.clientX;lpY=tc.clientY;lpDown=true;"
+                + "if(lpAllowed()){lpWatch(w);lpT=setTimeout(function(){lpT=null;if(lpDown&&skCand&&!skOn&&skVid&&!skVid.paused&&!skVid.ended){"
                 + "lpVid=skVid;lpPrev=lpVid.playbackRate||1;lpOn=true;try{lpVid.playbackRate=lpPrev>2?lpPrev:2;}catch(e){}"
-                + "showSeekHud('2\u00d7 \u25b8\u25b8');}},400);"
+                + "showSeekHud('2\u00d7 \u25b8\u25b8');}else if(!lpOn){lpWatch(null);}},400);}"
                 + "setNativeClaim(true);return;}"
                 + "setNativeClaim(false);}"
                 + "function onSwipeMove(ev){"
@@ -449,7 +471,7 @@ public final class VeloVideoScriptBuilder {
                 + "spd.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-width:38px;height:30px;padding:0 4px;border-radius:15px;cursor:pointer;color:#E8EAED;font:600 12px/1 Roboto,-apple-system,sans-serif;';"
                 + "spd.addEventListener('click',function(ev){ev.preventDefault();ev.stopPropagation();if(!activeVid)return;"
                 + "var RS=[1,1.25,1.5,2,0.75],cur=activeVid.playbackRate||1,i=-1;for(var k=0;k<RS.length;k++){if(Math.abs(RS[k]-cur)<0.01){i=k;break;}}"
-                + "var n=RS[(i+1)%RS.length];try{activeVid.playbackRate=n;if(window.__veloFx&&window.__veloFx.r)window.__veloFx.r=n;}catch(e){}"
+                + "var n=RS[(i+1)%RS.length];try{activeVid.playbackRate=n;if(window.__veloFx&&window.__veloFx.r){window.__veloFx.r=n;window.__veloFx.ru=location.href;}}catch(e){}"
                 + "spd.textContent=fmtRate(n);showSeekHud('Tốc độ '+fmtRate(n));hideSeekHud(700);"
                 + "clearTimeout(hideT);hideT=setTimeout(function(){if(bar)bar.style.display='none';},3000);},true);"
                 + "bar.appendChild(spd);bar.__spd=spd;"

@@ -86,7 +86,8 @@ public final class NewTabPageView extends ScrollView {
                 + "|" + BrowserStorage.generation("velo_shortcuts.tsv")
                 + "|" + VeloDnsVpnService.getSecureDnsSubtitle(ctx)
                 + "|" + getResources().getConfiguration().screenWidthDp
-                + "|" + ContinueWatching.signature(ctx);
+                + "|" + ContinueWatching.signature(ctx)
+                + "|" + VeloPlayFx.on(ctx) + "|" + VeloActionLight.enabled(ctx); // effects switched in Settings
     }
 
     /** Rebuilds only when something shown on the page changed; otherwise just refreshes the counter. */
@@ -112,11 +113,18 @@ public final class NewTabPageView extends ScrollView {
         logoView = null;
         logoContentX = -1f;
         photon = VeloActionLight.enabled(ctx);
+        playFx = VeloPlayFx.on(ctx);
+        if (tilt != null) {
+            tilt.stop();
+        }
+        tiltNear = null;
+        tiltFar = null;
         wordmarkDrawable = null;
         tileViews.clear();
         if (incognito && photon) {
             // Stealth violet aura: still the incognito background colour, only a quiet light on top.
             backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true);
+            backdrop.setMidnight(playFx);
             setBackground(backdrop);
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(null);
@@ -144,6 +152,7 @@ public final class NewTabPageView extends ScrollView {
         } else {
             buildNormalBody(ctx, dark);
         }
+        syncTilt(breathing);
     }
 
     /** "Ủng hộ" chip shown to the left of the Google account chip; opens the VietQR sheet. */
@@ -220,6 +229,13 @@ public final class NewTabPageView extends ScrollView {
         gTv.setSingleLine(true);
         gTv.setEllipsize(TextUtils.TruncateAt.END);
         gChip.addView(gTv);
+        if (playFx) {
+            // 1.1.7: a small analog clock on the left (redraws once a minute)
+            VeloPlayFx.ClockView clock = new VeloPlayFx.ClockView(ctx, VeloTheme.surface(ctx, false),
+                    VeloTheme.textPrimary(ctx, false), VeloTheme.accent(ctx, false));
+            topAccountRow.addView(clock, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 30), VeloTheme.dp(ctx, 30)));
+            topAccountRow.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
         gChip.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -257,6 +273,7 @@ public final class NewTabPageView extends ScrollView {
         blp.topMargin = VeloTheme.dp(ctx, 30);
         blp.bottomMargin = VeloTheme.dp(ctx, 30);
         container.addView(brandRow, blp);
+        tiltFar = brandRow;
         shimmerPending = true;
 
         container.addView(buildSearchCapsule(ctx, dark));
@@ -308,6 +325,7 @@ public final class NewTabPageView extends ScrollView {
             currentRow.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         }
         container.addView(gridWrap, gwlp);
+        tiltNear = gridWrap;
 
         View spacer = new View(ctx);
         container.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -496,6 +514,7 @@ public final class NewTabPageView extends ScrollView {
         hlp.bottomMargin = VeloTheme.dp(ctx, 16);
         container.addView(hat, hlp);
         logoView = hat;
+        tiltFar = hat;
 
         TextView title = VeloTheme.text(ctx, "Bạn đã chuyển sang chế độ ẩn danh", 19f,
                 VeloTheme.DARK_TEXT, true);
@@ -968,12 +987,18 @@ public final class NewTabPageView extends ScrollView {
                 return;
             }
             if (!shouldBreathe()) {
+                if (tilt != null) {
+                    tilt.stop(); // covered or hidden: no sensor
+                }
                 if (isAttachedToWindow() && isShown() && listener != null && listener.isSearchOverlayOpen()) {
                     postDelayed(this, 500); // covered: idle-check until the overlay closes
                     return;
                 }
                 breathing = false;
                 return;
+            }
+            if (tilt != null && playFx) {
+                tilt.start(); // no-op while already running
             }
             VeloWarpBackdrop bd = backdrop;
             boolean meteor = false;
@@ -985,18 +1010,55 @@ public final class NewTabPageView extends ScrollView {
             if (meteor) {
                 postOnAnimation(this); // every vsync while a shooting star is in flight
             } else {
-                postDelayed(this, 33);
+                postDelayed(this, bd != null && bd.isStealth() ? 50 : 33); // midnight stars: 20 fps is plenty
             }
         }
     };
 
     private boolean shouldBreathe() {
-        if (backdrop == null || backdrop.isStealth() || !isAttachedToWindow() || !isShown() || !hasWindowFocus()
+        if (backdrop == null || (backdrop.isStealth() && !playFx) || !isAttachedToWindow() || !isShown()
+                || !hasWindowFocus()
                 || !VeloMotion.spatial(getContext())
                 || (listener != null && listener.isSearchOverlayOpen())) {
             return false;
         }
         return true;
+    }
+
+    // ------------------------------------------------------------------ 1.1.7 tilt parallax + clock
+
+    private boolean playFx = false;
+    private View tiltNear;
+    private View tiltFar;
+    private VeloPlayFx.Tilt tilt;
+
+    /** Shortcuts drift with the tilt, the logo half as much the other way, the stars further back. */
+    private void syncTilt(boolean on) {
+        if (!on || !playFx || (tiltNear == null && tiltFar == null)) {
+            if (tilt != null) {
+                tilt.stop();
+            }
+            return;
+        }
+        if (tilt == null) {
+            tilt = new VeloPlayFx.Tilt(getContext(), new VeloPlayFx.TiltListener() {
+                @Override
+                public void onTilt(float dx, float dy) {
+                    if (tiltNear != null) {
+                        tiltNear.setTranslationX(dx);
+                        tiltNear.setTranslationY(dy);
+                    }
+                    if (tiltFar != null) {
+                        tiltFar.setTranslationX(-dx * 0.5f);
+                        tiltFar.setTranslationY(-dy * 0.5f);
+                    }
+                    if (backdrop != null) {
+                        backdrop.setStarShift(-dx * 0.8f, -dy * 0.8f);
+                    }
+                }
+            });
+        }
+        tilt.start();
     }
 
     private void updateBreathing() {
@@ -1010,6 +1072,7 @@ public final class NewTabPageView extends ScrollView {
             breathing = false;
             removeCallbacks(breathTick);
         }
+        syncTilt(breathing);
     }
 
     @Override
@@ -1021,6 +1084,9 @@ public final class NewTabPageView extends ScrollView {
 
     @Override
     protected void onDetachedFromWindow() {
+        if (tilt != null) {
+            tilt.stop();
+        }
         breathing = false;
         removeCallbacks(breathTick);
         removeCallbacks(touchTick);

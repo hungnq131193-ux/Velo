@@ -96,6 +96,7 @@
 
         <activity
             android:name="com.netease.cloudmusic.VeloIncognitoActivity"
+            android:theme="@style/VeloIncognitoTheme"
             android:process=":incognito"
             android:exported="false"
             android:launchMode="singleTask"

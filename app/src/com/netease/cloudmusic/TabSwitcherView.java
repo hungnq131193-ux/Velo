@@ -427,6 +427,110 @@ public final class TabSwitcherView extends LinearLayout {
         return h != null ? h.thumbFrame : null;
     }
 
+    /**
+     * (1.1.7) "Xòe bài": the cards on screen first appear as a hand of cards fanned out at the bottom of
+     * the screen (held a moment so the fan is seen), then are dealt one by one to their places in the grid.
+     * Only the first 8 cards on screen; the rest simply appear.
+     */
+    public void dealIn() {
+        final Context ctx = getContext();
+        if (!VeloPlayFx.on(ctx)) {
+            return;
+        }
+        scroll.post(new Runnable() {
+            @Override
+            public void run() {
+                int top = scroll.getScrollY();
+                int bottom = top + scroll.getHeight();
+                int gridTop = grid.getTop();
+                java.util.List<View> hand = new java.util.ArrayList<View>();
+                for (int i = 0; i < grid.getChildCount() && PlayFxSpec.dealt(hand.size()); i++) {
+                    View c = grid.getChildAt(i);
+                    Object h = c.getTag();
+                    if (c.getVisibility() != VISIBLE || c.getWidth() == 0
+                            || (h instanceof CardHolder && ((CardHolder) h).closing)) {
+                        continue; // a card on its way out keeps its own animation
+                    }
+                    int ct = gridTop + c.getTop();
+                    if (ct + c.getHeight() < top || ct > bottom) {
+                        continue;
+                    }
+                    hand.add(c);
+                }
+                int n = hand.size();
+                if (n == 0) {
+                    return;
+                }
+                // the hand: bottom centre of what is on screen (grid coordinates)
+                float handX = grid.getWidth() / 2f;
+                float handY = bottom - gridTop - VeloTheme.dp(ctx, 24);
+                android.view.animation.Interpolator deal = new android.view.animation.OvershootInterpolator(0.8f);
+                android.view.animation.Interpolator open = VeloMotion.DECELERATE;
+                for (int k = 0; k < n; k++) {
+                    final View c = hand.get(k);
+                    final CardHolder holder = (CardHolder) c.getTag();
+                    if (holder.dealRun != null) {
+                        c.removeCallbacks(holder.dealRun); // reopened before the last deal finished
+                    }
+                    c.animate().cancel();
+                    // held at the bottom edge like real cards: they turn around the bottom centre
+                    c.setPivotX(c.getWidth() / 2f);
+                    c.setPivotY(c.getHeight());
+                    float tx = handX - (c.getLeft() + c.getWidth() / 2f);
+                    float ty = handY - (c.getTop() + c.getHeight());
+                    c.setTranslationX(tx);
+                    c.setTranslationY(ty);
+                    c.setScaleX(PlayFxSpec.HAND_SCALE);
+                    c.setScaleY(PlayFxSpec.HAND_SCALE);
+                    c.setRotation(0f);
+                    c.setAlpha(1f);
+                    // later cards lie on top of the pile
+                    c.setTranslationZ(k);
+                    // 1) the closed pile opens into a fan
+                    c.animate().rotation(PlayFxSpec.fanAngle(k, n)).setStartDelay(0)
+                            .setDuration(PlayFxSpec.FAN_OPEN_MS).setInterpolator(open).start();
+                    final long delay = PlayFxSpec.dealDelay(k) - PlayFxSpec.FAN_HOLD_MS;
+                    final android.view.animation.Interpolator dealCurve = deal;
+                    // 2) after the hold, each card flies to its place, straightening and growing
+                    holder.dealRun = new Runnable() {
+                        @Override
+                        public void run() {
+                            holder.dealRun = null;
+                            if (holder.closing) {
+                                return;
+                            }
+                            c.animate().translationX(0f).translationY(0f).rotation(0f).scaleX(1f).scaleY(1f)
+                                    .setStartDelay(0).setDuration(PlayFxSpec.DEAL_MS).setInterpolator(dealCurve)
+                                    .withEndAction(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            c.setTranslationZ(0f);
+                                            c.setPivotX(c.getWidth() / 2f);
+                                            c.setPivotY(c.getHeight() / 2f);
+                                        }
+                                    }).start();
+                        }
+                    };
+                    c.postDelayed(holder.dealRun, PlayFxSpec.FAN_HOLD_MS + delay);
+                }
+            }
+        });
+    }
+
+    /** Snaps every card to its place at once (the switcher closed, or a card is grabbed mid-deal). */
+    void settleDeal(View c) {
+        c.animate().cancel();
+        c.setTranslationX(0f);
+        c.setTranslationY(0f);
+        c.setTranslationZ(0f);
+        c.setRotation(0f);
+        c.setScaleX(1f);
+        c.setScaleY(1f);
+        c.setAlpha(1f);
+        c.setPivotX(c.getWidth() / 2f);
+        c.setPivotY(c.getHeight() / 2f);
+    }
+
     /** Scrolls so the selected tab is visible when the switcher opens. */
     public void revealSelected() {
         for (CardHolder h : cards.values()) {
@@ -468,6 +572,7 @@ public final class TabSwitcherView extends LinearLayout {
 
         CardHolder(final Context ctx) {
             card = new LinearLayout(ctx);
+            card.setTag(this); // 1.1.7: dealIn finds the holder of each grid child
             card.setOrientation(VERTICAL);
             card.setPadding(VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 2), VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 6));
             LinearLayout head = new LinearLayout(ctx);
@@ -676,6 +781,28 @@ public final class TabSwitcherView extends LinearLayout {
         }
 
         /** Drops the card's preview bitmap (the tab is going away). */
+        /**
+         * (1.1.7) The card's tab position now, or -1 when it is gone. Closing is delayed by the animation;
+         * closing a second card meanwhile shifts the indices, and the captured one would close the wrong tab.
+         */
+        /** The card is on its way out (animation running). */
+        boolean closing;
+        /** Pending "deal this card" step of the fan (null when dealt). */
+        Runnable dealRun;
+
+        /** Stops a deal in progress for this card and puts it in its place. */
+        void cancelDeal() {
+            if (dealRun != null) {
+                card.removeCallbacks(dealRun);
+                dealRun = null;
+            }
+            settleDeal(card);
+        }
+
+        int liveIndex() {
+            return model != null && cards.get(model.id) == this ? model.index : -1;
+        }
+
         void releasePreview() {
             preview.setImageDrawable(null);
             boundBmp = null;
@@ -684,8 +811,8 @@ public final class TabSwitcherView extends LinearLayout {
 
         /** Slides the card out (swipe or the close button), then tells the activity to close the tab. */
         void dismissCard(boolean toRight) {
-            if (model == null) {
-                return;
+            if (model == null || closing) {
+                return; // 1.1.7: a second tap on × while the card is leaving closes nothing more
             }
             final int index = model.index;
             if (light != null) {
@@ -697,11 +824,20 @@ public final class TabSwitcherView extends LinearLayout {
                 if (listener != null) listener.onCloseTab(index);
                 return;
             }
+            if (dealRun != null) {
+                card.removeCallbacks(dealRun); // closed while still in the hand
+                dealRun = null;
+            }
+            closing = true;
+            if (shatter(index, toRight)) {
+                return;
+            }
             float target = (toRight ? 1 : -1) * Math.max(card.getWidth(), VeloTheme.dp(getContext(), 120));
             if (!toRight && card.getTranslationX() == 0f) {
                 target = 0f;
             }
             card.animate().cancel();
+            card.animate().setStartDelay(0);
             card.animate().translationX(target).alpha(0f)
                     .scaleX(target == 0f ? 0.9f : 1f).scaleY(target == 0f ? 0.9f : 1f)
                     .setDuration(d).setInterpolator(VeloMotion.ACCELERATE)
@@ -709,13 +845,73 @@ public final class TabSwitcherView extends LinearLayout {
                         @Override
                         public void run() {
                             VeloMotion.resetTransforms(card);
+                            card.setRotation(0f);
+                            card.setTranslationZ(0f);
+                            card.setPivotX(card.getWidth() / 2f);
+                            card.setPivotY(card.getHeight() / 2f);
                             card.setVisibility(INVISIBLE);
                             // the closed tab's preview must not be drawn again (switcher fade-out)
                             releasePreview();
-                            if (listener != null) listener.onCloseTab(index);
+                            closing = false;
+                            int at = liveIndex();
+                            if (at >= 0 && listener != null) listener.onCloseTab(at);
                             card.setVisibility(VISIBLE);
                         }
                     }).start();
+        }
+
+        /**
+         * (1.1.7) "Vụn giấy": the card breaks into 42 pieces that fly apart (incognito: drift up like smoke)
+         * while the grid closes the gap. False when effects are off or the card cannot be drawn.
+         */
+        private boolean shatter(final int index, boolean toRight) {
+            Context ctx = getContext();
+            if (!VeloPlayFx.on(ctx) || card.getWidth() <= 0 || !card.isShown()) {
+                return false;
+            }
+            if (card.getScaleX() < 0.99f) {
+                settleDeal(card); // closed while still in the hand: break it where it belongs
+            }
+            card.setTranslationZ(0f);
+            float rot = card.getRotation();
+            float tx = card.getTranslationX();
+            float ty = card.getTranslationY();
+            float px = card.getPivotX();
+            float py = card.getPivotY();
+            float alpha = card.getAlpha();
+            card.animate().cancel();
+            VeloMotion.resetTransforms(card);
+            card.setRotation(0f);
+            Bitmap shot = VeloPlayFx.snapshot(card, 0.5f);
+            if (shot == null) {
+                card.setTranslationX(tx);
+                card.setTranslationY(ty);
+                card.setRotation(rot);
+                card.setAlpha(alpha);
+                return false;
+            }
+            int[] a = new int[2];
+            int[] b = new int[2];
+            card.getLocationInWindow(a);
+            TabSwitcherView.this.getLocationInWindow(b);
+            float dir = tx > 0f ? 1f : (tx < 0f ? -1f : (toRight ? 1f : 0f));
+            VeloPlayFx.Particles.shatter(ctx, shot, 0.5f, a[0] - b[0] + tx, a[1] - b[1] + ty,
+                    card.getWidth(), card.getHeight(), rot, px, py, dir, incognito).play(TabSwitcherView.this);
+            card.setPivotX(card.getWidth() / 2f);
+            card.setPivotY(card.getHeight() / 2f);
+            card.setVisibility(INVISIBLE);
+            releasePreview();
+            // the grid starts closing the gap while the pieces are still in the air
+            card.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    closing = false;
+                    int at = liveIndex();
+                    if (at >= 0 && listener != null) listener.onCloseTab(at);
+                    card.setVisibility(VISIBLE);
+                }
+            }, 90);
+            return true;
         }
 
         /** Horizontal drag follows the finger and fades; past 35 % of the width (or a fling) closes. */
@@ -723,6 +919,7 @@ public final class TabSwitcherView extends LinearLayout {
             private float downX;
             private float downY;
             private boolean dragging;
+            private boolean tilting;
             private android.view.VelocityTracker vt;
 
             @Override
@@ -730,6 +927,10 @@ public final class TabSwitcherView extends LinearLayout {
                 int slop = android.view.ViewConfiguration.get(v.getContext()).getScaledTouchSlop();
                 switch (e.getActionMasked()) {
                     case android.view.MotionEvent.ACTION_DOWN:
+                        if (closing) {
+                            dragging = false;
+                            return true; // the card is leaving: nothing to grab
+                        }
                         downX = e.getRawX();
                         downY = e.getRawY();
                         dragging = false;
@@ -738,6 +939,9 @@ public final class TabSwitcherView extends LinearLayout {
                         vt.addMovement(e);
                         return false;
                     case android.view.MotionEvent.ACTION_MOVE: {
+                        if (closing) {
+                            return true;
+                        }
                         if (vt != null) vt.addMovement(e);
                         float dx = e.getRawX() - downX;
                         float dy = e.getRawY() - downY;
@@ -746,10 +950,21 @@ public final class TabSwitcherView extends LinearLayout {
                             v.setPressed(false);
                             v.getParent().requestDisallowInterceptTouchEvent(true);
                             v.cancelLongPress();
+                            // 1.1.7: a card still being dealt settles at once under the finger
+                            cancelDeal();
+                            tilting = VeloPlayFx.on(v.getContext());
+                            if (tilting) {
+                                // held at the bottom like a playing card
+                                card.setPivotX(card.getWidth() / 2f);
+                                card.setPivotY(card.getHeight() * 1.6f);
+                            }
                         }
                         if (dragging) {
                             card.setTranslationX(dx);
                             card.setAlpha(Math.max(0.15f, 1f - Math.abs(dx) / Math.max(1f, card.getWidth())));
+                            if (tilting) {
+                                card.setRotation(PlayFxSpec.swipeTilt(dx, card.getWidth()));
+                            }
                             return true;
                         }
                         return false;
@@ -775,9 +990,17 @@ public final class TabSwitcherView extends LinearLayout {
                                 && (Math.abs(dx) > card.getWidth() * 0.35f || fling)) {
                             dismissCard(dx > 0);
                         } else {
-                            card.animate().translationX(0f).alpha(1f).setDuration(VeloMotion.SMALL_MS)
-                                    .setInterpolator(VeloMotion.EMPHASIZED).start();
+                            card.animate().setStartDelay(0);
+                            card.animate().translationX(0f).alpha(1f).rotation(0f).setDuration(VeloMotion.SMALL_MS)
+                                    .setInterpolator(VeloMotion.EMPHASIZED).withEndAction(new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            card.setPivotX(card.getWidth() / 2f);
+                                            card.setPivotY(card.getHeight() / 2f);
+                                        }
+                                    }).start();
                         }
+                        tilting = false;
                         return true;
                     }
                     default:

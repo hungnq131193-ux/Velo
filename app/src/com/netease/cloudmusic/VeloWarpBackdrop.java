@@ -210,6 +210,9 @@ final class VeloWarpBackdrop extends Drawable {
         canvas.drawCircle(0f, 0f, auraRadius, auraPaint);
         canvas.restoreToCount(save);
         if (stealth) {
+            if (midnight) {
+                drawStars(canvas, fade); // 1.1.7 "Midnight": a few violet stars twinkle in incognito
+            }
             return;
         }
         drawStars(canvas, fade);
@@ -219,6 +222,23 @@ final class VeloWarpBackdrop extends Drawable {
     }
 
     private boolean meteorsOnTop = false;
+    /** (1.1.7) Incognito stars (Hiệu ứng sáng tạo). */
+    private boolean midnight = false;
+    /** (1.1.7) Tilt parallax: the star field drifts against the tilt (px). */
+    private float starShiftX = 0f;
+    private float starShiftY = 0f;
+
+    void setMidnight(boolean on) {
+        midnight = on;
+    }
+
+    void setStarShift(float x, float y) {
+        if (x != starShiftX || y != starShiftY) {
+            starShiftX = x;
+            starShiftY = y;
+            invalidateSelf();
+        }
+    }
 
     /** A foreground drawable that paints the shooting stars above the page content (cards, search bar). */
     Drawable meteorLayer() {
@@ -285,7 +305,7 @@ final class VeloWarpBackdrop extends Drawable {
             starPhase[i] = r.nextFloat() * 6.2832f;
             starSpeed[i] = 0.6f + r.nextFloat() * 1.6f;
         }
-        starPaint.setColor(dark ? 0xFFE6ECFF : 0xFF7F93C8);
+        starPaint.setColor(stealth ? 0xFFD9CCFF : (dark ? 0xFFE6ECFF : 0xFF7F93C8));
         // tail: unit triangle from the head (0, ±w) to the tip (-1, 0), scaled per meteor along x
         float hw = Math.max(1.5f, 1.6f * density);
         tailPath.reset();
@@ -401,12 +421,17 @@ final class VeloWarpBackdrop extends Drawable {
             return;
         }
         float t = nowMs / 1000f;
-        float base = dark ? 0.55f : 0.28f;
-        for (int i = 0; i < STAR_COUNT; i++) {
-            float tw = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(t * starSpeed[i] + starPhase[i]));
+        float base = stealth ? 0.42f : (dark ? 0.55f : 0.28f);
+        int every = stealth ? 2 : 1; // midnight sky: half the stars, slower twinkle
+        float speed = stealth ? 0.6f : 1f;
+        int sv = canvas.save();
+        canvas.translate(starShiftX, starShiftY);
+        for (int i = 0; i < STAR_COUNT; i += every) {
+            float tw = 0.35f + 0.65f * (0.5f + 0.5f * (float) Math.sin(t * starSpeed[i] * speed + starPhase[i]));
             starPaint.setAlpha(Math.round(255f * base * tw * fade));
             canvas.drawCircle(starX[i], starY[i], starR[i], starPaint);
         }
+        canvas.restoreToCount(sv);
     }
 
     private void drawMeteors(Canvas canvas, float fade) {

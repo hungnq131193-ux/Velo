@@ -348,11 +348,19 @@ public final class OmniboxOverlay extends LinearLayout {
         this.activePageUrl = realPage ? currentUrl.trim() : "";
         this.activePageTitle = currentTitle != null ? currentTitle.trim() : "";
         // Search-ready Omnibox: empty input ready to type while pinning Current Page Copy/Share/Edit row right below!
+        View from = morphSource;
+        morphSource = null;
+        boolean morph = !wasVisible && from != null && VeloPlayFx.on(getContext());
+        dropRows = morph;
         inputField.setText("");
         inputField.requestFocus();
         animateRowsNext = true;
         updateSuggestions("");
-        if (!wasVisible) {
+        if (morph) {
+            // 1.1.7 "Gooey morph": the address capsule itself stretches into the search field
+            VeloMotion.show(this, VeloMotion.SMALL_MS, 1f, 0f, null);
+            morphFrom(from);
+        } else if (!wasVisible) {
             // scrim fades in, the input card drops 8 dp into place (160 ms)
             VeloMotion.show(this, VeloMotion.SMALL_MS, 1f, 0f, null);
             if (VeloMotion.spatial(getContext())) {
@@ -370,6 +378,71 @@ public final class OmniboxOverlay extends LinearLayout {
                 }
             }
         });
+    }
+
+    private View morphSource;
+    private boolean dropRows = false;
+
+    /** (1.1.7) The view the search field grows out of on the next {@link #show} (the address capsule). */
+    public void setMorphSource(View source) {
+        morphSource = source;
+    }
+
+    /**
+     * Places the search pill exactly over {@code from}, then lets it stretch to its own place with a soft
+     * overshoot (a "gooey" squash), once the overlay has been laid out.
+     */
+    private void morphFrom(final View from) {
+        pillBox.setAlpha(0f); // hidden until it sits over the capsule (first frame)
+        getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                getViewTreeObserver().removeOnPreDrawListener(this);
+                pillBox.setAlpha(1f);
+                if (pillBox.getWidth() == 0 || from.getWidth() == 0 || !from.isAttachedToWindow()) {
+                    return true;
+                }
+                int[] a = new int[2];
+                int[] b = new int[2];
+                from.getLocationInWindow(a);
+                pillBox.getLocationInWindow(b);
+                pillBox.setPivotX(0f);
+                pillBox.setPivotY(0f);
+                pillBox.setScaleX(from.getWidth() / (float) pillBox.getWidth());
+                pillBox.setScaleY(from.getHeight() / (float) pillBox.getHeight());
+                pillBox.setTranslationX(a[0] - b[0]);
+                pillBox.setTranslationY(a[1] - b[1]);
+                pillBox.animate().cancel();
+                pillBox.animate().setStartDelay(0);
+                pillBox.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f)
+                        .setDuration(PlayFxSpec.MORPH_MS)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(0.9f))
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                pillBox.setPivotX(pillBox.getWidth() / 2f);
+                                pillBox.setPivotY(pillBox.getHeight() / 2f);
+                            }
+                        }).start();
+                return true;
+            }
+        });
+    }
+
+    /** 1.1.7: suggestion rows fall into place one after another with a small bounce. */
+    private void dropStagger(ViewGroup box) {
+        float d = getResources().getDisplayMetrics().density;
+        android.view.animation.Interpolator bounce = new android.view.animation.OvershootInterpolator(1.4f);
+        int n = 0;
+        for (int i = 0; i < box.getChildCount() && n < 8; i++, n++) {
+            View c = box.getChildAt(i);
+            c.animate().cancel();
+            c.setAlpha(0f);
+            c.setTranslationY(-14f * d);
+            c.animate().alpha(1f).translationY(0f).setStartDelay(40L + n * 26L).setDuration(260L)
+                    .setInterpolator(bounce).start();
+            c.animate().setStartDelay(0);
+        }
     }
 
     public void hide() {
@@ -409,6 +482,12 @@ public final class OmniboxOverlay extends LinearLayout {
     public void hideNow() {
         querySeq++;
         animate().cancel();
+        pillBox.animate().cancel();
+        pillBox.setAlpha(1f);
+        pillBox.setScaleX(1f);
+        pillBox.setScaleY(1f);
+        pillBox.setTranslationX(0f);
+        pillBox.setTranslationY(0f);
         hiding = false;
         topHeader.setTranslationY(0f);
         VeloMotion.resetTransforms(this);
@@ -717,7 +796,12 @@ public final class OmniboxOverlay extends LinearLayout {
         }
         if (animateRowsNext) {
             animateRowsNext = false;
-            VeloMotion.staggerChildren(suggestionsBox, 0);
+            if (dropRows) {
+                dropRows = false;
+                dropStagger(suggestionsBox);
+            } else {
+                VeloMotion.staggerChildren(suggestionsBox, 0);
+            }
         }
     }
 

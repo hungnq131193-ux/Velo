@@ -61,9 +61,13 @@ final class ContinueWatching {
             return null;
         }
         String id = null;
-        int v = url.indexOf("v=");
-        if (v >= 0 && (v == 0 || url.charAt(v - 1) == '?' || url.charAt(v - 1) == '&')) {
-            id = url.substring(v + 2);
+        // 1.1.7: the real "v=" parameter, not the first "v=" inside another one (e.g. "?lv=1&v=…", "&dv=…")
+        int v = url.indexOf("?v=");
+        if (v < 0) {
+            v = url.indexOf("&v=");
+        }
+        if (v >= 0) {
+            id = url.substring(v + 3);
         } else {
             for (String p : new String[]{"youtu.be/", "/embed/", "/live/"}) {
                 int i = u.indexOf(p);

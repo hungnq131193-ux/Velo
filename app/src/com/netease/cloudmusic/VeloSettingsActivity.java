@@ -660,7 +660,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
 
         // 2. Look
         gLook = drawer("look", VeloIcons.SUN, "Giao diện", 0xFFF59E0B);
-        choice(gLook, "Chủ đề", null, THEME_SHORT, new SettingsKit.Segmented(this, incognito, THEME_SHORT,
+        final View[] themePicker = new View[1];
+        choice(gLook, "Chủ đề", null, THEME_SHORT, themePicker[0] = new SettingsKit.Segmented(this, incognito, THEME_SHORT,
                 clamp(VeloConfig.getThemeMode(this), 3), new SettingsKit.OnPick() {
                     @Override
                     public void pick(final int i) {
@@ -674,7 +675,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                             @Override
                             public void run() {
                                 VeloConfig.setThemeMode(a, i);
-                                VeloMotion.recreateWithFade(a);
+                                VeloMotion.recreateWithFade(a, themePicker[0]); // 1.1.7: ink spreads from here
                             }
                         }, VeloMotion.duration(a, 420, false));
                     }
@@ -706,6 +707,15 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean checked) {
                         VeloConfig.setPhotonFx(a, checked);
+                    }
+                });
+        toggle(gLook, "Hiệu ứng sáng tạo", "Chia bài khi mở tab, vỡ vụn khi đóng tab, vệ tinh chặn quảng cáo khi kéo làm mới, "
+                        + "trang chủ nghiêng theo máy, nhuộm màu khi đổi chủ đề, nhật thực khi vào ẩn danh, pháo giấy khi tải xong. "
+                        + "Chỉ chạy khi chuyển động Đầy đủ.",
+                VeloConfig.isPlayFx(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setPlayFx(a, checked);
                     }
                 });
 

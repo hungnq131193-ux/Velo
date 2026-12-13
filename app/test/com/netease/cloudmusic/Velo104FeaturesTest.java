@@ -73,7 +73,7 @@ public class Velo104FeaturesTest {
         String js = VeloVideoScriptBuilder.buildContentScript("tok", true, true, "");
         assert !js.contains(".innerHTML");
         assert js.contains("lpOn=true") && js.contains("lpVid.playbackRate=lpPrev>2?lpPrev:2") : "hold = 2x";
-        assert js.contains("function endHold(){if(!lpOn)return;lpOn=false;try{if(lpVid)lpVid.playbackRate=lpPrev;")
+        assert js.contains("function endHold(){clearTimeout(lpT);lpT=null;lpWatch(null);if(!lpOn)return;lpOn=false;try{if(lpVid)lpVid.playbackRate=lpPrev;")
                 : "release restores the previous rate";
         assert js.contains("clearTimeout(lpT);skOn=true;") : "a swipe-to-seek cancels the hold";
         assert js.contains("if(lpOn){endHold();if(ev&&ev.cancelable)ev.preventDefault();skBlockClickUntil=")

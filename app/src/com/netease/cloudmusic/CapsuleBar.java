@@ -164,9 +164,16 @@ final class CapsuleBar {
         private final PathMeasure measure = new PathMeasure();
         private final RectF arc = new RectF();
         private final float[] head = new float[2];
+        /** (1.1.7) Ink droplets trailing the head: positions of two drops behind it. */
+        private final float[] drop1 = new float[2];
+        private final float[] drop2 = new float[2];
+        private final Paint dropPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean drops = false;
         private float length = 0f;
         private float fraction = 0f;
         private int alpha = 255;
+        private int baseColor;
+        private float heat = 0f;
 
         Ring(Context ctx, int color) {
             density = ctx.getResources().getDisplayMetrics().density;
@@ -177,9 +184,33 @@ final class CapsuleBar {
         }
 
         void setColor(int color) {
+            baseColor = color;
+            applyInk();
+        }
+
+        /**
+         * (1.1.7) Ink progress: 0 = the page colour as before; toward 1 the ink turns violet (many ads blocked)
+         * and two droplets trail the head. Small changes are ignored so loading never re-tints every frame.
+         */
+        void setHeat(float h) {
+            h = Math.max(0f, Math.min(1f, h));
+            boolean on = h > 0f;
+            if (Math.abs(h - heat) < 0.05f && on == drops) {
+                return;
+            }
+            heat = h;
+            drops = on;
+            applyInk();
+            rebuild();
+        }
+
+        private void applyInk() {
+            int color = PlayFxSpec.inkColor(baseColor, heat);
             body.setColor(alpha(color, 0xE6));
             halo.setColor(alpha(color, 0x59));
             core.setColor(mix(color, Color.WHITE, 0.7f));
+            dropPaint.setColor(color);
+            body.setAlpha(Math.round(0xE6 * alpha / 255f));
             invalidateSelf();
         }
 
@@ -238,6 +269,10 @@ final class CapsuleBar {
             measure.getSegment(0f, end, shown, true);
             shown.rLineTo(0f, 0f);
             measure.getPosTan(Math.min(end, length), head, null);
+            if (drops) {
+                measure.getPosTan(Math.max(0f, end - PlayFxSpec.dropBehind(0, density)), drop1, null);
+                measure.getPosTan(Math.max(0f, end - PlayFxSpec.dropBehind(1, density)), drop2, null);
+            }
         }
 
         @Override
@@ -247,6 +282,13 @@ final class CapsuleBar {
             }
             canvas.drawPath(shown, body);
             if (fraction < 1f) {
+                if (drops && length * fraction > PlayFxSpec.dropBehind(1, density)) {
+                    // ink droplets: a soft swell just behind the glowing head
+                    dropPaint.setAlpha(Math.round(0x70 * alpha / 255f));
+                    canvas.drawCircle(drop1[0], drop1[1], 2.3f * density, dropPaint);
+                    dropPaint.setAlpha(Math.round(0x40 * alpha / 255f));
+                    canvas.drawCircle(drop2[0], drop2[1], 1.8f * density, dropPaint);
+                }
                 canvas.drawCircle(head[0], head[1], 3.6f * density, halo);
                 canvas.drawCircle(head[0], head[1], 1.7f * density, core);
             }

@@ -2,4 +2,5 @@
 <resources>
     <!-- Window background = VeloTheme.LIGHT_BG / DARK_BG, so a cold start never flashes another colour. -->
     <color name="velo_window_bg">#FFFFFFFF</color>
+    <color name="velo_incognito_bg">#FF16141B</color>
 </resources>

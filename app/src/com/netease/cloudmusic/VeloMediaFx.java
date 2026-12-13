@@ -194,7 +194,7 @@ public final class VeloMediaFx {
                 + "function aoEl(el){if(!el||el.tagName!=='VIDEO')return;try{if(fx.ao){if(!el.__veloAo){el.__veloAo=1;el.style.setProperty('opacity','0','important');}}"
                 + "else if(el.__veloAo){el.__veloAo=0;el.style.removeProperty('opacity');}}catch(e){}}"
                 + "fx.audioOnly=function(on){fx.ao=!!on;var m=medias();for(var i=0;i<m.length;i++)aoEl(m[i]);ytq();};"
-                + "fx.rate=function(r){fx.r=+r||1;var m=medias();for(var i=0;i<m.length;i++){try{m[i].playbackRate=fx.r;}catch(e){}}};"
+                + "fx.rate=function(r){fx.r=+r||1;fx.ru=W.location.href;var m=medias();for(var i=0;i<m.length;i++){try{m[i].playbackRate=fx.r;}catch(e){}}};"
                 + "function pauseEl(el){try{if(W.__veloMediaCmd)W.__veloMediaCmd('pause',0);}catch(e){}try{if(!el.paused)el.pause();}catch(e){}}"
                 + "fx.pauseAll=function(){fx.es=false;var m=medias();try{if(W.__veloMediaCmd)W.__veloMediaCmd('pause',0);}catch(e){}"
                 + "for(var i=0;i<m.length;i++){try{if(!m[i].paused)m[i].pause();}catch(e){}}};"
@@ -202,6 +202,9 @@ public final class VeloMediaFx {
                 + "function onPlay(e){var t=e&&e.target;if(!t||(t.tagName!=='VIDEO'&&t.tagName!=='AUDIO'))return;"
                 + "if(Date.now()<fx.esUntil){pauseEl(t);return;}"
                 + "if(fx.b>1.001||t.__veloG)route(t);if(fx.ao)aoEl(t);"
+                // 1.1.7: a chosen speed belongs to the video page it was picked on; a new video (next Short,
+                // next page of a single-page site) starts at its own speed instead of inheriting it
+                + "if(fx.r&&fx.ru!==W.location.href){fx.r=0;}"
                 + "if(fx.r&&Math.abs((t.playbackRate||1)-fx.r)>0.01){try{t.playbackRate=fx.r;}catch(er){}}}"
                 + "function onEnded(e){var t=e&&e.target;if(!t||(t.tagName!=='VIDEO'&&t.tagName!=='AUDIO'))return;"
                 + "if(fx.es){fx.es=false;fx.esUntil=Date.now()+20000;}}"

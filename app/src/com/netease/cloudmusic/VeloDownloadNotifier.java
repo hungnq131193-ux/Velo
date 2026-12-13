@@ -161,6 +161,36 @@ public final class VeloDownloadNotifier {
         return PendingIntent.getActivity(ctx, notifId, i, flags);
     }
 
+    /** (1.1.7) Last energy-ring icon per notification, redrawn only every 2 %. */
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, Integer> RING_PCT =
+            new java.util.concurrent.ConcurrentHashMap<Integer, Integer>();
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, android.graphics.Bitmap> RING_ICON =
+            new java.util.concurrent.ConcurrentHashMap<Integer, android.graphics.Bitmap>();
+
+    private static android.graphics.Bitmap ringIcon(Context ctx, int notifId, int percent) {
+        if (percent < 0) {
+            return null;
+        }
+        Integer last = RING_PCT.get(notifId);
+        android.graphics.Bitmap icon = RING_ICON.get(notifId);
+        if (icon == null || PlayFxSpec.ringChanged(last != null ? last : -1, percent)) {
+            android.graphics.Bitmap next = VeloPlayFx.energyIcon(ctx, percent, false);
+            if (next == null) {
+                forgetRing(notifId);
+                return null;
+            }
+            RING_PCT.put(notifId, percent);
+            RING_ICON.put(notifId, next);
+            icon = next;
+        }
+        return icon;
+    }
+
+    private static void forgetRing(int notifId) {
+        RING_PCT.remove(notifId);
+        RING_ICON.remove(notifId);
+    }
+
     public static void notifyProgress(Context ctx, int notifId, String fileName,
                                       int percent, long downloadedBytes, long totalBytes,
                                       String phaseLabel, boolean incognito) {
@@ -179,6 +209,7 @@ public final class VeloDownloadNotifier {
                     .setContentTitle(title)
                     .setContentText(sub)
                     .setProgress(100, indeterminate ? 0 : Math.max(0, Math.min(100, percent)), indeterminate)
+                    .setLargeIcon(ringIcon(ctx.getApplicationContext(), notifId, percent))
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setContentIntent(buildDownloadsIntent(ctx.getApplicationContext(), notifId, incognito));
@@ -199,7 +230,9 @@ public final class VeloDownloadNotifier {
                     ? new Notification.Builder(ctx.getApplicationContext(), CHANNEL_COMPLETE)
                     : new Notification.Builder(ctx.getApplicationContext());
             String sz = totalBytes > 0L ? (VeloDownloadsActivity.formatFileSize(totalBytes) + " • ") : "";
+            forgetRing(notifId);
             b.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setLargeIcon(VeloPlayFx.energyIcon(ctx.getApplicationContext(), 100, true))
                     .setContentTitle(!TextUtils.isEmpty(fileName) ? fileName : "Đã tải xuống")
                     .setContentText(sz + "Đã tải xong • Chạm để mở")
                     .setProgress(0, 0, false)
@@ -207,6 +240,7 @@ public final class VeloDownloadNotifier {
                     .setAutoCancel(true)
                     .setContentIntent(buildDownloadsIntent(ctx.getApplicationContext(), notifId, incognito));
             nm.notify(notifId, b.build());
+            VeloPlayFx.downloadFinished(fileName); // 1.1.7: confetti if Velo is in front
         } catch (RuntimeException e) {
             VeloLog.w(TAG, "Completion notification skipped", e);
         }
@@ -222,6 +256,7 @@ public final class VeloDownloadNotifier {
             Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(ctx.getApplicationContext(), CHANNEL_COMPLETE)
                     : new Notification.Builder(ctx.getApplicationContext());
+            forgetRing(notifId);
             b.setSmallIcon(android.R.drawable.stat_notify_error)
                     .setContentTitle(!TextUtils.isEmpty(fileName) ? fileName : "Tải xuống thất bại")
                     .setContentText(!TextUtils.isEmpty(reason) ? reason : "Không thể hoàn tất tải tệp")

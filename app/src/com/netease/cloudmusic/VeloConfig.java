@@ -306,6 +306,17 @@ public final class VeloConfig {
         prefs(ctx).edit().putBoolean(KEY_PHOTON_FX, on).apply();
     }
 
+    private static final String KEY_PLAY_FX = "play_fx_v117";
+
+    /** (1.1.7) "Hiệu ứng sáng tạo": card deck, shatter, shield satellites, tilt, ink dye, eclipse, confetti. */
+    public static boolean isPlayFx(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_PLAY_FX, true);
+    }
+
+    public static void setPlayFx(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_PLAY_FX, on).apply();
+    }
+
     public static int getToolbarPositionIndex(Context ctx) {
         return getToolbarLayout(ctx);
     }

@@ -479,8 +479,13 @@ public final class ShieldsEngine {
         String host = ShieldsMatcher.extractHost(pageUrl);
         if (!host.isEmpty()) {
             String base = ShieldsMatcher.registrableDomain(host);
-            Integer prev = SITE_BLOCKED_COUNTS.get(base);
-            SITE_BLOCKED_COUNTS.put(base, Integer.valueOf((prev != null ? prev.intValue() : 0) + 1));
+            // 1.1.7: requests are checked on several WebView threads at once: count atomically (get+put lost hits)
+            while (true) {
+                Integer prev = SITE_BLOCKED_COUNTS.putIfAbsent(base, Integer.valueOf(1));
+                if (prev == null || SITE_BLOCKED_COUNTS.replace(base, prev, Integer.valueOf(prev.intValue() + 1))) {
+                    break;
+                }
+            }
         }
         Context ctx = appContext;
         if (!incognitoProcess && ctx != null && (total % 10L == 0L || total <= 5L)) {

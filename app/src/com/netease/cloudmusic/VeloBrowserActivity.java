@@ -161,6 +161,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean thumbScrollDirty;
         /** (1.1.6) Reading progress of the page in ‰ (-1 = unknown), shown on the reading island. */
         int readPermille = -1;
+        /** (1.1.7) The page {@link #readPermille} belongs to (tab.url may already point at the next page). */
+        String readUrl;
         /** Page already continued at its saved place in this load ("Đọc tiếp" runs once). */
         String readResumedUrl;
         long lastUsedSeq;
@@ -356,6 +358,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         buildBrowserBars();
         setContentView(rootStack);
         VeloMotion.consumeThemeFade(this);
+        VeloPlayFx.consumeEclipse(this); // 1.1.7: incognito opens out of the night
         omniboxOverlay.preload();
         applyToolbarPlacement();
         registerPipReceiver();
@@ -747,6 +750,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 reloadCurrentTab();
             }
         });
+        swipeRefreshLayout.setShieldCounter(new PullToRefreshLayout.ShieldCounter() {
+            @Override
+            public int blockedHere() {
+                BrowserTab cur = activeTab();
+                return cur == null || cur.isNtp() ? 0 : ShieldsEngine.getSiteBlockedCount(cur.url);
+            }
+        });
         viewportContainer = swipeRefreshLayout;
         ntpView = new NewTabPageView(this, inc, storage, new NewTabPageView.Listener() {
             @Override
@@ -923,8 +933,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             public void onSwitchBrowserMode(boolean targetIncognito) {
                 tabSwitcherOverlay.setVisibility(View.GONE);
                 if (targetIncognito && !isIncognitoMode()) {
-                    Intent i = new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class);
-                    startActivity(i);
+                    openIncognitoWithEclipse();
                 } else if (!targetIncognito && isIncognitoMode()) {
                     Intent i = new Intent(VeloBrowserActivity.this, VeloBrowserActivity.class);
                     i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
@@ -1876,6 +1885,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        VeloPlayFx.consumeEclipse(this); // 1.1.7: incognito already open: it still opens out of the night
         if (intent != null && ACTION_ENTER_PIP.equals(intent.getAction())) {
             BrowserTab cur = activeTab();
             VeloVideoBridge.enterVideoOnlyPip(this, cur != null ? cur.webView : null, activeCustomVideoView, false);
@@ -2375,6 +2385,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         // 1.1.6: closing a tab on the left no longer moves you to another tab
         activeTabIndex = VeloMotionSpec.activeAfterClose(activeTabIndex, index, tabs.size());
         final ClosedTab closed = removed.isNtp() ? null : new ClosedTab(removed, index);
+        rememberReadingPosition(removed); // 1.1.7: "Mở lại tab vừa đóng" continues where you were
         destroyTabWebView(removed);
         // 1.1.2: never recycle() a tab preview. Tab-switcher cards, the zoom ghost and transitions may
         // still hold it for a frame or two; drawing a recycled bitmap crashes the app. The GC frees it.
@@ -3416,6 +3427,46 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
+    /** (1.1.7) "Midnight": the night closes in from the edges, then incognito opens out of it. */
+    private void openIncognitoWithEclipse() {
+        final Intent i = new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class);
+        boolean played = VeloPlayFx.eclipseThen(rootStack, new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                i.putExtra(VeloPlayFx.EXTRA_ECLIPSE, true);
+                startActivity(i);
+                overridePendingTransition(0, 0);
+                // the night stays until this screen is hidden (onStop), at most 4 s
+                rootStack.postDelayed(clearEclipseRunnable, 4000);
+            }
+        });
+        if (!played) {
+            startActivity(i);
+        }
+    }
+
+    private final Runnable clearEclipseRunnable = new Runnable() {
+        @Override
+        public void run() {
+            VeloPlayFx.clearEclipse(rootStack);
+        }
+    };
+
+    /** (1.1.7) Effects gate, read once per resume (and when Settings returns). */
+    private boolean playFxOn = false;
+
+    private final VeloPlayFx.Celebrator downloadCelebrator = new VeloPlayFx.Celebrator() {
+        @Override
+        public void onDownloadFinished(String name) {
+            if (activityResumed && !isFinishing()) {
+                VeloPlayFx.celebrate(rootStack, menuBtn);
+            }
+        }
+    };
+
     private long switcherOpenSeq = 0;
 
     private void showTabSwitcher() {
@@ -3448,6 +3499,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         refreshTabSwitcherCards();
         reloadStoredThumbs(false);
         tabSwitcherOverlay.revealSelected();
+        tabSwitcherOverlay.dealIn(); // 1.1.7 "Bộ bài": cards dealt in one after another
         // grid fades in and grows from 0.96 (220 ms, GPU layer)
         tabSwitcherOverlay.setPivotX(rootStack.getWidth() / 2f);
         tabSwitcherOverlay.setPivotY(rootStack.getHeight() / 2f);
@@ -3614,6 +3666,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         showBars(false);
         BrowserTab cur = activeTab();
         omniboxOverlay.setLightTint(cur != null && !cur.isNtp() ? cur.pageTint : 0);
+        omniboxOverlay.setMorphSource(capsuleFrame != null && capsuleFrame.isShown() ? capsuleFrame : null);
         omniboxOverlay.show(cur != null ? cur.url : "", cur != null ? cur.title : "");
     }
 
@@ -4509,10 +4562,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 tab.loading = true;
-                if (tab.readPermille >= 0 && url != null && !url.equals(tab.url)) {
+                if (tab.readPermille >= 0 && url != null && !url.equals(tab.readUrl)) {
                     rememberReadingPosition(tab); // leaving that page: keep how far it was read
                 }
                 tab.readPermille = -1; // a new page starts unread
+                tab.readUrl = url;
                 if (zapper != null && zapper.webView() == view) {
                     zapper.stop();
                 }
@@ -4577,6 +4631,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 if (!TextUtils.isEmpty(url) && !url.startsWith("about:") && !url.startsWith("data:")) {
+                    if (!isReload && tab.readUrl != null && !url.equals(tab.readUrl) && !tab.loading) {
+                        // 1.1.7: in-page navigation (single-page sites): the article read so far keeps its place
+                        rememberReadingPosition(tab);
+                        tab.readPermille = -1;
+                        tab.readUrl = url;
+                    }
                     tab.url = url;
                     injectShieldsAndMediaScripts(view, url);
                     probePageTint(tab, view, 150L);
@@ -4781,6 +4841,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     injectCosmeticCss(view, pu);
                 }
                 if (tab == activeTab() && !tab.isNtp()) {
+                    if (pillRing != null) {
+                        // 1.1.7 ink progress: the more ads blocked on this site, the more violet the ink
+                        pillRing.setHeat(playFxOn ? PlayFxSpec.shieldHeat(ShieldsEngine.getSiteBlockedCount(tab.url)) : 0f);
+                    }
                     if (newProgress >= 100) {
                         armLoadWatchdog(tab, view);
                         VeloMotion.progressTo(loadProgressBar, 100);
@@ -6243,7 +6307,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (t == null || isIncognitoMode() || t.isNtp() || t.readPermille < 0) {
             return;
         }
-        ReadingPositions.save(this, t.url, t.readPermille);
+        // 1.1.7: saved under the page that was read. A typed address sets tab.url before the old page is
+        // left, so tab.url could name the next page (its position was lost, or the wrong page resumed).
+        ReadingPositions.save(this, t.readUrl != null ? t.readUrl : t.url, t.readPermille);
     }
 
     /**
@@ -6328,6 +6394,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     protected void onPause() {
         activityResumed = false;
+        VeloPlayFx.clearCelebrator(downloadCelebrator);
         capturePipLayoutWidth();
         endBarGestures();
         // 1.1.5: keep the tab grid fresh after a trip to the background (the copy is also saved to disk).
@@ -6356,6 +6423,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     protected void onStop() {
         super.onStop();
+        rootStack.removeCallbacks(clearEclipseRunnable);
+        VeloPlayFx.clearEclipse(rootStack); // the closed night must not greet you when you come back
         if (!isChangingConfigurations()) {
             persistNormalTabs();
             VeloGoogleSyncManager.syncOnAppBackground(this, storage, isIncognitoMode());
@@ -6397,6 +6466,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     protected void onResume() {
         activityResumed = true;
         super.onResume();
+        playFxOn = VeloPlayFx.on(this);
+        VeloPlayFx.setCelebrator(downloadCelebrator);
+        rootStack.removeCallbacks(clearEclipseRunnable);
+        VeloPlayFx.clearEclipse(rootStack);
         if (pageTint != null && activeCustomVideoView == null && !isInPipCompat()) {
             pageTint.reapply(); // "Màu thanh theo trang" / page darkening may have changed in Settings
         }

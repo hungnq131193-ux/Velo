@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Phiên bản | 1.1.6 |
+| Phiên bản | 1.1.7 |
 | Mã gói | `com.netease.cloudmusic` |
 | Android | 7.0 trở lên (API 24), nhắm tới API 35 |
 | Kích thước | ~1,9 MB |
@@ -23,6 +23,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **Thanh địa chỉ Capsule:** biểu tượng trang, tên miền gọn, chấm vị trí tab, viền sáng theo tiến trình tải và nút đôi [số tab | +]. Giữ + để mở tab ẩn danh, link vừa sao chép hoặc nhân bản tab; giữ ô địa chỉ để xem lịch sử của tab.
 - **Vuốt thanh để đổi tab** theo kiểu băng chuyền: trang chạy theo ngón tay, thấy trước tab bên cạnh. Vuốt lên (hoặc xuống với thanh trên) để mở dải tab và rê chọn. Hoàn tác đóng tab trong 5 giây, mở liên kết trong tab nền.
 - **Ánh sáng hành động:** viền thanh địa chỉ sáng theo nhịp gõ, tia tải trang kiểu laser, mép màn hình sáng khi vuốt đổi tab, lõi sáng khi kéo làm mới, ánh sáng trên trang chủ nghiêng theo ngón tay. Chỉ chạy khi có thao tác, bật/tắt trong Cài đặt.
+- **Hiệu ứng sáng tạo:** thẻ tab xòe ra như nắm bài rồi được chia từng lá và nghiêng theo ngón tay khi vuốt, tab đóng vỡ thành mảnh vụn (ẩn danh: tan như khói), kéo làm mới có "vệ tinh" đếm quảng cáo đã chặn, viền tải trang như vệt mực ngả tím khi trang nhiều quảng cáo, ô tìm kiếm co giãn từ thanh địa chỉ, trang chủ nghiêng theo máy kèm đồng hồ kim, đổi chủ đề loang màu như mực trong nước, vào ẩn danh như nhật thực, tải xong có pháo giấy và vòng năng lượng trên thông báo. Một công tắc trong Cài đặt → Giao diện, chỉ chạy khi chuyển động Đầy đủ.
 - **Trang chủ "Velo Warp":** nền chiều sâu, hào quang và mưa sao băng vẽ trực tiếp, chữ VELO dạng vector. Hiệu ứng tự dừng khi tiết kiệm pin.
 - **Chuyển động đồng bộ** cho mọi lớp giao diện, có ba mức Đầy đủ / Giảm / Tắt. Giao diện Sáng / Tối / Theo hệ thống.
 - **Trình chuyển tab dạng lưới:** ảnh xem trước và biểu tượng trang được lưu trên máy nên không mất khi mở lại ứng dụng. Ô **Tìm tab** (từ 4 tab) lọc theo tên hoặc địa chỉ, gõ không dấu vẫn ra; giữ nút số tab → "Tìm tab" để mở thẳng. Tab đang ngủ hiện mờ kèm nhãn "Đang ngủ".

@@ -378,6 +378,24 @@ public final class VeloMotion {
     // ------------------------------------------------------------------ theme cross-fade
 
     private static Bitmap pendingThemeSnapshot;
+    /** (1.1.7) Where the new theme's ink drops (fractions of the screen). */
+    private static float dyeX = 0.5f;
+    private static float dyeY = 0.35f;
+
+    /** Like {@link #recreateWithFade(Activity)}; the new colours spread from {@code origin} ("Nước nhuộm"). */
+    public static void recreateWithFade(final Activity a, View origin) {
+        dyeX = 0.5f;
+        dyeY = 0.35f;
+        View root = a.getWindow() != null ? a.getWindow().getDecorView() : null;
+        if (origin != null && root != null && origin.isAttachedToWindow() && root.getWidth() > 0
+                && root.getHeight() > 0) {
+            int[] p = new int[2];
+            origin.getLocationInWindow(p);
+            dyeX = Math.max(0f, Math.min(1f, (p[0] + origin.getWidth() / 2f) / root.getWidth()));
+            dyeY = Math.max(0f, Math.min(1f, (p[1] + origin.getHeight() / 2f) / root.getHeight()));
+        }
+        recreateWithFade(a);
+    }
 
     /** Snapshots the current screen, then recreates the activity; the new one fades the snapshot away. */
     public static void recreateWithFade(final Activity a) {
@@ -438,6 +456,20 @@ public final class VeloMotion {
             return;
         }
         final ViewGroup decor = (ViewGroup) a.getWindow().getDecorView();
+        if (VeloPlayFx.on(a)) {
+            // 1.1.7 "Nước nhuộm": the new theme spreads like ink in water from where it was picked
+            final View[] self = new View[1];
+            self[0] = new VeloPlayFx.Dye(a, bmp, dyeX, dyeY, VeloTheme.accent(a, false), new Runnable() {
+                @Override
+                public void run() {
+                    decor.removeView(self[0]);
+                    bmp.recycle();
+                }
+            });
+            decor.addView(self[0], new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            return;
+        }
         final ImageView iv = new ImageView(a);
         iv.setImageBitmap(bmp);
         iv.setScaleType(ImageView.ScaleType.FIT_XY);

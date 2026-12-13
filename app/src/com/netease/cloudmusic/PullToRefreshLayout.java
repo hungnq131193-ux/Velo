@@ -55,6 +55,20 @@ public final class PullToRefreshLayout extends FrameLayout {
     private VeloActionLight.Shockwave shock;
 
     private Callback callback;
+
+    /** (1.1.7) Ads / trackers blocked on the page's site, for the shield satellites. */
+    public interface ShieldCounter {
+        int blockedHere();
+    }
+
+    private ShieldCounter shieldCounter;
+    private final Paint satPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF labelBox = new RectF();
+    private int sats = 0;
+    private long pullStartMs = 0L;
+    private String counterLabel;
+    private float counterWidth = 0f;
     private float currentOffsetPx = 0f;
     private boolean refreshing = false;
     private long spinStartUptimeMs = 0L;
@@ -103,6 +117,9 @@ public final class PullToRefreshLayout extends FrameLayout {
         arcPaint.setStrokeWidth(2.4f * density);
 
         arrowPaint.setStyle(Paint.Style.FILL);
+        labelPaint.setTextSize(11.5f * density);
+        labelPaint.setTextAlign(Paint.Align.CENTER);
+        labelPaint.setFakeBoldText(true);
         applyTheme(false);
     }
 
@@ -131,6 +148,26 @@ public final class PullToRefreshLayout extends FrameLayout {
         this.callback = callback;
     }
 
+    public void setShieldCounter(ShieldCounter counter) {
+        this.shieldCounter = counter;
+    }
+
+    /** (1.1.7) A pull starts: one satellite per blocked ad of this site orbits the core (Hiệu ứng sáng tạo). */
+    private void armSatellites() {
+        int n = 0;
+        if (shieldCounter != null && VeloPlayFx.on(getContext())) {
+            n = Math.max(0, shieldCounter.blockedHere());
+        }
+        sats = PlayFxSpec.satellites(n);
+        pullStartMs = SystemClock.uptimeMillis();
+        if (n > 0) {
+            counterLabel = "Đã chặn " + n + " quảng cáo";
+            counterWidth = labelPaint.measureText(counterLabel);
+        } else {
+            counterLabel = null;
+        }
+    }
+
     public void applyTheme(boolean incognito) {
         Context ctx = getContext();
         discFillPaint.setColor(VeloTheme.surfaceElevated(ctx, incognito));
@@ -138,6 +175,8 @@ public final class PullToRefreshLayout extends FrameLayout {
         int acc = VeloTheme.accent(ctx, incognito);
         arcPaint.setColor(acc);
         arrowPaint.setColor(acc);
+        satPaint.setColor(acc);
+        labelPaint.setColor(acc);
         photon = VeloActionLight.enabled(ctx);
         if (photon && photonColor != acc) {
             photonColor = acc;
@@ -257,6 +296,7 @@ public final class PullToRefreshLayout extends FrameLayout {
                     dragging = true;
                     anchorY = y;
                     peakY = y;
+                    armSatellites();
                     return;
                 }
                 if (y > peakY) {
@@ -299,6 +339,8 @@ public final class PullToRefreshLayout extends FrameLayout {
     }
 
     private void abandonPull() {
+        sats = 0;
+        counterLabel = null;
         abandoned = true;
         overscrollArmed = false;
         if (dragging) {
@@ -386,6 +428,7 @@ public final class PullToRefreshLayout extends FrameLayout {
         int alpha = Math.min(255, Math.max(90, Math.round(255f * Math.min(1f, currentOffsetPx / (28f * density)))));
         if (photon && photonColor != 0) {
             drawPhotonCore(canvas, cx, cy, progress, alpha);
+            drawSatellites(canvas, cx, cy, progress, alpha);
             return;
         }
 
@@ -416,6 +459,54 @@ public final class PullToRefreshLayout extends FrameLayout {
             drawArrowHead(canvas, cx, cy, startAngle + sweep);
         }
         canvas.restore();
+        drawSatellites(canvas, cx, cy, progress, alpha);
+    }
+
+    /**
+     * (1.1.7) "Vệ tinh hút tracker": shield dots orbit the core while pulling; on release they spiral in
+     * (460 ms) and a small "Đã chặn N quảng cáo" label shows under the core for 1.4 s.
+     */
+    private void drawSatellites(Canvas canvas, float cx, float cy, float progress, int alpha) {
+        if (sats <= 0 && counterLabel == null) {
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        boolean again = false;
+        float k = refreshing ? PlayFxSpec.absorb(now - spinStartUptimeMs) : 0f;
+        if (sats > 0 && k < 1f) {
+            float r = PlayFxSpec.satRadius(arcRadiusPx * 1.9f, refreshing ? 1f : progress) * (1f - k);
+            float dot = 2.2f * density * (1f - 0.5f * k);
+            satPaint.setAlpha(Math.round(alpha * (1f - 0.6f * k)));
+            long t = now - pullStartMs;
+            for (int i = 0; i < sats; i++) {
+                double a = Math.toRadians(PlayFxSpec.satAngle(i, sats, t) + 220f * k);
+                canvas.drawCircle(cx + (float) Math.cos(a) * r, cy + (float) Math.sin(a) * r, dot, satPaint);
+            }
+            again = true;
+        }
+        if (refreshing && counterLabel != null) {
+            long tc = now - spinStartUptimeMs;
+            if (tc < PlayFxSpec.COUNTER_MS) {
+                float a = tc < 200L ? tc / 200f
+                        : (tc > PlayFxSpec.COUNTER_MS - 300L ? (PlayFxSpec.COUNTER_MS - tc) / 300f : 1f);
+                float ty = cy + circleRadiusPx + 18f * density;
+                float pad = 8f * density;
+                labelBox.set(cx - counterWidth / 2f - pad, ty - 13f * density, cx + counterWidth / 2f + pad,
+                        ty + 5f * density);
+                int fillAlpha = discFillPaint.getAlpha();
+                discFillPaint.setAlpha(Math.round(235f * a));
+                canvas.drawRoundRect(labelBox, 9f * density, 9f * density, discFillPaint);
+                discFillPaint.setAlpha(fillAlpha);
+                labelPaint.setAlpha(Math.round(255f * a));
+                canvas.drawText(counterLabel, cx, ty, labelPaint);
+                again = true;
+            } else {
+                counterLabel = null;
+            }
+        }
+        if (again && isShown()) {
+            postInvalidateOnAnimation();
+        }
     }
 
     /**

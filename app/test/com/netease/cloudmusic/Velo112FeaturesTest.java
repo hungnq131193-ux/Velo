@@ -126,7 +126,8 @@ public class Velo112FeaturesTest {
         int firstClose = body.indexOf("listener.onCloseTab(index)");
         assert firstRelease > 0 && firstRelease < firstClose : "instant path releases before closing";
         int lastRelease = body.lastIndexOf("releasePreview();");
-        int lastClose = body.lastIndexOf("listener.onCloseTab(index)");
+        // 1.1.7: the animated path closes the card's live index (liveIndex()), not the one captured at start
+        int lastClose = body.lastIndexOf("listener.onCloseTab(");
         assert lastRelease < lastClose && lastRelease > firstRelease : "animated path releases before closing";
         String act = src("VeloBrowserActivity.java");
         int close = act.indexOf("private void closeTabAt(int index)");
@@ -166,8 +167,12 @@ public class Velo112FeaturesTest {
         // no blocking touch listener on the whole window (it made every scroll wait for page JS)
         String js = VeloVideoScriptBuilder.buildContentScript("T", true, true, null);
         assert !js.contains("window.addEventListener('touchmove'") : "window touchmove listener";
-        assert !js.contains("w.addEventListener('touchmove'") : "window touchmove listener (frames)";
-        assert !js.contains("w.addEventListener('touchend'") : "window touchend listener";
+        // 1.1.7: the only window-level move/end listeners are the passive hold watch, attached only while a
+        // finger rests on a playing video (lpWatch) and removed right after; nothing blocking on the window
+        assert !js.contains("w.addEventListener('touchmove',onSwipeMove") : "window touchmove listener (frames)";
+        assert !js.contains("w.addEventListener('touchend',finishSeek") : "window touchend listener";
+        assert js.contains("var o={passive:true,capture:true}") && js.contains("w.addEventListener('touchmove',lpMove,o)")
+                : "hold watch is passive";
         assert js.contains("w.addEventListener('touchstart',onSwipeStart,{passive:true,capture:true})");
         assert js.contains("el.addEventListener('touchmove',onSwipeMove,{passive:false,capture:true})")
                 : "blocking touchmove only on the player box";

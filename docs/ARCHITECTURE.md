@@ -79,6 +79,21 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - `BARS_SCROLL_JS` luôn được chèn (để đo tiến độ đọc); thanh chỉ phản ứng khi bật Tự ẩn thanh.
 - Test: `Velo116FixesTest` (sửa lỗi + dọn cache), `Velo116UpgradesTest` (nhớ theo trang, đọc/xem tiếp, tìm tab, tab ngủ, OTA, XHR).
 
+## Hiệu ứng sáng tạo (1.1.7)
+
+| Module | Vai trò |
+|---|---|
+| `PlayFxSpec` | Toán thuần (test JVM `Velo117FxTest`): cổng bật, nhịp chia bài, nghiêng thẻ, quỹ đạo mảnh vỡ/pháo giấy, vệ tinh, màu mực, nghiêng máy, kim đồng hồ, bán kính nhật thực/nhuộm màu. |
+| `VeloPlayFx.Particles` | Drawable trong `ViewOverlay` của view chủ: mảnh thẻ tab (ảnh chụp ½ kích thước, 6×7 mảnh), "vệt ma" ẩn danh, pháo giấy. Tự gỡ khi hết. |
+| `VeloPlayFx.Eclipse` | Bóng tối khép lại (màn thường, giữ tới `onStop`) và mở ra (màn ẩn danh, `EXTRA_ECLIPSE`, kể cả `onNewIntent`). |
+| `VeloPlayFx.Dye` | `consumeThemeFade`: ảnh cũ với lỗ loang hình mực (`Path` INVERSE_WINDING, 72 điểm, dựng lại mỗi khung không cấp phát). |
+| `VeloPlayFx.ClockView` / `Tilt` | Đồng hồ kim trên trang chủ (một lần mỗi phút); cảm biến trọng lực `SENSOR_DELAY_UI`, chỉ bật khi trang chủ đang "thở" (hiện, có focus, chuyển động Đầy đủ). |
+| `VeloPlayFx.energyIcon` | Large icon của thông báo tải: logo + vòng tiến trình, vẽ lại mỗi 2 %. `downloadFinished` → pháo giấy nếu màn trình duyệt đang ở trước (`Celebrator`, gỡ ở `onPause`). |
+
+- Cổng chung `VeloPlayFx.on(ctx)` = công tắc "Hiệu ứng sáng tạo" (`play_fx_v117`) và chuyển động Đầy đủ. Tắt là mọi đường đi như 1.1.6.
+- `ViewPropertyAnimator` giữ `startDelay` giữa các lần gọi: sau khi chia bài, thẻ đặt lại `setStartDelay(0)` để hoạt ảnh đóng/kéo không bị trễ.
+- Đóng thẻ tab đọc lại vị trí thẻ lúc hoạt ảnh kết thúc (`CardHolder.liveIndex()`), không dùng chỉ số lúc bắt đầu.
+
 ## Quy tắc khi thêm tính năng
 
 1. Tính năng mới là một lớp riêng với `Host` nhỏ; `VeloBrowserActivity` chỉ tạo và gọi nó.
