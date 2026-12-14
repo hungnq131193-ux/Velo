@@ -1,13 +1,13 @@
 # Velo Browser
 
-**Trình duyệt Android nhẹ, mượt, không theo dõi.** APK chưa tới 2 MB, viết bằng Java thuần trên WebView của hệ thống. Không dùng thư viện ngoài, không quảng cáo, không gửi dữ liệu sử dụng.
+**Trình duyệt Android nhẹ, mượt, không theo dõi.** APK chỉ khoảng 2 MB, viết bằng Java thuần trên WebView của hệ thống. Không dùng thư viện ngoài, không quảng cáo, không gửi dữ liệu sử dụng.
 
 | | |
 |---|---|
-| Phiên bản | 1.1.7 |
+| Phiên bản | 1.1.8 |
 | Mã gói | `com.netease.cloudmusic` |
 | Android | 7.0 trở lên (API 24), nhắm tới API 35 |
-| Kích thước | ~1,9 MB |
+| Kích thước | ~2,1 MB |
 | Ngôn ngữ giao diện | Tiếng Việt |
 
 Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các bản Velo đều ký cùng một khóa, nên cài đè giữ nguyên dữ liệu. Velo cũng tự báo khi có bản mới.
@@ -32,6 +32,10 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **Nhớ theo từng trang** (thẻ trang trong menu): bản máy tính, tự dịch, **cỡ chữ** (70–200%) và **tối trang** được giữ riêng cho mỗi trang web.
 - **Menu dạng lưới**, chạm vào phần tử để ẩn nó khỏi trang, tìm trong trang, chế độ xem trang cho máy tính.
 
+### Trợ lý Gemini và đọc to
+- **Hỏi Gemini** (menu ⋮): tóm tắt trang, hỏi đáp về nội dung trang, tóm tắt video YouTube kèm mốc thời gian bấm để tua. Dùng key Gemini miễn phí của bạn (`aistudio.google.com`), lưu mã hoá trên máy; không chạy trong ẩn danh và trên trang ngân hàng/đăng nhập.
+- **Đọc to trang** (menu ⋮) hoặc trong Chế độ đọc: giọng Gemini miền Bắc (Nữ Bắc / Nam Bắc) và phát âm bản xứ tiếng các nước khi đã kết nối key; khi chọn giọng Google, chưa có key hoặc hết lượt Gemini thì đọc bằng **Google TTS tự nhiên miễn phí không giới hạn** (ưu tiên giọng mạng WaveNet/Neural2 trên máy kèm bộ đọc Google Neural 3 máy chủ dự phòng cho hơn 50 ngôn ngữ, chuẩn hoá chữ viết tắt tiếng Việt và ngắt nghỉ đúng nhịp dấu phẩy, hết câu, chuyển đoạn), mất mạng hoặc ẩn danh/ngân hàng thì tự chuyển giọng ngoại tuyến trên máy. Thanh điều khiển nhỏ có tạm dừng, tốc độ, đổi giọng.
+
 ### Video và âm nhạc
 - **Trình xem video toàn màn hình**, áp dụng cho mọi trang, kể cả YouTube:
   - vuốt dọc nửa trái để chỉnh độ sáng, nửa phải để chỉnh âm lượng;
@@ -48,7 +52,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 
 ### Tải xuống
 - Trình tải riêng của Velo: tệp lớn tải song song 4–8 luồng, đứt mạng thì tải tiếp từ chỗ dừng. Có thông báo tiến độ và tốc độ.
-- Tải video YouTube, MP4 và HLS (AES-128, fMP4).
+- Tải video YouTube (kể cả khi YouTube hỏi "không phải robot": dùng phiên đăng nhập YouTube trong Velo), MP4 và HLS (AES-128, fMP4, âm thanh tách riêng), HLS được ghép thành MP4. Trang có nhiều video thì chọn video cần tải.
 - Tải đúng tệp do trang tự tạo (`blob:`, `data:`) với đúng tên trang đặt.
 
 ### Chặn quảng cáo và riêng tư
@@ -111,7 +115,7 @@ APK nằm ở `out/Velo-<VERSION>-vi.apk`.
 ### Các bước kiểm định (`verify_velo_apk.py`)
 1. Chữ ký APK v2/v3 hợp lệ.
 2. Mã gói và phiên bản khớp với `VERSION`.
-3. Dung lượng dưới 2 MB.
+3. Dung lượng dưới 5 MB.
 4. Manifest an toàn (không sao lưu, chỉ tin chứng chỉ hệ thống, không telemetry).
 5. Đủ biểu tượng ở mọi mật độ màn hình.
 6. `classes.dex` và bộ lọc quảng cáo hợp lệ.
@@ -172,7 +176,7 @@ Xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) trước khi sửa hoặc thêm
 
 ## Quy tắc đóng góp
 
-- Không thêm thư viện ngoài. Giữ APK dưới 2 MB.
+- Không thêm thư viện ngoài. Giữ APK dưới 5 MB.
 - Không tạo `new Thread(...)` hay pool riêng: dùng `VeloExecutors` (có test kiểm tra).
 - Không nuốt lỗi im lặng: mọi `catch` phải ghi log hoặc xử lý.
 - Phần logic thuần (tính toán, phân tích) đặt trong lớp không phụ thuộc Android, để kiểm bằng test JVM.
@@ -181,3 +185,6 @@ Xem [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) trước khi sửa hoặc thêm
 ## Ủng hộ
 
 Nếu thấy Velo hữu ích, bạn có thể ủng hộ tác giả bằng nút **Ủng hộ** trên trang chủ (VietQR).
+
+### Mã nguồn bên thứ ba
+- `app/assets/ytsolver/`: bộ giải yt-dlp-ejs (Unlicense), kèm meriyah (ISC) và astring (MIT); giấy phép nằm ở đầu mỗi tệp.

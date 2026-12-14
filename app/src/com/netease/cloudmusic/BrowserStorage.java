@@ -935,6 +935,13 @@ public final class BrowserStorage {
     public void updateDownloadCompletion(long timestampMs, String fileName,
                                                       long finalSizeBytes, String finalLocalUri,
                                                       boolean incognito) {
+        updateDownloadCompletion(timestampMs, fileName, fileName, finalSizeBytes, finalLocalUri, incognito);
+    }
+
+    /** (1.1.8) Same, renaming the entry (an HLS stream recorded as .ts and saved as .mp4). */
+    public void updateDownloadCompletion(long timestampMs, String fileName, String finalName,
+                                         long finalSizeBytes, String finalLocalUri, boolean incognito) {
+        final String shownName = finalName == null || finalName.isEmpty() ? fileName : finalName;
         synchronized (LOCK) {
             if (incognito) {
                 synchronized (INCOGNITO_DOWNLOADS) {
@@ -942,7 +949,7 @@ public final class BrowserStorage {
                         DownloadItem d = INCOGNITO_DOWNLOADS.get(i);
                         if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
                             INCOGNITO_DOWNLOADS.set(i, new DownloadItem(
-                                    d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
+                                    shownName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
                             return;
                         }
                     }
@@ -958,7 +965,7 @@ public final class BrowserStorage {
                 DownloadItem d = cur.get(i);
                 if (d.timestampMs == timestampMs && d.fileName.equals(fileName)) {
                     cur.set(i, new DownloadItem(
-                            d.fileName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
+                            shownName, d.sourceUrl, d.timestampMs, -1L, finalSizeBytes, finalLocalUri));
                     updated = true;
                     break;
                 }

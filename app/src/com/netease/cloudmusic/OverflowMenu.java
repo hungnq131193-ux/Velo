@@ -31,6 +31,10 @@ public final class OverflowMenu {
     public static final int ACTION_MEDIA = 22;
     public static final int ACTION_ZAPPER = 23;
     public static final int ACTION_SAVE_PAGE = 24;
+    /** 1.1.8: Gemini summary / questions about the page. */
+    public static final int ACTION_GEMINI = 25;
+    public static final int ACTION_READ_ALOUD = 26;
+    public static final int ACTION_VIDEO_TOOLS = 27;
 
     public interface Callback {
         void onMenuAction(int actionId);

@@ -210,6 +210,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private BrowserStorage storage;
     private FrameLayout rootStack;
+    /** 1.1.8 "Đọc to trang" floating player (created on first use). */
+    private VeloPageReader pageReader;
     private LinearLayout mainBarsColumn;
     private LinearLayout topToolbar;
     private LinearLayout omniboxPill;
@@ -1955,6 +1957,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (tabs.isEmpty()) {
             return;
         }
+        checkPageReaderSoon();
         if (swipeRefreshLayout != null) {
             swipeRefreshLayout.setRefreshing(false);
         }
@@ -3701,6 +3704,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         ClosedTab closed = recentClosedTab();
         st.closedTitle = closed == null ? null
                 : (!TextUtils.isEmpty(closed.title) ? closed.title : UrlClassifier.formatDisplayHost(closed.url));
+        st.geminiReady = !st.incognito && VeloGemini.isConnected(this);
+        st.videoAvailable = cur != null && cur.webView != null && VeloVideoBridge.isVideoAvailable(cur.webView);
         if (st.onWebPage) {
             st.shieldsOn = ShieldsEngine.isSiteShieldsEnabled(st.url);
             st.blockedHere = ShieldsEngine.getSiteBlockedCount(st.url);
@@ -3977,6 +3982,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             case OverflowMenu.ACTION_READER:
                 openReaderMode();
                 break;
+            case OverflowMenu.ACTION_GEMINI:
+                openGemini();
+                break;
+            case OverflowMenu.ACTION_READ_ALOUD:
+                readPageAloud();
+                break;
+            case OverflowMenu.ACTION_VIDEO_TOOLS:
+                VeloVideoBridge.showVideoActionSheet(this, cur != null ? cur.webView : null, activeCustomVideoView);
+                break;
             case OverflowMenu.ACTION_MEDIA:
                 VeloMediaFx.showSheet(this, isIncognitoMode(), this);
                 break;
@@ -3996,6 +4010,183 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     // ------------------------------------------------------------------ 1.0.4 page tools
 
     private VeloZapper zapper;
+
+    // ------------------------------------------------------------------ 1.1.8 Gemini
+
+    /** Reads the page (article text, or the visible text when there is no article) and opens Gemini. */
+    private void openGemini() {
+        final BrowserTab cur = activeTab();
+        if (cur == null || cur.isNtp() || cur.webView == null) {
+            Toast.makeText(this, "Mở một trang web trước", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (isIncognitoMode()) {
+            Toast.makeText(this, "Gemini không dùng trong tab ẩn danh", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String url = cur.url;
+        if (VeloGemini.isSensitive(url)) {
+            Toast.makeText(this, "Velo không gửi trang ngân hàng, thanh toán hay đăng nhập tới Gemini",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final String vid = VeloYoutubeExtractor.extractVideoId(url);
+        final String ytUrl = vid != null ? "https://www.youtube.com/watch?v=" + vid : null;
+        final WebView wv = cur.webView;
+        wv.evaluateJavascript(VeloReader.EXTRACT_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                if (isFinishing()) {
+                    return;
+                }
+                VeloReader.Article a = VeloReader.parse(value);
+                if (a != null && a.textChars() >= VeloReader.MIN_CHARS) {
+                    showGeminiSheet(cur, ytUrl, articleText(a));
+                    return;
+                }
+                wv.evaluateJavascript(GEMINI_TEXT_JS, new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String raw) {
+                        if (!isFinishing()) {
+                            Object o = MiniJson.parse(raw);
+                            showGeminiSheet(cur, ytUrl, o instanceof String ? (String) o : "");
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /** 1.1.8: reads the page in the tab aloud with a small floating player (no reader screen). */
+    private void readPageAloud() {
+        final BrowserTab cur = activeTab();
+        if (cur == null || cur.isNtp() || cur.webView == null || rootStack == null) {
+            Toast.makeText(this, "Mở một trang web trước", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (pageReader == null) {
+            pageReader = new VeloPageReader(this, rootStack, new VeloPageReader.Host() {
+                @Override
+                public String currentUrlOf(Object tabKey) {
+                    BrowserTab t = activeTab();
+                    if (t == null || t != tabKey || t.webView == null) {
+                        return null;
+                    }
+                    String u = t.webView.getUrl();
+                    return u != null ? u : t.url;
+                }
+            });
+        }
+        final String url = cur.webView.getUrl() != null ? cur.webView.getUrl() : cur.url;
+        final boolean inc = isIncognitoMode();
+        final boolean sensitive = VeloGemini.isSensitive(url);
+        final WebView wv = cur.webView;
+        wv.evaluateJavascript(VeloReader.EXTRACT_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                if (isFinishing() || activeTab() != cur) {
+                    return;
+                }
+                VeloReader.Article a = VeloReader.parse(value);
+                if (a != null && a.textChars() >= VeloReader.MIN_CHARS) {
+                    pageReader.start(cur, url, VeloPageReader.paragraphs(a), a.lang, inc, sensitive);
+                    return;
+                }
+                wv.evaluateJavascript(GEMINI_TEXT_JS, new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String raw) {
+                        if (isFinishing() || activeTab() != cur) {
+                            return;
+                        }
+                        Object o = MiniJson.parse(raw);
+                        String text = o instanceof String ? (String) o : "";
+                        pageReader.start(cur, url, VeloPageReader.paragraphs(text, 60000),
+                                a != null ? a.lang : "", inc, sensitive);
+                    }
+                });
+            }
+        });
+    }
+
+    private void checkPageReaderSoon() {
+        if (pageReader != null && pageReader.isActive() && rootStack != null) {
+            rootStack.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (pageReader != null) {
+                        pageReader.checkStillOnPage();
+                    }
+                }
+            }, 350L);
+        }
+    }
+
+    /** Visible text of any page (no article found): capped, password fields never included. */
+    static final String GEMINI_TEXT_JS = "(function(){try{var b=document.body;if(!b)return '';"
+            + "var t=(b.innerText||'').replace(/[ \\t]+/g,' ').replace(/\\n{3,}/g,'\\n\\n');"
+            + "return t.slice(0,60000);}catch(e){return '';}})()";
+
+    static String articleText(VeloReader.Article a) {
+        StringBuilder b = new StringBuilder(a.textChars() + 64);
+        if (!TextUtils.isEmpty(a.lead)) {
+            b.append(a.lead).append("\n\n");
+        }
+        for (VeloReader.Block bl : a.blocks) {
+            if (!bl.isText()) {
+                continue;
+            }
+            if (bl.type == 'h') {
+                b.append("\n## ");
+            } else if (bl.type == 'l') {
+                b.append("- ");
+            }
+            b.append(bl.text).append('\n');
+        }
+        return b.toString();
+    }
+
+    private void showGeminiSheet(final BrowserTab tab, String ytUrl, String text) {
+        VeloGeminiSheet.show(this, new VeloGeminiSheet.Page(tab.title, tab.url, text, ytUrl),
+                new VeloGeminiSheet.Host() {
+                    @Override
+                    public void seekVideoTo(int seconds) {
+                        if (tab.webView != null) {
+                            tab.webView.evaluateJavascript("(function(){var v=document.querySelector('video');"
+                                    + "if(v){v.currentTime=" + Math.max(0, seconds) + ";v.play&&v.play();}})()", null);
+                        }
+                    }
+
+                    @Override
+                    public void openInNewTab(String u) {
+                        createNewTab(u, true);
+                    }
+                });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && !isIncognitoMode()) {
+            // Back from Google AI Studio with a freshly copied key: offer it (clipboard needs window focus).
+            VeloGeminiSheet.maybeOfferClipboardKey(this);
+        }
+    }
+
+    /** Tells the system assistant (Gemini overlay, Circle to Search) which page is open; never in incognito. */
+    @Override
+    public void onProvideAssistContent(android.app.assist.AssistContent outContent) {
+        super.onProvideAssistContent(outContent);
+        BrowserTab cur = activeTab();
+        if (cur == null || isIncognitoMode() || cur.isNtp() || TextUtils.isEmpty(cur.url)
+                || !(cur.url.startsWith("https://") || cur.url.startsWith("http://"))) {
+            return;
+        }
+        try {
+            outContent.setWebUri(Uri.parse(cur.url));
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "assist content", e);
+        }
+    }
 
     private void openReaderMode() {
         final BrowserTab cur = activeTab();
@@ -4562,6 +4753,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 tab.loading = true;
+                checkPageReaderSoon();
                 if (tab.readPermille >= 0 && url != null && !url.equals(tab.readUrl)) {
                     rememberReadingPosition(tab); // leaving that page: keep how far it was read
                 }
@@ -4638,6 +4830,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         tab.readUrl = url;
                     }
                     tab.url = url;
+                    VeloVideoBridge.onMainFrameNavigation(view, url);
                     injectShieldsAndMediaScripts(view, url);
                     probePageTint(tab, view, 150L);
                     probePageTint(tab, view, 600L);
@@ -6548,6 +6741,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     @Override
     protected void onDestroy() {
+        if (pageReader != null) {
+            pageReader.release();
+            pageReader = null;
+        }
         if (pipReceiverRegistered) {
             try {
                 unregisterReceiver(pipControlReceiver);

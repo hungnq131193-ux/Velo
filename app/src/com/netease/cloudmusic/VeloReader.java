@@ -110,7 +110,17 @@ public final class VeloReader {
         }
     }
 
-    /** Splits long text for the speech engine (limit ~4000 chars) at sentence or word boundaries. */
+    private static final java.util.Set<String> DOT_ABBREVS = new java.util.HashSet<String>(java.util.Arrays.asList(
+            "pgs", "gs", "ts", "ths", "bs", "ks", "cn", "tp", "ths", "ths", "q", "p", "tx", "tt",
+            "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "no", "fig", "vol", "al", "etc", "v"));
+
+    private static final String[] CLAUSE_CONJUNCTIONS = {
+            "tuy nhiên ", "nhưng ", "bởi vì ", "cho nên ", "do đó ", "đồng thời ", "cùng với ", "trong khi ",
+            "mà ", "vì ", "nên ", "để ", "khi ", "nếu ", "hoặc ", "hay ", "và ",
+            "however ", "because ", "although ", "while ", "which ", "that ", "but ", "and ", "or "
+    };
+
+    /** Splits long text for the speech engine at true sentence, clause, or conjunction boundaries (lossless). */
     public static List<String> speechChunks(String text, int max) {
         List<String> out = new ArrayList<String>();
         if (text == null) {
@@ -118,20 +128,7 @@ public final class VeloReader {
         }
         String rest = text.trim();
         while (rest.length() > max) {
-            int cut = -1;
-            for (int i = max; i > max / 2; i--) {
-                char c = rest.charAt(i - 1);
-                if (c == '.' || c == '!' || c == '?' || c == ';' || c == '…') {
-                    cut = i;
-                    break;
-                }
-            }
-            if (cut < 0) {
-                cut = rest.lastIndexOf(' ', max);
-                if (cut <= max / 2) {
-                    cut = max;
-                }
-            }
+            int cut = findSpeechCut(rest, max);
             out.add(rest.substring(0, cut).trim());
             rest = rest.substring(cut).trim();
         }
@@ -139,6 +136,94 @@ public final class VeloReader {
             out.add(rest);
         }
         return out;
+    }
+
+    private static int findSpeechCut(String rest, int max) {
+        int min = Math.max(1, max * 2 / 5);
+        // 1. True sentence end (. ! ? … or newline), skipping abbreviations & numbers like PGS.TS. / TP.HCM / 1.500.000
+        for (int i = max; i > min; i--) {
+            char c = rest.charAt(i - 1);
+            if (c == '\n') {
+                return i;
+            }
+            if ((c == '!' || c == '?' || c == '\u2026') && isSpaceOrQuoteBeforeSpace(rest, i)) {
+                return i;
+            }
+            if (c == '.' && isTrueSentencePeriod(rest, i - 1)) {
+                return i;
+            }
+        }
+        // 2. Clause punctuation (; : , spaced dash, closing paren) so speech pauses at natural breath points
+        for (int i = max; i > min; i--) {
+            char c = rest.charAt(i - 1);
+            if ((c == ';' || c == ':' || c == ',') && isSpaceOrQuoteBeforeSpace(rest, i)) {
+                return i;
+            }
+            if (c == ')' && i < rest.length() && Character.isWhitespace(rest.charAt(i))) {
+                return i;
+            }
+            if ((c == '-' || c == '\u2013' || c == '\u2014') && i >= 2
+                    && Character.isWhitespace(rest.charAt(i - 2))
+                    && i < rest.length() && Character.isWhitespace(rest.charAt(i))) {
+                return i;
+            }
+        }
+        // 3. Before a clause conjunction ("nhưng", "đồng thời", "vì", "để", "because", ...)
+        int conjMin = Math.max(1, max / 2);
+        String lower = rest.substring(0, Math.min(rest.length(), max + 16)).toLowerCase(java.util.Locale.ROOT);
+        for (int i = max; i > conjMin; i--) {
+            if (Character.isWhitespace(rest.charAt(i - 1)) && i < lower.length()) {
+                for (String cj : CLAUSE_CONJUNCTIONS) {
+                    if (lower.startsWith(cj, i)) {
+                        return i - 1;
+                    }
+                }
+            }
+        }
+        // 4. Word space fallback
+        int cut = rest.lastIndexOf(' ', max);
+        return cut <= max / 3 ? max : cut;
+    }
+
+    private static boolean isSpaceOrQuoteBeforeSpace(String s, int afterIdx) {
+        int j = afterIdx;
+        while (j < s.length()) {
+            char ch = s.charAt(j);
+            if (ch == '"' || ch == '\'' || ch == '\u201D' || ch == '\u2019' || ch == ')' || ch == ']') {
+                j++;
+            } else {
+                break;
+            }
+        }
+        return j >= s.length() || Character.isWhitespace(s.charAt(j));
+    }
+
+    static boolean isTrueSentencePeriod(String s, int dotIdx) {
+        if (dotIdx <= 0 || dotIdx >= s.length() || s.charAt(dotIdx) != '.') {
+            return false;
+        }
+        if (dotIdx + 1 < s.length() && s.charAt(dotIdx + 1) == '.') {
+            return false; // inside "..."
+        }
+        if (!isSpaceOrQuoteBeforeSpace(s, dotIdx + 1)) {
+            return false; // inside TP.HCM, 1.500.000, vnexpress.net, v.v.
+        }
+        int end = dotIdx;
+        int start = end;
+        while (start > 0 && Character.isLetter(s.charAt(start - 1))) {
+            start--;
+        }
+        if (start == end) {
+            return Character.isDigit(s.charAt(dotIdx - 1));
+        }
+        String word = s.substring(start, end);
+        if (word.length() == 1 && Character.isUpperCase(word.charAt(0))) {
+            return false; // middle initial "Nguyễn Văn A." or "Q."
+        }
+        if (start > 0 && s.charAt(start - 1) == '.') {
+            return false; // compound title like "PGS.TS." or "GS.TS."
+        }
+        return !DOT_ABBREVS.contains(word.toLowerCase(java.util.Locale.ROOT));
     }
 
     static final String EXTRACT_JS = "(function(){try{"

@@ -22,6 +22,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -132,6 +133,17 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
     protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
         if (!VeloDefaultBrowser.onActivityResult(this, requestCode)) {
             super.onActivityResult(requestCode, resultCode, data);
+        }
+    }
+
+    /** (1.1.8) A Gemini connect sheet just closed: show the new status at once. */
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            for (Runnable r : refreshers) {
+                r.run();
+            }
         }
     }
 
@@ -649,11 +661,43 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                     VeloVaultActivity.launch(a);
                 }
             });
+            final TextView aiSub = link(gAccount, VeloIcons.SPARK, "Trợ lý Gemini", VeloGemini.statusLine(this),
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            // connect, or replace the key when already connected
+                            VeloGeminiSheet.showConnect(a, null);
+                        }
+                    });
+            final TextView aiOff = link(gAccount, VeloIcons.CLOSE, "Ngắt kết nối Gemini", geminiOffLine(),
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            if (VeloGemini.isConnected(a)) {
+                                VeloGemini.disconnect(a);
+                                Toast.makeText(a, "Đã xoá key Gemini khỏi máy", Toast.LENGTH_SHORT).show();
+                            }
+                            for (Runnable r : refreshers) {
+                                r.run();
+                            }
+                        }
+                    });
+            choice(gAccount, "Giọng đọc", "Gemini đọc giọng miền Bắc và đa ngôn ngữ. Google TTS hoàn toàn miễn phí, không giới hạn, hỗ trợ hơn 50 ngôn ngữ (tự chuyển ngoại tuyến khi mất mạng).",
+                    VeloConfig.SPEECH_VOICE_LABELS, new SettingsKit.Chips(this, incognito,
+                            VeloConfig.SPEECH_VOICE_LABELS, VeloConfig.getSpeechVoice(this), new SettingsKit.OnPick() {
+                                @Override
+                                public void pick(int i) {
+                                    VeloConfig.setSpeechVoice(a, i);
+                                    refreshSummaries();
+                                }
+                            }));
             refreshers.add(new Runnable() {
                 @Override
                 public void run() {
                     gSub.setText(VeloGoogleSyncManager.getSettingsSubtitle(a));
                     vSub.setText(vaultLine());
+                    aiSub.setText(VeloGemini.statusLine(a));
+                    aiOff.setText(geminiOffLine());
                 }
             });
         }
@@ -1062,6 +1106,10 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                 VeloConfig.isDnsEnabled(this) ? "DNS bảo mật bật" : "DNS thường"));
         gApp.setSummary(SettingsSpec.summary(2, "Tải xuống, biểu tượng, cập nhật",
                 "v" + VeloUpdateManager.getCurrentInstalledVersion(this)));
+    }
+
+    private String geminiOffLine() {
+        return VeloGemini.isConnected(this) ? "Xoá key khỏi máy này" : "Chưa kết nối";
     }
 
     private String vaultLine() {

@@ -94,6 +94,25 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - `ViewPropertyAnimator` giữ `startDelay` giữa các lần gọi: sau khi chia bài, thẻ đặt lại `setStartDelay(0)` để hoạt ảnh đóng/kéo không bị trễ.
 - Đóng thẻ tab đọc lại vị trí thẻ lúc hoạt ảnh kết thúc (`CardHolder.liveIndex()`), không dùng chỉ số lúc bắt đầu.
 
+## Gemini, giọng đọc tự nhiên, tải video (1.1.8)
+
+| Module | Vai trò |
+|---|---|
+| `VeloGemini` | API Gemini chính thức bằng key cá nhân của người dùng (header `x-goog-api-key`, `streamGenerateContent?alt=sse`). Key mã hoá AES-GCM bằng khoá AndroidKeyStore. Chọn mô hình từ `models.list` (cache 24 h), chuỗi ≤ 3 mô hình, 429/404/5xx chuyển mô hình. Cache LRU 40 câu. Hàm thuần: `findKey`, `parseModels`, `modelChain`, `deltaText`, `friendlyError`, `isSensitive`, `buildBody`. |
+| `VeloGeminiSheet` | Bảng dưới: kết nối (mở trang cấp key của Google, nhận key từ bộ nhớ tạm khi quay lại, dán tay), gợi ý nhanh, câu trả lời dạng stream, mốc `[mm:ss]` bấm để tua, hỏi tiếp. `render()` thuần. |
+| `MiniJson` | Bộ đọc JSON thuần Java (test JVM được, `org.json` của android.jar là stub). |
+| `VeloSpeech` | Đọc theo đoạn qua ba tầng: `VeloGeminiTts` (Nữ/Nam miền Bắc + đa ngôn ngữ, 160/600/1500/2500 ký tự) → Google TTS tự nhiên miễn phí không giới hạn (ưu tiên giọng mạng WaveNet/Neural2 `-network` của `com.google.android.tts` qua `synthesizeToFile`, dự phòng tức thì sang `VeloGoogleTts` 3 máy chủ `translate_tts`) → `TextToSpeech` ngoại tuyến (`com.google.android.tts`) khi mất mạng hoặc ở tab ẩn danh / trang nhạy cảm. |
+| `VeloGeminiTts` | Giọng Gemini bằng key cá nhân: điều hướng giọng Bắc (Hà Nội) cho tiếng Việt và phát âm bản xứ cho ngoại ngữ qua `speechMetadata.style` (Gemini 3.8+) hoặc khối `DIRECTOR'S NOTES` / `TRANSCRIPT` (2.5/3.1), tự bỏ `languageCode` cố định khi câu pha Việt‑Anh. PCM 24 kHz → WAV. |
+| `VeloGoogleTts` | Giọng Google miễn phí không giới hạn: chuẩn hoá từ viết tắt/ký hiệu tiếng Việt (`normalizeForSpeech`), tách câu ≤ 195 ký tự theo mệnh đề và cụm ngôn ngữ, cắt khoảng lặng thừa của MP3 CBR 24 kHz (`global_gain`) và WAV PCM rồi bù đúng nhịp nghỉ tự nhiên (mệnh đề / hết câu / chuyển đoạn / tiêu đề), tự chuyển dự phòng giữa 3 máy chủ Google. |
+| `VeloLang` | Nhận diện ngôn ngữ đoạn văn (chữ viết Nhật/Hàn/Trung/Thái/Nga/Ả Rập… và từ vựng Pháp/Đức/Tây Ban Nha/Bồ Đào Nha/Ý/Indonesia/Anh/Việt), ánh xạ mã `bcp47For`/`googleTtsLang`, và `segments` tách cụm tiếng Anh trong câu tiếng Việt. |
+| `VeloYtSolver` | Giải thử thách "sig" và "n" (cả trên `signatureCipher` lẫn `url` trực tiếp) bằng yt-dlp-ejs (`assets/ytsolver`) trên trình phát `tv-player-ias-tcl` 8 chữ số STS trong WebView ẩn (`fetch` bất đồng bộ + mã phản hồi 200 tường minh), lưu đệm `preprocessed_player` để các lần tải sau giải dưới 0,4 giây. |
+| `VeloPageReader` | "Đọc to trang": thanh nổi trên trang (tạm dừng, tốc độ, Nữ Bắc / Nam Bắc / Google, dừng), đoạn văn từ `VeloReader.EXTRACT_JS` hoặc chữ hiển thị của trang. Dừng khi đổi tab/trang. Ẩn danh và trang nhạy cảm chỉ dùng giọng ngoại tuyến. |
+| `VeloYoutubeExtractor` | Hỗ trợ cả Shorts dọc 720p/1080p. Thứ tự client: `VISIONOS` → `IOS_PRODUCER` → `VISIONOS` từ trang (`credentials:'omit'`) → `TVHTML5` (gửi từ phiên trang YouTube đang mở kèm `SAPISIDHASH` + `DATASYNC_ID` / `X-Goog-PageId`, dự phòng HTTPS thuần, giải `sig` + `n`) → dự phòng. Luồng tải trực tiếp tự nhận diện `#EXTM3U` ngụy trang để chuyển sang HLS và thử lại GET thẳng khi CDN chặn Range. |
+| `VeloHlsDownloader` | Rendition âm thanh riêng (`selectBestVariantWithAudio`), `#EXT-X-BYTERANGE`, gỡ đầu "ảnh giả" trước byte đồng bộ TS (`tsSyncOffset`), remux sang MP4 bằng `MediaExtractor`/`MediaMuxer` (`TimeFolder` gộp mốc thời gian sau discontinuity), 403 thử lại không có `Origin`. Cookie lấy theo từng URL. |
+| `VeloVideoBridge.downloadChoosing` | Danh sách luồng đã thấy trên trang (≤ 12, xoá khi đổi trang); nhiều luồng → hộp chọn, luồng đang phát đứng đầu. `.mpd` không bao giờ lưu như tệp video. |
+
+- Test: `Velo118FeaturesTest`.
+
 ## Quy tắc khi thêm tính năng
 
 1. Tính năng mới là một lớp riêng với `Host` nhỏ; `VeloBrowserActivity` chỉ tạo và gọi nó.

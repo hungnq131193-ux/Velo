@@ -229,6 +229,61 @@ public final class VeloVideoSniffer {
         return latestGlobal != null ? latestGlobal.url : null;
     }
 
+    /** (1.1.8) DASH manifest: a list of segment URLs, not a video file (saving it gave a broken .mp4). */
+    public static boolean isDashManifest(String url) {
+        if (url == null) {
+            return false;
+        }
+        String lower = url.toLowerCase(Locale.ROOT);
+        return stripQueryAndFragment(lower).endsWith(".mpd") || lower.contains(".mpd?");
+    }
+
+    /**
+     * (1.1.8) Download choices: valid http(s) media only (no segments, no DASH), {@code preferred} first, then
+     * higher priority, then newest. Duplicates removed.
+     */
+    public static java.util.List<String> orderCandidates(java.util.List<String> urls, java.util.List<Integer> prios,
+                                                         String preferred) {
+        final java.util.List<String> keep = new java.util.ArrayList<String>();
+        final java.util.Map<String, Integer> rank = new java.util.HashMap<String, Integer>();
+        final java.util.Map<String, Integer> age = new java.util.HashMap<String, Integer>();
+        for (int i = 0; urls != null && i < urls.size(); i++) {
+            String u = urls.get(i);
+            if (!isDirectHttpMediaUrl(u) || isDashManifest(u) || keep.contains(u)) {
+                continue;
+            }
+            keep.add(u);
+            rank.put(u, prios != null && i < prios.size() && prios.get(i) != null ? prios.get(i) : 0);
+            age.put(u, i);
+        }
+        java.util.Collections.sort(keep, new java.util.Comparator<String>() {
+            @Override
+            public int compare(String a, String b) {
+                int d = rank.get(b) - rank.get(a);
+                return d != 0 ? d : age.get(b) - age.get(a);
+            }
+        });
+        if (preferred != null && isDirectHttpMediaUrl(preferred) && !isDashManifest(preferred)) {
+            keep.remove(preferred);
+            keep.add(0, preferred);
+        }
+        return keep;
+    }
+
+    /** "HLS • index.m3u8 • cdn.example.com" / "MP4 • clip.mp4 • host". */
+    public static String candidateLabel(String url, boolean hls) {
+        String clean = stripQueryAndFragment(url == null ? "" : url);
+        String name = clean.substring(clean.lastIndexOf('/') + 1);
+        if (name.length() > 34) {
+            name = name.substring(0, 31) + "…";
+        }
+        String lower = name.toLowerCase(Locale.ROOT);
+        String kind = hls || lower.endsWith(".m3u8") ? "HLS"
+                : lower.endsWith(".webm") ? "WEBM" : lower.endsWith(".mkv") ? "MKV" : "MP4";
+        String host = UrlClassifier.extractHost(url == null ? "" : url);
+        return kind + " • " + (name.isEmpty() ? "video" : name) + (host.isEmpty() ? "" : " • " + host);
+    }
+
     public static String suggestFileName(String mediaUrl, String pageTitle) {
         return suggestFileName(mediaUrl, pageTitle, false);
     }

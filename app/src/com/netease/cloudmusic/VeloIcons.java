@@ -73,6 +73,11 @@ public final class VeloIcons {
     public static final String FULLSCREEN = VeloVideoGlyphs.FULLSCREEN;
     public static final String ROTATE = VeloVideoGlyphs.ROTATE;
     public static final String EXTERNAL = VeloVideoGlyphs.EXTERNAL;
+    /** 1.1.8 Gemini sparkle and send arrow. */
+    public static final String SPARK = "M12 3.2C12.6 8.3 15.7 11.4 20.8 12 15.7 12.6 12.6 15.7 12 20.8 11.4 15.7 8.3 12.6 3.2 12 8.3 11.4 11.4 8.3 12 3.2z";
+    /** 1.1.8: page with sound waves ("Đọc to trang"). */
+    public static final String READ_ALOUD = "M4.5 4.5h8.5v15H4.5zM7.3 8.6h3M7.3 12h3M7.3 15.4h2M16 9.4a3.8 3.8 0 0 1 0 5.2M18.6 6.8a7.4 7.4 0 0 1 0 10.4";
+    public static final String SEND = "M4 12h13M12.6 6.2l6 5.8-6 5.8";
     public static final String EDIT = "M16.2 3.8l4 4L7.8 20.2H3.8v-4zM13.6 6.4l4 4";
     public static final String TRANSLATE = "M3.8 5.6h9.4M8.5 3.6v2M11.4 5.6c-.9 3.6-3.4 6.4-6.6 8M6.6 8.6c1.2 2.2 3 3.9 5.2 4.8M12.6 20.4l3.8-9.2 3.8 9.2M14 17.2h4.8";
     public static final String BOOK = "M3.8 5.4c2.9-.9 5.8-.5 8.2 1.3v13.1c-2.4-1.8-5.3-2.2-8.2-1.3zM20.2 5.4c-2.9-.9-5.8-.5-8.2 1.3v13.1c2.4-1.8 5.3-2.2 8.2-1.3z";
@@ -139,6 +144,9 @@ public final class VeloIcons {
         m.put("BOOK", BOOK);
         m.put("TARGET", TARGET);
         m.put("PAGE", PAGE);
+        m.put("SPARK", SPARK);
+        m.put("SEND", SEND);
+        m.put("READ_ALOUD", READ_ALOUD);
         return Collections.unmodifiableMap(m);
     }
 

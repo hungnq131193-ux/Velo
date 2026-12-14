@@ -196,7 +196,7 @@ public class Velo104FeaturesTest {
                 && mf.indexOf("android:process=\":incognito\"", inc) < mf.indexOf("/>", inc)
                 : "incognito reader shares the incognito process";
         String rd = src("VeloReaderActivity.java");
-        assert rd.contains("FLAG_SECURE") && rd.contains("tts.shutdown()");
+        assert rd.contains("FLAG_SECURE") && rd.contains("speech.release()") : "1.1.8: voices released on close";
         String sheets = src("VeloSheets.java");
         assert sheets.contains("\"Mở trong tab nền\"") && sheets.contains("\"Sao chép địa chỉ hình ảnh\"");
         String a = src("VeloBrowserActivity.java");

@@ -101,6 +101,14 @@ public final class VeloVideoBridge {
                         return size() > 48;
                     }
                 });
+        /** (1.1.8) Every media stream seen on this page (newest last), offered as a choice when downloading. */
+        final Map<String, Integer> candidates = Collections.synchronizedMap(
+                new java.util.LinkedHashMap<String, Integer>(16, 0.75f, false) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<String, Integer> e) {
+                        return size() > 12;
+                    }
+                });
         final VideoUiCallback callback;
 
         TabMediaState(VideoUiCallback callback) {
@@ -279,6 +287,7 @@ public final class VeloVideoBridge {
                 st.lastScreenRect = null;
                 st.lastIframeScreenRect = null;
                 st.mediaReferers.clear();
+                st.candidates.clear();
                 if (st.callback != null) {
                     st.callback.onVideoAvailableChanged(webView, ytVideo);
                 }
@@ -334,6 +343,66 @@ public final class VeloVideoBridge {
         return pageUrl;
     }
 
+    static void noteCandidate(TabMediaState st, String url, int prio) {
+        if (st == null || TextUtils.isEmpty(url) || !(url.startsWith("http://") || url.startsWith("https://"))) {
+            return;
+        }
+        synchronized (st.candidates) {
+            Integer old = st.candidates.remove(url);
+            st.candidates.put(url, Math.max(prio, old != null ? old : 0));
+        }
+    }
+
+    /**
+     * (1.1.8) Downloads the page's video: with several streams seen (an advert clip and the film, two
+     * qualities…) the user picks one instead of Velo guessing; DASH manifests are explained, not saved.
+     */
+    static void downloadChoosing(final Context ctx, final TabMediaState st, final String preferred,
+                                 final String pageUrl, final String ua, final String title, final boolean inc) {
+        List<String> urls = new ArrayList<String>();
+        List<Integer> prios = new ArrayList<Integer>();
+        if (st != null) {
+            synchronized (st.candidates) {
+                for (Map.Entry<String, Integer> e : st.candidates.entrySet()) {
+                    urls.add(e.getKey());
+                    prios.add(e.getValue());
+                }
+            }
+        }
+        final List<String> ordered = VeloVideoSniffer.orderCandidates(urls, prios, preferred);
+        if (ordered.isEmpty()) {
+            if (!TextUtils.isEmpty(preferred) && VeloVideoSniffer.isDashManifest(preferred)) {
+                Toast.makeText(ctx, "Trang phát video dạng DASH (.mpd): Velo chưa tải được dạng này",
+                        Toast.LENGTH_LONG).show();
+            } else if (!TextUtils.isEmpty(preferred)) {
+                VeloCinemaPlayerActivity.triggerDownload(ctx, preferred, refererFor(st, preferred, pageUrl), ua,
+                        title, inc);
+            }
+            return;
+        }
+        if (ordered.size() == 1 || !(ctx instanceof Activity) || ((Activity) ctx).isFinishing()) {
+            String u = ordered.get(0);
+            VeloCinemaPlayerActivity.triggerDownload(ctx, u, refererFor(st, u, pageUrl), ua, title, inc);
+            return;
+        }
+        String[] labels = new String[ordered.size()];
+        for (int i = 0; i < ordered.size(); i++) {
+            String u = ordered.get(i);
+            labels[i] = VeloVideoSniffer.candidateLabel(u, isKnownHlsStream(u)) + (i == 0 ? "  (đang phát)" : "");
+        }
+        new android.app.AlertDialog.Builder(ctx)
+                .setTitle("Chọn video để tải")
+                .setItems(labels, new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface d, int which) {
+                        String u = ordered.get(which);
+                        VeloCinemaPlayerActivity.triggerDownload(ctx, u, refererFor(st, u, pageUrl), ua, title, inc);
+                    }
+                })
+                .setNegativeButton("Hủy", null)
+                .show();
+    }
+
     public static boolean isKnownHlsStream(String url) {
         return SNIFFER.isKnownHlsUrl(url);
     }
@@ -382,11 +451,10 @@ public final class VeloVideoBridge {
                 }
                 boolean notifyUi = !st.hasVideo;
                 st.hasVideo = true;
+                noteCandidate(st, resourceUrl, prio);
                 if (TextUtils.isEmpty(st.tabSniffedUrl) || prio >= st.tabSniffedPrio) {
                     st.tabSniffedUrl = resourceUrl;
                     st.tabSniffedPrio = prio;
-                    // 1.1.2: the UI only shows "a video is here"; streaming pages request a segment every
-                    // second or so, which used to post one UI task per segment.
                 }
                 if (notifyUi) {
                     mainHandler().post(new Runnable() {
@@ -420,7 +488,7 @@ public final class VeloVideoBridge {
             return;
         }
         if (VeloYoutubeExtractor.isYoutubeUrl(pageUrl)) {
-            VeloYoutubeExtractor.promptAndDownload(ctx, pageUrl, title, incognito);
+            VeloYoutubeExtractor.promptAndDownload(ctx, pageUrl, title, incognito, wv);
             return;
         }
         if (wv == null) {
@@ -434,15 +502,18 @@ public final class VeloVideoBridge {
                 if (VeloVideoSniffer.isDirectHttpMediaUrl(probed)) {
                     if (st != null) {
                         st.tabSniffedUrl = probed;
+                        noteCandidate(st, probed, 3);
                     }
-                    VeloCinemaPlayerActivity.triggerDownload(ctx, probed, refererFor(st, probed, pageUrl), ua, title, incognito);
+                    downloadChoosing(ctx, st, probed, pageUrl, ua, title, incognito);
                 } else {
                     String retry = resolveTabVideoStream(st, pageUrl, probed);
                     if (!TextUtils.isEmpty(retry)) {
-                        VeloCinemaPlayerActivity.triggerDownload(ctx, retry, refererFor(st, retry, pageUrl), ua, title, incognito);
+                        downloadChoosing(ctx, st, retry, pageUrl, ua, title, incognito);
+                    } else if (st != null && !st.candidates.isEmpty()) {
+                        downloadChoosing(ctx, st, null, pageUrl, ua, title, incognito);
                     } else {
-                        Toast.makeText(ctx, "Trang này dùng luồng video mã hóa (DRM/MSE), không có tệp tải trực tiếp",
-                                Toast.LENGTH_SHORT).show();
+                        Toast.makeText(ctx, "Chưa thấy luồng video để tải: bấm phát video vài giây rồi thử lại "
+                                + "(video có DRM như Netflix thì không tải được)", Toast.LENGTH_LONG).show();
                     }
                 }
             }
@@ -1210,9 +1281,9 @@ public final class VeloVideoBridge {
                     public void onClick(View v) {
                         dialog.dismiss();
                         if (isYoutubePage) {
-                            VeloYoutubeExtractor.promptAndDownload(act, pageUrl, title, incognito);
+                            VeloYoutubeExtractor.promptAndDownload(act, pageUrl, title, incognito, wv);
                         } else if (!TextUtils.isEmpty(sniffedUrl)) {
-                            VeloCinemaPlayerActivity.triggerDownload(act, sniffedUrl, refererFor(st, sniffedUrl, pageUrl), userAgent, title, incognito);
+                            downloadChoosing(act, st, sniffedUrl, pageUrl, userAgent, title, incognito);
                         } else {
                             downloadOrProbeLiveDom(act, wv, st, pageUrl, userAgent, title, incognito);
                         }
@@ -1290,6 +1361,7 @@ public final class VeloVideoBridge {
                         state.domSrc = domSrc;
                         if (VeloVideoSniffer.isDirectHttpMediaUrl(domSrc)) {
                             state.tabSniffedUrl = domSrc;
+                            noteCandidate(state, domSrc, 3);
                             state.tabSniffedPrio = Math.max(state.tabSniffedPrio, 3);
                         }
                     }
@@ -1316,10 +1388,9 @@ public final class VeloVideoBridge {
                     }
                     SNIFFER.recordConfirmedHlsPlaylist(resolvedUrl, pageUrl);
                     state.hasVideo = true;
-                    if (TextUtils.isEmpty(state.tabSniffedUrl) || state.tabSniffedPrio <= 3) {
-                        state.tabSniffedUrl = resolvedUrl;
-                        state.tabSniffedPrio = 3;
-                    }
+                    noteCandidate(state, resolvedUrl, 4);
+                    state.tabSniffedUrl = resolvedUrl;
+                    state.tabSniffedPrio = Math.max(state.tabSniffedPrio, 4);
                     if (state.callback != null) {
                         state.callback.onVideoAvailableChanged(webView, true);
                     }
@@ -1347,6 +1418,7 @@ public final class VeloVideoBridge {
                         state.domSrc = domSrc;
                         if (VeloVideoSniffer.isDirectHttpMediaUrl(domSrc)) {
                             state.tabSniffedUrl = domSrc;
+                            noteCandidate(state, domSrc, 3);
                             state.tabSniffedPrio = Math.max(state.tabSniffedPrio, 3);
                         }
                     }
@@ -1396,10 +1468,9 @@ public final class VeloVideoBridge {
                             return;
                         }
                         SNIFFER.recordConfirmedHlsPlaylist(media, pageUrl);
-                        if (TextUtils.isEmpty(state.tabSniffedUrl) || state.tabSniffedPrio <= 3) {
-                            state.tabSniffedUrl = media;
-                            state.tabSniffedPrio = 3;
-                        }
+                        noteCandidate(state, media, 4);
+                        state.tabSniffedUrl = media;
+                        state.tabSniffedPrio = Math.max(state.tabSniffedPrio, 4);
                     } else if ("det".equals(kind) || "state".equals(kind)) {
                         media = src;
                         if ("state".equals(kind)) {
@@ -1408,6 +1479,7 @@ public final class VeloVideoBridge {
                         if (VeloVideoSniffer.isDirectHttpMediaUrl(media)) {
                             state.domSrc = media;
                             state.tabSniffedUrl = media;
+                            noteCandidate(state, media, 3);
                             state.tabSniffedPrio = Math.max(state.tabSniffedPrio, 3);
                         }
                     } else {
@@ -1627,7 +1699,7 @@ public final class VeloVideoBridge {
                     String ua = webView.getSettings().getUserAgentString();
                     if ("download".equals(action)) {
                         if (VeloYoutubeExtractor.isYoutubeUrl(pageUrl)) {
-                            VeloYoutubeExtractor.promptAndDownload(ctx, pageUrl, title, inc);
+                            VeloYoutubeExtractor.promptAndDownload(ctx, pageUrl, title, inc, webView);
                             return;
                         }
                         String resolved = resolveTabVideoStream(state, pageUrl, domSrc);
@@ -1635,7 +1707,7 @@ public final class VeloVideoBridge {
                             downloadOrProbeLiveDom(ctx, webView, state, pageUrl, ua, title, inc);
                             return;
                         }
-                        VeloCinemaPlayerActivity.triggerDownload(ctx, resolved, refererFor(state, resolved, pageUrl), ua, title, inc);
+                        downloadChoosing(ctx, state, resolved, pageUrl, ua, title, inc);
                     }
                 }
             });

@@ -53,6 +53,10 @@ public final class SiteCardMenu {
         public String translateTarget = "vi";
         /** Title of a tab closed in the last minutes (offered as "Mở lại"), or null. */
         public String closedTitle;
+        /** (1.1.8) Gemini key saved and this is a normal tab: long articles offer a summary. */
+        public boolean geminiReady;
+        /** (1.1.8) A video or YouTube watch page is active in the tab. */
+        public boolean videoAvailable;
     }
 
     public interface Host {
@@ -84,6 +88,7 @@ public final class SiteCardMenu {
     static final int HINT_TRANSLATE = 2;
     static final int HINT_READER = 3;
     static final int HINT_REOPEN = 4;
+    static final int HINT_SUMMARY = 5;
 
     /** Reading speed used for the "N phút đọc" estimate (words per minute). */
     static final int WORDS_PER_MINUTE = 220;
@@ -149,6 +154,12 @@ public final class SiteCardMenu {
      */
     static Hint chooseHint(String probeRaw, boolean onWebPage, boolean translated, String target,
                            String closedTitle) {
+        return chooseHint(probeRaw, onWebPage, translated, target, closedTitle, false);
+    }
+
+    /** (1.1.8) With Gemini connected a long article offers a summary instead of the reader. */
+    static Hint chooseHint(String probeRaw, boolean onWebPage, boolean translated, String target,
+                           String closedTitle, boolean geminiReady) {
         if (onWebPage) {
             String probe = unquote(probeRaw);
             String[] p = probe.split("\\|", -1);
@@ -168,6 +179,10 @@ public final class SiteCardMenu {
                         return new Hint(HINT_TRANSLATE, "Trang " + lowerFirst(label) + ". Dịch sang "
                                 + lowerFirst(VeloTranslator.labelFor(target)) + "?", "Dịch");
                     }
+                }
+                if (words >= READER_MIN_WORDS && geminiReady) {
+                    return new Hint(HINT_SUMMARY, "Bài viết khoảng " + readingMinutes(words)
+                            + " phút đọc. Tóm tắt bằng Gemini?", "Tóm tắt");
                 }
                 if (words >= READER_MIN_WORDS) {
                     return new Hint(HINT_READER, "Bài viết khoảng " + readingMinutes(words)
@@ -462,7 +477,7 @@ public final class SiteCardMenu {
 
         void loadHint(final FrameLayout slot) {
             if (!st.onWebPage) {
-                showHint(slot, chooseHint(null, false, st.translated, st.translateTarget, st.closedTitle));
+                showHint(slot, chooseHint(null, false, st.translated, st.translateTarget, st.closedTitle, st.geminiReady));
                 return;
             }
             final boolean[] done = new boolean[1];
@@ -471,7 +486,7 @@ public final class SiteCardMenu {
                 public void run() {
                     if (!done[0]) {
                         done[0] = true;
-                        showHint(slot, chooseHint(null, true, st.translated, st.translateTarget, st.closedTitle));
+                        showHint(slot, chooseHint(null, true, st.translated, st.translateTarget, st.closedTitle, st.geminiReady));
                     }
                 }
             };
@@ -484,7 +499,7 @@ public final class SiteCardMenu {
                     }
                     done[0] = true;
                     slot.removeCallbacks(fallback);
-                    showHint(slot, chooseHint(value, true, st.translated, st.translateTarget, st.closedTitle));
+                    showHint(slot, chooseHint(value, true, st.translated, st.translateTarget, st.closedTitle, st.geminiReady));
                 }
             });
         }
@@ -501,7 +516,8 @@ public final class SiteCardMenu {
             row.setMinimumHeight(dp(46));
             String icon = h.kind == HINT_MEDIA ? VeloIcons.VOLUME
                     : h.kind == HINT_TRANSLATE ? VeloIcons.TRANSLATE
-                    : h.kind == HINT_READER ? VeloIcons.BOOK : VeloIcons.REFRESH;
+                    : h.kind == HINT_READER ? VeloIcons.BOOK
+                    : h.kind == HINT_SUMMARY ? VeloIcons.SPARK : VeloIcons.REFRESH;
             ImageView ic = new ImageView(ctx);
             ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 18, accent));
             row.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
@@ -528,6 +544,9 @@ public final class SiteCardMenu {
                                     break;
                                 case HINT_READER:
                                     host.onMenuAction(OverflowMenu.ACTION_READER);
+                                    break;
+                                case HINT_SUMMARY:
+                                    host.onMenuAction(OverflowMenu.ACTION_GEMINI);
                                     break;
                                 case HINT_REOPEN:
                                     host.reopenClosedTab();
@@ -836,6 +855,13 @@ public final class SiteCardMenu {
             g.add(VeloIcons.BOOKMARK, "Dấu trang", OverflowMenu.ACTION_BOOKMARKS, false, null);
             if (st.onWebPage) {
                 g.add(VeloIcons.BOOK, "Chế độ đọc", OverflowMenu.ACTION_READER, false, null);
+                g.add(VeloIcons.READ_ALOUD, "Đọc to trang", OverflowMenu.ACTION_READ_ALOUD, false, null);
+            }
+            if (st.onWebPage && !st.incognito) {
+                g.add(VeloIcons.SPARK, "Hỏi Gemini", OverflowMenu.ACTION_GEMINI, false, null);
+            }
+            if (st.onWebPage) {
+                g.add(VeloIcons.VIDEO, "Tải video", OverflowMenu.ACTION_VIDEO_TOOLS, st.videoAvailable, null);
             }
             g.add(VeloIcons.VOLUME, "Âm thanh & phát nhạc", OverflowMenu.ACTION_MEDIA, false, null);
             g.add(VeloIcons.PAGE, "Lưu trang & ngoại tuyến", OverflowMenu.ACTION_SAVE_PAGE, false, null);

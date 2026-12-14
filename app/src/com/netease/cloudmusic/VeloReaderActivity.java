@@ -6,8 +6,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -67,14 +65,11 @@ public class VeloReaderActivity extends Activity {
     private int textSp;
     private int rateIdx = 0;
 
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
-    private boolean ttsInitStarted = false;
+    private VeloSpeech speech;
     private boolean speaking = false;
     private int speakPos = 0; // index into textViews
     private int highlighted = -1;
     private volatile boolean destroyed = false;
-    private long speakSession = 0;
 
     protected boolean isIncognitoReader() {
         return false;
@@ -155,9 +150,6 @@ public class VeloReaderActivity extends Activity {
             public void onClick(View v) {
                 rateIdx = (rateIdx + 1) % SPEECH_RATES.length;
                 rateBtn.setText(SPEECH_RATE_LABELS[rateIdx]);
-                if (tts != null) {
-                    tts.setSpeechRate(SPEECH_RATES[rateIdx]);
-                }
                 if (speaking) {
                     speakFrom(speakPos);
                 }
@@ -172,6 +164,13 @@ public class VeloReaderActivity extends Activity {
                 } else {
                     speakFrom(Math.max(0, Math.min(speakPos, textViews.size() - 1)));
                 }
+            }
+        });
+        playBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                chooseVoice();
+                return true;
             }
         });
         appBar.addView(playBtn);
@@ -378,163 +377,89 @@ public class VeloReaderActivity extends Activity {
 
     // ---------------------------------------------------------------- text to speech
 
-    private void ensureTts(final Runnable then) {
-        if (ttsReady && tts != null) {
-            then.run();
-            return;
-        }
-        if (ttsInitStarted) {
-            return;
-        }
-        ttsInitStarted = true;
-        Toast.makeText(this, "Đang chuẩn bị giọng đọc…", Toast.LENGTH_SHORT).show();
-        tts = new TextToSpeech(getApplicationContext(), new TextToSpeech.OnInitListener() {
-            @Override
-            public void onInit(final int status) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (destroyed) {
-                            return;
-                        }
-                        if (status != TextToSpeech.SUCCESS || tts == null) {
-                            ttsInitStarted = false;
-                            if (tts != null) {
-                                tts.shutdown();
-                                tts = null;
-                            }
-                            Toast.makeText(VeloReaderActivity.this,
-                                    "Máy chưa có công cụ đọc văn bản (Text-to-speech)", Toast.LENGTH_LONG).show();
-                            return;
-                        }
-                        configureTts();
-                        ttsReady = true;
-                        then.run();
+    /** 1.1.8: Gemini voice (own key), offline Google voice without a key and as fallback. */
+    private VeloSpeech speech() {
+        if (speech == null) {
+            speech = new VeloSpeech(this, new VeloSpeech.Listener() {
+                @Override
+                public void onItemStart(int index) {
+                    if (speaking && !destroyed) {
+                        speakPos = index;
+                        setHighlight(index);
                     }
-                });
-            }
-        });
-    }
+                }
 
-    private void configureTts() {
-        Locale want = article.lang != null && article.lang.toLowerCase(Locale.ROOT).startsWith("en")
-                ? Locale.US : new Locale("vi", "VN");
-        int r;
-        try {
-            r = tts.setLanguage(want);
-        } catch (RuntimeException e) {
-            r = TextToSpeech.LANG_NOT_SUPPORTED;
-        }
-        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-            Toast.makeText(this, "Chưa có giọng " + ("vi".equals(want.getLanguage()) ? "tiếng Việt" : "tiếng Anh")
-                    + " — dùng giọng mặc định của máy", Toast.LENGTH_LONG).show();
-        }
-        tts.setSpeechRate(SPEECH_RATES[rateIdx]);
-        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-            @Override
-            public void onStart(final String id) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        int pos = posOf(id);
-                        if (pos >= 0 && speaking) {
-                            speakPos = pos;
-                            setHighlight(pos);
-                        }
+                @Override
+                public void onFinished() {
+                    if (destroyed) {
+                        return;
                     }
-                });
-            }
+                    speaking = false;
+                    speakPos = 0;
+                    setHighlight(-1);
+                    updatePlayIcon();
+                    getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
 
-            @Override
-            public void onDone(final String id) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (id != null && id.endsWith(":end") && id.startsWith(speakSession + ":")) {
-                            speaking = false;
-                            speakPos = 0;
-                            setHighlight(-1);
-                            updatePlayIcon();
-                            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                        }
+                @Override
+                public void onNotice(String message) {
+                    if (!destroyed) {
+                        Toast.makeText(VeloReaderActivity.this, message, Toast.LENGTH_SHORT).show();
                     }
-                });
-            }
-
-            @Override
-            @SuppressWarnings("deprecation")
-            public void onError(String id) {
-                onDone(id);
-            }
-        });
-    }
-
-    /** Utterance ids are "session:pos:chunk" ("session:pos:end" for the last one). */
-    private int posOf(String id) {
-        if (id == null || !id.startsWith(speakSession + ":")) {
-            return -1;
+                }
+            });
         }
-        String[] p = id.split(":");
-        if (p.length < 2) {
-            return -1;
-        }
-        try {
-            return Integer.parseInt(p[1]);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
+        return speech;
     }
 
     private void speakFrom(final int pos) {
-        ensureTts(new Runnable() {
-            @Override
-            public void run() {
-                startQueue(pos);
-            }
-        });
-    }
-
-    private void startQueue(int pos) {
-        if (tts == null || textViews.isEmpty()) {
+        if (textViews.isEmpty()) {
             return;
         }
-        tts.stop();
-        speakSession++;
+        List<String> items = new ArrayList<String>(textViews.size());
+        for (TextView tv : textViews) {
+            items.add(tv.getText().toString());
+        }
+        int voice = VeloConfig.getSpeechVoice(this);
+        boolean allowNet = !isIncognitoReader() && !VeloGemini.isSensitive(article.url);
+        boolean neural = allowNet && voice != VeloConfig.SPEECH_VOICE_SYSTEM;
         speaking = true;
         speakPos = pos;
         updatePlayIcon();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        boolean first = true;
-        int maxLen = 3500;
-        try {
-            maxLen = Math.min(3500, TextToSpeech.getMaxSpeechInputLength() - 100);
-        } catch (RuntimeException e) {
-            VeloLog.w(TAG, "max speech length unavailable", e);
+        if (allowNet) {
+            Toast.makeText(this, "Đang chuẩn bị giọng đọc…", Toast.LENGTH_SHORT).show();
         }
-        for (int i = pos; i < textViews.size(); i++) {
-            List<String> chunks = VeloReader.speechChunks(textViews.get(i).getText().toString(), maxLen);
-            for (int k = 0; k < chunks.size(); k++) {
-                boolean last = i == textViews.size() - 1 && k == chunks.size() - 1;
-                String id = speakSession + ":" + i + ":" + (last ? "end" : String.valueOf(k));
-                tts.speak(chunks.get(k), first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, id);
-                first = false;
-            }
-        }
-        if (first) {
-            // nothing to read
-            speaking = false;
-            updatePlayIcon();
-        }
+        speech().speak(items, pos, article.lang, voice == VeloConfig.SPEECH_VOICE_MALE,
+                SPEECH_RATES[rateIdx], neural, allowNet);
     }
 
     private void stopSpeaking() {
         speaking = false;
-        speakSession++;
-        if (tts != null) {
-            tts.stop();
+        if (speech != null) {
+            speech.stop();
         }
         updatePlayIcon();
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void chooseVoice() {
+        final int cur = VeloConfig.getSpeechVoice(this);
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Giọng đọc")
+                .setSingleChoiceItems(VeloConfig.SPEECH_VOICE_LABELS, cur,
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                d.dismiss();
+                                VeloConfig.setSpeechVoice(VeloReaderActivity.this, which);
+                                if (speaking) {
+                                    speakFrom(speakPos);
+                                }
+                            }
+                        })
+                .setNegativeButton("Đóng", null)
+                .show();
     }
 
     // ---------------------------------------------------------------- images
@@ -626,14 +551,9 @@ public class VeloReaderActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
-        if (tts != null) {
-            try {
-                tts.stop();
-                tts.shutdown();
-            } catch (RuntimeException e) {
-                VeloLog.w(TAG, "speech engine already gone", e);
-            }
-            tts = null;
+        if (speech != null) {
+            speech.release();
+            speech = null;
         }
         super.onDestroy();
     }

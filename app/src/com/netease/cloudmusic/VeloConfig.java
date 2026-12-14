@@ -403,6 +403,24 @@ public final class VeloConfig {
         prefs(ctx).edit().putInt("velo_reader_theme", theme >= 0 && theme <= 2 ? theme : 0).apply();
     }
 
+    /** 1.1.8 read-aloud voice: natural online female / male, or the phone's own TextToSpeech voice. */
+    public static final int SPEECH_VOICE_FEMALE = 0;
+    public static final int SPEECH_VOICE_MALE = 1;
+    public static final int SPEECH_VOICE_SYSTEM = 2;
+    public static final String[] SPEECH_VOICE_LABELS = {
+            "Gemini: Nữ miền Bắc", "Gemini: Nam miền Bắc", "Google TTS (miễn phí)"
+    };
+
+    public static int getSpeechVoice(Context ctx) {
+        int v = prefs(ctx).getInt("velo_speech_voice", SPEECH_VOICE_FEMALE);
+        return v >= SPEECH_VOICE_FEMALE && v <= SPEECH_VOICE_SYSTEM ? v : SPEECH_VOICE_FEMALE;
+    }
+
+    public static void setSpeechVoice(Context ctx, int voice) {
+        int v = voice >= SPEECH_VOICE_FEMALE && voice <= SPEECH_VOICE_SYSTEM ? voice : SPEECH_VOICE_FEMALE;
+        prefs(ctx).edit().putInt("velo_speech_voice", v).apply();
+    }
+
     /** Reader body text size in sp (15..26). */
     public static int getReaderTextSize(Context ctx) {
         int s = prefs(ctx).getInt("velo_reader_text_sp", 19);
