@@ -113,6 +113,19 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 
 - Test: `Velo118FeaturesTest`.
 
+## Trình phát video toàn màn hình (1.1.9)
+
+| Module | Vai trò |
+|---|---|
+| `FullscreenVideoLayer` | Lớp phủ trên custom view toàn màn hình của WebView. Chế độ "trình phát Velo" khi đọc được trạng thái video: mọi chạm thuộc về Velo (thanh trên/giữa/dưới trong `deck`, cử chỉ tua/sáng/âm lượng/chạm đôi/giữ 2×/chụm), thanh điều khiển gốc của trang được ẩn bằng CSS (`pageControlsJs`). Không đọc được trạng thái (WebView cũ không có script khung con) hoặc người dùng chọn điều khiển của trang → chế độ cử chỉ cũ, trang vẫn nhận chạm. |
+| `FullscreenVideoLayer.Q_JS` / `commandJs` | Khung trên: `__veloFsQ()` trả `cur,dur,rate,w,h,paused,ended,buffering,bufferedEnd`; `__veloFsDo(cmd,arg)` (play/pause/toggle/seek/by/rate). Video trong iframe khác nguồn: gửi `postMessage({__veloFsCtl})` xuống khung, khung trả `{__veloFsSt}` lên `window.top`; khung trên chọn khung có video lớn/đang phát. Thăm dò 400 ms khi bộ điều khiển hiện, 1 s khi ẩn, dừng khi thoát. |
+| `FS_FRAME_JS` | Phần khung con trong `VeloVideoScriptBuilder.buildContentScript` (chỉ `!IS_TOP`); chỉ nhận lệnh từ `window.parent`/`window.top`. |
+| `SeekBarView` | Thanh tua vẽ tay: nền, phần đã tải, phần đã xem, núm phóng to khi kéo. |
+| `fitScale` | Vừa / lấp đầy / kéo giãn bằng `setScaleX/Y` trên custom view (chạy với mọi trình phát, kể cả iframe); PiP luôn về tỉ lệ 1. |
+
+- Khung con báo `claim` khi chính nó đang tua (`onFrameMedia` kind `claim` → `jsSeekClaimed`) để Velo không tua thêm bằng phím mũi tên.
+- Test: `Velo119FeaturesTest`.
+
 ## Quy tắc khi thêm tính năng
 
 1. Tính năng mới là một lớp riêng với `Host` nhỏ; `VeloBrowserActivity` chỉ tạo và gọi nó.

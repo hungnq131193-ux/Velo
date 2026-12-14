@@ -873,6 +873,24 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 BrowserTab cur = activeTab();
                 return cur != null ? cur.webView : null;
             }
+
+            @Override
+            public void exitFullscreen() {
+                exitVideoFullscreen();
+            }
+
+            @Override
+            public void enterPip() {
+                BrowserTab cur = activeTab();
+                VeloVideoBridge.enterVideoOnlyPip(VeloBrowserActivity.this, cur != null ? cur.webView : null,
+                        activeCustomVideoView, false);
+            }
+
+            @Override
+            public void downloadVideo() {
+                BrowserTab cur = activeTab();
+                VeloVideoBridge.downloadFromPlayer(cur != null ? cur.webView : null);
+            }
         });
         fullscreenVideoContainer.setBackgroundColor(Color.BLACK);
         fullscreenVideoContainer.setVisibility(View.GONE);
@@ -6244,6 +6262,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             }
         }
+        fullscreenVideoContainer.setPipMode(isInPictureInPictureMode);
         VeloDnsVpnService.notifyPipModeChanged(this, isInPictureInPictureMode);
         VeloVideoBridge.onPipModeChanged(this, cur != null ? cur.webView : null,
                 activeCustomVideoView, isInPictureInPictureMode);
@@ -6371,22 +6390,31 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         return new float[]{scale, tx, ty, lh};
     }
 
+    /** Leaves fullscreen web video (system back, or the player's back button). */
+    void exitVideoFullscreen() {
+        if (activeCustomVideoView == null) {
+            return;
+        }
+        BrowserTab cur = activeTab();
+        fullscreenVideoContainer.clearVideo();
+        fullscreenVideoContainer.setVisibility(View.GONE);
+        activeCustomVideoView = null;
+        if (activeCustomVideoCallback != null) {
+            activeCustomVideoCallback.onCustomViewHidden();
+            activeCustomVideoCallback = null;
+        }
+        VeloVideoBridge.syncBrowserPipState(this, cur != null ? cur.webView : null, null);
+        pipSessionFromFullscreen = false;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        restoreBrowserBars();
+        syncKeepScreenOn();
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (activeCustomVideoView != null) {
-            BrowserTab cur = activeTab();
-            fullscreenVideoContainer.clearVideo();
-            fullscreenVideoContainer.setVisibility(View.GONE);
-            activeCustomVideoView = null;
-            if (activeCustomVideoCallback != null) {
-                activeCustomVideoCallback.onCustomViewHidden();
-                activeCustomVideoCallback = null;
-            }
-            VeloVideoBridge.syncBrowserPipState(this, cur != null ? cur.webView : null, null);
-            pipSessionFromFullscreen = false;
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            restoreBrowserBars();
+            exitVideoFullscreen();
             return;
         }
         if (omniboxOverlay.getVisibility() == View.VISIBLE) {

@@ -470,6 +470,32 @@ public final class VeloVideoBridge {
         }
     }
 
+    /** (1.1.9) Download button of the fullscreen player: a direct user action, same flow as the video bar. */
+    static void downloadFromPlayer(WebView wv) {
+        if (wv == null) {
+            return;
+        }
+        Context ctx = wv.getContext();
+        if (ctx == null) {
+            return;
+        }
+        TabMediaState st = STATES.get(wv);
+        String pageUrl = wv.getUrl();
+        String title = wv.getTitle();
+        boolean inc = st != null && st.callback != null && st.callback.isIncognito();
+        String ua = wv.getSettings().getUserAgentString();
+        if (VeloYoutubeExtractor.isYoutubeUrl(pageUrl)) {
+            VeloYoutubeExtractor.promptAndDownload(ctx, pageUrl, title, inc, wv);
+            return;
+        }
+        String resolved = resolveTabVideoStream(st, pageUrl, st != null ? st.domSrc : "");
+        if (TextUtils.isEmpty(resolved)) {
+            downloadOrProbeLiveDom(ctx, wv, st, pageUrl, ua, title, inc);
+            return;
+        }
+        downloadChoosing(ctx, st, resolved, pageUrl, ua, title, inc);
+    }
+
     private static String resolveTabVideoStream(TabMediaState st, String pageUrl, String domSrc) {
         String resolved = SNIFFER.resolveBestUrl(pageUrl, domSrc);
         if (TextUtils.isEmpty(resolved) && st != null) {
@@ -1438,6 +1464,12 @@ public final class VeloVideoBridge {
         @JavascriptInterface
         public void onFrameMedia(final String token, final String kind, final String src, final String arg,
                                  final String pageUrl, final String frameUrl, final String title) {
+            if ("claim".equals(kind)) {
+                if (state.bridgeToken.equals(token)) {
+                    state.jsSeekClaimed = "1".equals(arg);
+                }
+                return;
+            }
             if ("act".equals(kind)) {
                 rememberFrameMedia(src, frameUrl);
                 if ("download".equals(arg)) {

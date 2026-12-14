@@ -3,16 +3,22 @@ package com.netease.cloudmusic;
 import android.app.Activity;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
+import android.os.Build;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
@@ -25,25 +31,36 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * Fullscreen web video (WebChromeClient custom view) with player-style gestures on top of any site,
- * YouTube included:
+ * Fullscreen web video (WebChromeClient custom view) shown in Velo's own player (1.1.9):
  *
  * <ul>
+ *   <li>its own controls over any site, embedded (cross-origin iframe) players included: back, title,
+ *       download, picture-in-picture; rewind 10 s / play-pause / forward 10 s; a seek bar with the
+ *       current time and the length; lock, playback speed, picture size (fit / fill / stretch) and rotate;</li>
+ *   <li>drag sideways anywhere: seek, the target time ("05:23 / 20:10", "+30 giây") shown big in the
+ *       middle and on the seek bar while dragging;</li>
  *   <li>drag up/down on the left half: screen brightness; on the right half: media volume;</li>
- *   <li>drag sideways: seek, with the target time shown while dragging ("+15s · 01:23 / 10:00");</li>
- *   <li>double tap the left / right third: back / forward 10 s, further taps add 10 s more
- *       (not on YouTube, whose player already does this);</li>
- *   <li>a tap shows quick controls: lock the screen, rotate, playback speed;</li>
- *   <li>entering fullscreen picks portrait or landscape from the video's own shape.</li>
+ *   <li>double tap the left / right side: back / forward 10 s (more taps add 10 s), the middle: play/pause;</li>
+ *   <li>touch and hold: plays at 2x until released; pinch: fill the screen / fit the video;</li>
+ *   <li>a tap shows / hides the controls; they hide by themselves while the video plays.</li>
  * </ul>
  *
- * Gestures start only away from the screen edges (system back / home / notification gestures). The page
- * keeps receiving plain taps, so the site's own controls still work.
+ * The video's state comes from the page by script ({@link #Q_JS}); embedded players answer through the
+ * sub-frame script ({@link #FS_FRAME_JS}). When no video answers (very old WebView without sub-frame
+ * scripts), or the user picks the site's own controls, the layer falls back to gestures over the page's
+ * player (the page keeps receiving plain taps).
  */
 final class FullscreenVideoLayer extends FrameLayout {
 
     interface Host {
         WebView activeWebView();
+
+        /** Leaves fullscreen (same as the system back). */
+        void exitFullscreen();
+
+        void enterPip();
+
+        void downloadVideo();
     }
 
     private static final int MODE_NONE = 0;
@@ -52,10 +69,19 @@ final class FullscreenVideoLayer extends FrameLayout {
     private static final int MODE_SEEK = 3;
     private static final int MODE_PASS = 4;
     private static final int MODE_DOUBLE_TAP = 5;
+    private static final int MODE_HOLD = 6;
+    private static final int MODE_PINCH = 7;
 
     static final float[] SPEEDS = {1f, 1.25f, 1.5f, 2f, 0.5f, 0.75f};
+    /** Speeds offered by the player's speed panel, in order. */
+    static final float[] PANEL_SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+    static final int FIT_CONTAIN = 0;
+    static final int FIT_COVER = 1;
+    static final int FIT_STRETCH = 2;
     private static final long DOUBLE_TAP_MS = 300L;
     private static final long CONTROLS_SHOW_MS = 3200L;
+    private static final long PLAYER_HIDE_MS = 3500L;
+    private static final long LONG_PRESS_MS = 450L;
 
     /** Finds the fullscreen (or largest playing) video of the page and returns time info. */
     static final String PICK_VIDEO_JS = "(function(){if(!window.__veloFsV){"
@@ -70,6 +96,82 @@ final class FullscreenVideoLayer extends FrameLayout {
             + "var v=window.__veloFsV();if(!v)return '';"
             + "return [v.currentTime||0,isFinite(v.duration)?v.duration:0,v.playbackRate||1,"
             + "v.videoWidth||0,v.videoHeight||0].join(',');})()";
+
+    /**
+     * Shared by the top frame and every sub-frame: {@code __vfSt(v)} = "cur,dur,rate,w,h,paused,ended,
+     * buffering,bufferedEnd"; {@code __vfDo(v,cmd,arg)} runs play / pause / toggle / seek / by / rate.
+     */
+    static final String FS_CORE_JS = "var __vfSt=function(v){var b=0;try{var bf=v.buffered,t=v.currentTime||0;"
+            + "for(var i=0;i<bf.length;i++){if(bf.start(i)<=t+1)b=bf.end(i);}}catch(e){}"
+            + "return [(v.currentTime||0).toFixed(2),isFinite(v.duration)?(+v.duration).toFixed(2):0,v.playbackRate||1,"
+            + "v.videoWidth||0,v.videoHeight||0,v.paused?1:0,v.ended?1:0,(!v.paused&&v.readyState<3)?1:0,(+b).toFixed(1),(v.muted||v.volume===0)?1:0].join(',');};"
+            + "var __vfDo=function(v,c,a){try{"
+            + "if(c==='play'||(c==='toggle'&&(v.paused||v.ended))){if(v.ended)v.currentTime=0;var p=v.play();if(p&&p.catch)p.catch(function(){});}"
+            + "else if(c==='pause'||c==='toggle'){v.pause();}"
+            + "else if(c==='seek'||c==='by'){var d=isFinite(v.duration)?v.duration:1e9,t=c==='by'?(v.currentTime||0)+(+a):+a;"
+            + "v.currentTime=Math.max(0,Math.min(d-0.3,t));}"
+            + "else if(c==='unmute'){v.muted=false;if(v.volume===0)v.volume=1;}"
+            + "else if(c==='rate'){v.playbackRate=+a;try{if(window.__veloFx&&window.__veloFx.r){window.__veloFx.r=+a;window.__veloFx.ru=location.href;}}catch(e){}}"
+            + "}catch(e){}};";
+
+    /**
+     * Sub-frame side (runs inside the media content script of every frame): answers the top frame's
+     * player commands for its own video, or passes them on to its own frames.
+     */
+    static final String FS_FRAME_JS = FS_CORE_JS
+            + "window.addEventListener('message',function(e){var d=e.data;"
+            + "if(!d||d.__veloFsCtl!==1||(e.source!==window.parent&&e.source!==window.top))return;"
+            + "var r=document.fullscreenElement||document.webkitFullscreenElement,v=null;"
+            + "if(!(r&&r.tagName==='IFRAME')){try{v=r?(r.tagName==='VIDEO'?r:r.querySelector('video')):null;}catch(x){}"
+            + "if(!v)v=findBestDomVideo();}"
+            + "if(v){if(d.c!=='q')__vfDo(v,d.c,d.a);try{window.top.postMessage({__veloFsSt:1,s:__vfSt(v)},'*');}catch(x){}return;}"
+            + "var fs=(r&&r.tagName==='IFRAME')?[r]:document.getElementsByTagName('iframe');"
+            + "for(var i=0;i<fs.length;i++){try{fs[i].contentWindow.postMessage(d,'*');}catch(x){}}},false);";
+
+    /** Top frame: defines {@code __veloFsQ()} (state, or '' while unknown) and {@code __veloFsDo(cmd,arg)}. */
+    static final String FS_TOP_JS = "(function(){var W=window;if(W.__veloFsQ)return;" + FS_CORE_JS
+            + "W.__vfR=[];"
+            + "W.addEventListener('message',function(e){var d=e.data;if(!d||d.__veloFsSt!==1||typeof d.s!=='string')return;"
+            + "var R=W.__vfR,now=Date.now(),f=false;for(var i=0;i<R.length;i++){if(R[i].w===e.source){R[i].s=d.s;R[i].at=now;f=true;}}"
+            + "if(!f){R.push({w:e.source,s:d.s,at:now});if(R.length>8)R.shift();}},false);"
+            + "function root(){return document.fullscreenElement||document.webkitFullscreenElement;}"
+            + "function local(){var r=root();if(r){if(r.tagName==='VIDEO')return r;"
+            + "if(r.tagName==='IFRAME'){try{var cd=r.contentDocument;if(cd){var x=cd.querySelector('video');if(x)return x;}}catch(e){}return null;}"
+            + "try{var y=r.querySelector('video');if(y)return y;if(r.querySelector('iframe'))return null;}catch(e){}}"
+            + "return W.__veloFsV?W.__veloFsV():null;}"
+            + "function best(){var R=W.__vfR,now=Date.now(),b=null,bs=-1;for(var i=0;i<R.length;i++){var it=R[i];if(now-it.at>3000)continue;"
+            + "var p=it.s.split(','),sc=(+p[3])*(+p[4])+1;if(p[5]==='0')sc*=4;if(+p[1]>0)sc*=2;if(sc>bs){bs=sc;b=it;}}return b;}"
+            + "function post(m){var b=best();if(b&&m.c!=='q'){try{b.w.postMessage(m,'*');}catch(e){}return;}"
+            + "var r=root(),fs=(r&&r.tagName==='IFRAME')?[r]:((r&&r.querySelectorAll)?r.querySelectorAll('iframe'):document.getElementsByTagName('iframe'));"
+            + "if(!fs.length&&r)fs=document.getElementsByTagName('iframe');"
+            + "for(var i=0;i<fs.length;i++){try{fs[i].contentWindow.postMessage(m,'*');}catch(e){}}}"
+            + "W.__veloFsQ=function(){var v=local();if(v)return __vfSt(v);post({__veloFsCtl:1,c:'q'});var b=best();return b?b.s:'';};"
+            + "W.__veloFsDo=function(c,a){var v=local();if(v){__vfDo(v,c,a);return __vfSt(v);}post({__veloFsCtl:1,c:c,a:a});return '';};"
+            + "})();";
+
+    /** CSS id of the style that hides the page player's own controls under Velo's (top frame only). */
+    static final String HIDE_PAGE_CONTROLS_ID = "__velo_fs_hide";
+
+    /** Hides / shows the site player's own control bars while Velo's player is in charge. */
+    static String pageControlsJs(boolean hide) {
+        return "(function(){var id='" + HIDE_PAGE_CONTROLS_ID + "',s=document.getElementById(id);"
+                + (hide ? "if(s)return;s=document.createElement('style');s.id=id;"
+                + "s.textContent='#player-control-overlay,.player-controls-top,.player-controls-bottom,ytm-custom-control,"
+                + ".ytp-chrome-bottom,.ytp-chrome-top,.ytp-gradient-bottom,.ytp-gradient-top,.vjs-control-bar,.vjs-big-play-button,"
+                + ".jw-controls,.plyr__controls,.plyr__control--overlaid,.art-bottom,.art-mask"
+                + "{opacity:0!important;pointer-events:none!important}';"
+                + "(document.head||document.documentElement).appendChild(s);"
+                : "if(s&&s.parentNode)s.parentNode.removeChild(s);")
+                + "})()";
+    }
+
+    /** Evaluates to the fullscreen video's state string ("" while unknown). */
+    static final String Q_JS = PICK_VIDEO_JS + ";" + FS_TOP_JS + ";window.__veloFsQ()";
+
+    static String commandJs(String cmd, double arg) {
+        return PICK_VIDEO_JS + ";" + FS_TOP_JS + ";window.__veloFsDo('" + cmd + "',"
+                + String.format(Locale.ROOT, "%.3f", arg) + ")";
+    }
 
     private final Activity act;
     private final Host host;
@@ -100,6 +202,31 @@ final class FullscreenVideoLayer extends FrameLayout {
     private int speedIndex = 0;
     private boolean userRotated = false;
 
+    // Velo player (1.1.9)
+    private boolean playerMode = false;    // the page's video answers: Velo's own controls are in charge
+    private boolean pageControls = false;  // the user picked the site's own controls for this video
+    private boolean pipMode = false;
+    private boolean routeToDeck = false;
+    private boolean deckShown = false;
+    private boolean deckBeforeTap = false;
+    private boolean seekDragging = false;
+    private double curSec = 0;
+    private double durSec = 0;
+    private float rate = 1f;
+    private int videoW = 0;
+    private int videoH = 0;
+    private boolean paused = true;
+    private boolean ended = false;
+    private boolean buffering = false;
+    private boolean muted = false;
+    private double bufferedSec = 0;
+    private long holdStateUntil = 0L;
+    private float holdPrevRate = 1f;
+    private int fitMode = FIT_CONTAIN;
+    private float pinchStartSpan = 0f;
+    private float pinchBaseScale = 1f;
+    private int stateMisses = 0;
+
     // overlay views
     private final LinearLayout hud;
     private final ImageView hudIcon;
@@ -107,7 +234,30 @@ final class FullscreenVideoLayer extends FrameLayout {
     private final ProgressBar hudBar;
     private final LinearLayout controls;
     private final TextView speedChip;
+    private final View playerChip;
     private final LinearLayout unlockChip;
+
+    private final FrameLayout deck;
+    private final LinearLayout topBar;
+    private final TextView titleText;
+    private final LinearLayout centerRow;
+    private final ImageView playBtn;
+    private final LinearLayout bottomBar;
+    private final TextView curText;
+    private final TextView durText;
+    private final SeekBarView seekBar;
+    private final TextView speedBtn;
+    private final ImageView fitBtn;
+    private final LinearLayout speedPanel;
+    private final LinearLayout unmuteChip;
+    private final LinearLayout seekHud;
+    private final TextView seekHudMain;
+    private final TextView seekHudSub;
+    private final TextView tapLabelLeft;
+    private final TextView tapLabelRight;
+    private final TextView holdChip;
+    private final ProgressBar spinner;
+
     private final Runnable hideControls = new Runnable() {
         @Override
         public void run() {
@@ -119,9 +269,53 @@ final class FullscreenVideoLayer extends FrameLayout {
         @Override
         public void run() {
             fade(hud, false);
+            fade(seekHud, false);
             if (column != null) {
                 column.hide();
             }
+        }
+    };
+    private final Runnable autoHideDeck = new Runnable() {
+        @Override
+        public void run() {
+            if (!paused && !ended && !seekDragging && mode != MODE_SEEK && speedPanel.getVisibility() != VISIBLE) {
+                showDeck(false);
+            }
+        }
+    };
+    private final Runnable hideTapLabels = new Runnable() {
+        @Override
+        public void run() {
+            fade(tapLabelLeft, false);
+            fade(tapLabelRight, false);
+        }
+    };
+    private final Runnable longPress = new Runnable() {
+        @Override
+        public void run() {
+            if (mode != MODE_NONE || !candidate || !playerMode || paused || ended || locked) {
+                return;
+            }
+            mode = MODE_HOLD;
+            holdPrevRate = rate > 0 ? rate : 1f;
+            float fast = holdPrevRate >= 2f ? holdPrevRate : 2f;
+            command("rate", fast);
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            holdChip.setText(formatSpeed(fast) + "  ▸▸");
+            fade(holdChip, true);
+            showDeck(false);
+        }
+    };
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            if (videoView == null) {
+                return;
+            }
+            if (getWindowVisibility() == VISIBLE) {
+                queryState(); // nothing while the screen is off / the app is in the background
+            }
+            postDelayed(this, deckShown || seekDragging ? 400L : 1000L);
         }
     };
 
@@ -177,6 +371,280 @@ final class FullscreenVideoLayer extends FrameLayout {
         this.audio = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
         setBackgroundColor(Color.BLACK);
 
+        // ---------------------------------------------------------- Velo player deck
+        deck = new FrameLayout(act);
+        deck.setVisibility(GONE);
+        View topScrim = new View(act);
+        topScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xA6000000, 0x00000000}));
+        deck.addView(topScrim, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(120), Gravity.TOP));
+        View bottomScrim = new View(act);
+        bottomScrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0xBF000000}));
+        deck.addView(bottomScrim, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(150), Gravity.BOTTOM));
+
+        topBar = new LinearLayout(act);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(6), dp(6), dp(6), dp(6));
+        topBar.addView(iconBtn(VeloIcons.BACK, "Thoát toàn màn hình", 44, 22, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.exitFullscreen();
+            }
+        }));
+        titleText = new TextView(act);
+        titleText.setTextColor(Color.WHITE);
+        titleText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        titleText.setTypeface(VeloTheme.medium());
+        titleText.setSingleLine(true);
+        titleText.setEllipsize(TextUtils.TruncateAt.END);
+        titleText.setPadding(dp(6), 0, dp(8), 0);
+        topBar.addView(titleText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        topBar.addView(iconBtn(VeloIcons.EXTERNAL, "Dùng điều khiển của trang", 44, 20, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                usePageControls(true);
+            }
+        }));
+        topBar.addView(iconBtn(VeloIcons.DOWNLOAD, "Tải video", 44, 22, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                bumpDeck();
+                host.downloadVideo();
+            }
+        }));
+        topBar.addView(iconBtn(VeloIcons.PIP, "Xem nổi (PiP)", 44, 22, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.enterPip();
+            }
+        }));
+        deck.addView(topBar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+
+        centerRow = new LinearLayout(act);
+        centerRow.setGravity(Gravity.CENTER);
+        centerRow.addView(skipBtn(-1));
+        playBtn = new ImageView(act);
+        playBtn.setScaleType(ImageView.ScaleType.CENTER);
+        playBtn.setBackground(VeloTheme.rounded(act, 0x59000000, 36f, 0, 0));
+        playBtn.setContentDescription("Phát / Tạm dừng");
+        playBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                togglePlay();
+            }
+        });
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        pp.leftMargin = dp(36);
+        pp.rightMargin = dp(36);
+        centerRow.addView(playBtn, pp);
+        centerRow.addView(skipBtn(1));
+        deck.addView(centerRow, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        bottomBar = new LinearLayout(act);
+        bottomBar.setOrientation(LinearLayout.VERTICAL);
+        bottomBar.setPadding(dp(14), 0, dp(14), dp(6));
+        LinearLayout timeRow = new LinearLayout(act);
+        timeRow.setGravity(Gravity.CENTER_VERTICAL);
+        curText = timeText();
+        timeRow.addView(curText);
+        seekBar = new SeekBarView(act);
+        seekBar.listener = new SeekBarView.Listener() {
+            @Override
+            public void onSeekStart() {
+                seekDragging = true;
+                removeCallbacks(autoHideDeck);
+                centerRow.setVisibility(INVISIBLE);
+            }
+
+            @Override
+            public void onSeekMove(float f) {
+                if (durSec <= 0) {
+                    return;
+                }
+                double target = clampTarget(f * durSec, durSec);
+                curText.setText(formatTime(target));
+                showSeekHud(target, target - curSec, durSec);
+            }
+
+            @Override
+            public void onSeekEnd(float f, boolean commit) {
+                seekDragging = false;
+                centerRow.setVisibility(VISIBLE);
+                if (commit && durSec > 0) {
+                    double target = clampTarget(f * durSec, durSec);
+                    seekRipple(target >= curSec ? 1 : -1);
+                    seekTo(target);
+                }
+                removeCallbacks(hideHud);
+                postDelayed(hideHud, 450L);
+                bumpDeck();
+            }
+        };
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, dp(36), 1f);
+        sp.leftMargin = dp(6);
+        sp.rightMargin = dp(6);
+        timeRow.addView(seekBar, sp);
+        durText = timeText();
+        timeRow.addView(durText);
+        bottomBar.addView(timeRow);
+        LinearLayout btnRow = new LinearLayout(act);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+        btnRow.addView(iconBtn(VeloIcons.LOCK, "Khóa màn hình", 44, 21, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setLocked(true);
+            }
+        }));
+        speedBtn = new TextView(act);
+        speedBtn.setTextColor(Color.WHITE);
+        speedBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        speedBtn.setTypeface(VeloTheme.medium());
+        speedBtn.setGravity(Gravity.CENTER);
+        speedBtn.setMinWidth(dp(52));
+        speedBtn.setPadding(dp(8), 0, dp(8), 0);
+        speedBtn.setText("1x");
+        speedBtn.setContentDescription("Tốc độ phát");
+        speedBtn.setBackground(VeloTheme.ripple(act, Color.TRANSPARENT, 20f, true));
+        speedBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleSpeedPanel();
+            }
+        });
+        btnRow.addView(speedBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+        fitBtn = iconBtn(VeloIcons.ASPECT, "Kích thước khung hình", 44, 21, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                setFitMode(nextFitMode(fitMode), true);
+                bumpDeck();
+            }
+        });
+        btnRow.addView(fitBtn);
+        btnRow.addView(new View(act), new LinearLayout.LayoutParams(0, 1, 1f));
+        btnRow.addView(iconBtn(VeloIcons.ROTATE, "Xoay màn hình", 44, 21, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                rotate();
+            }
+        }));
+        bottomBar.addView(btnRow);
+        deck.addView(bottomBar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+
+        speedPanel = new LinearLayout(act);
+        speedPanel.setGravity(Gravity.CENTER_VERTICAL);
+        speedPanel.setPadding(dp(6), dp(6), dp(6), dp(6));
+        speedPanel.setBackground(VeloTheme.rounded(act, 0xE6141517, 22f, 1, 0x30FFFFFF));
+        for (final float s : PANEL_SPEEDS) {
+            TextView c = new TextView(act);
+            c.setTag(s);
+            c.setText(formatSpeed(s));
+            c.setGravity(Gravity.CENTER);
+            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            c.setTypeface(VeloTheme.medium());
+            c.setMinWidth(dp(48));
+            c.setPadding(dp(8), 0, dp(8), 0);
+            c.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setSpeed(s);
+                    speedPanel.setVisibility(GONE);
+                    bumpDeck();
+                }
+            });
+            speedPanel.addView(c, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36)));
+        }
+        speedPanel.setVisibility(GONE);
+        LayoutParams spl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        spl.bottomMargin = dp(100);
+        deck.addView(speedPanel, spl);
+        // muted autoplay videos (feeds): the page's own tap-to-unmute is under our controls
+        unmuteChip = new LinearLayout(act);
+        unmuteChip.setGravity(Gravity.CENTER_VERTICAL);
+        unmuteChip.setPadding(dp(12), dp(7), dp(14), dp(7));
+        unmuteChip.setBackground(VeloTheme.rounded(act, 0xD8141517, 18f, 1, 0x30FFFFFF));
+        ImageView mi = new ImageView(act);
+        mi.setImageDrawable(VeloIcons.stroke(act, VeloIcons.VOLUME, 18, Color.WHITE));
+        unmuteChip.addView(mi, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView mt = new TextView(act);
+        mt.setText("Bật tiếng");
+        mt.setTextColor(Color.WHITE);
+        mt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        mt.setTypeface(VeloTheme.medium());
+        mt.setPadding(dp(8), 0, 0, 0);
+        unmuteChip.addView(mt);
+        unmuteChip.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                command("unmute", 0);
+                muted = false;
+                holdStateUntil = SystemClock.uptimeMillis() + 700L;
+                unmuteChip.setVisibility(GONE);
+                bumpDeck();
+            }
+        });
+        unmuteChip.setVisibility(GONE);
+        LayoutParams ucl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        ucl.topMargin = dp(60);
+        ucl.rightMargin = dp(14);
+        deck.addView(unmuteChip, ucl);
+        addView(deck, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        spinner = new ProgressBar(act);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
+        spinner.setVisibility(GONE);
+        addView(spinner, new LayoutParams(dp(52), dp(52), Gravity.CENTER));
+
+        // big seek read-out: where the drag will land
+        seekHud = new LinearLayout(act);
+        seekHud.setOrientation(LinearLayout.VERTICAL);
+        seekHud.setGravity(Gravity.CENTER_HORIZONTAL);
+        seekHud.setPadding(dp(22), dp(12), dp(22), dp(12));
+        seekHud.setBackground(VeloTheme.rounded(act, 0xD8141517, 18f, 1, 0x30FFFFFF));
+        seekHudMain = new TextView(act);
+        seekHudMain.setTextColor(Color.WHITE);
+        seekHudMain.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
+        seekHudMain.setTypeface(android.graphics.Typeface.create(VeloTheme.medium(), android.graphics.Typeface.BOLD));
+        seekHud.addView(seekHudMain);
+        seekHudSub = new TextView(act);
+        seekHudSub.setTextColor(0xE6FFFFFF);
+        seekHudSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        seekHudSub.setTypeface(VeloTheme.medium());
+        seekHudSub.setPadding(0, dp(2), 0, 0);
+        seekHud.addView(seekHudSub);
+        seekHud.setVisibility(GONE);
+        addView(seekHud, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+
+        tapLabelLeft = tapLabel();
+        LayoutParams tll = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START | Gravity.CENTER_VERTICAL);
+        tll.leftMargin = dp(56);
+        addView(tapLabelLeft, tll);
+        tapLabelRight = tapLabel();
+        LayoutParams tlr = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        tlr.rightMargin = dp(56);
+        addView(tapLabelRight, tlr);
+
+        holdChip = new TextView(act);
+        holdChip.setTextColor(Color.WHITE);
+        holdChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        holdChip.setTypeface(VeloTheme.medium());
+        holdChip.setPadding(dp(14), dp(7), dp(14), dp(7));
+        holdChip.setBackground(VeloTheme.rounded(act, 0xD8141517, 18f, 1, 0x30FFFFFF));
+        holdChip.setVisibility(GONE);
+        LayoutParams hcl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        hcl.topMargin = dp(28);
+        addView(holdChip, hcl);
+
+        // ---------------------------------------------------------- shared HUD (brightness / volume / notes)
         hud = new LinearLayout(act);
         hud.setOrientation(LinearLayout.VERTICAL);
         hud.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -205,11 +673,20 @@ final class FullscreenVideoLayer extends FrameLayout {
         addView(hud, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
 
+        // ---------------------------------------------------------- quick controls over the site's own player
         controls = new LinearLayout(act);
         controls.setOrientation(LinearLayout.VERTICAL);
         controls.setGravity(Gravity.CENTER_HORIZONTAL);
         controls.setPadding(dp(6), dp(6), dp(6), dp(6));
         controls.setBackground(VeloTheme.rounded(act, 0xB0141517, 22f, 1, 0x24FFFFFF));
+        playerChip = chip(VeloIcons.VIDEO, "Trình phát Velo", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                usePageControls(false);
+            }
+        });
+        playerChip.setVisibility(GONE);
+        controls.addView(playerChip);
         controls.addView(chip(VeloIcons.LOCK, "Khóa màn hình", new OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -270,6 +747,8 @@ final class FullscreenVideoLayer extends FrameLayout {
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         ulp.topMargin = dp(24);
         addView(unlockChip, ulp);
+        refreshPlayButton();
+        refreshTimes();
     }
 
     // ------------------------------------------------------------------ show / hide
@@ -283,27 +762,43 @@ final class FullscreenVideoLayer extends FrameLayout {
         userRotated = false;
         speedIndex = 0;
         speedChip.setText("1x");
+        resetPlayerState();
         setVisibility(VISIBLE);
         act.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         // the video's real shape is known once metadata loaded: check a few times
         matchOrientationToVideo(150L);
         matchOrientationToVideo(700L);
         matchOrientationToVideo(1800L);
+        removeCallbacks(poll);
+        postDelayed(poll, 120L);
     }
 
     /** Removes the page's view and restores brightness; overlays stay for the next time. */
     void clearVideo() {
         if (videoView != null) {
+            videoView.setScaleX(1f);
+            videoView.setScaleY(1f);
             removeView(videoView);
             videoView = null;
+        }
+        if (mode == MODE_HOLD) {
+            command("rate", holdPrevRate);
+        }
+        if (playerMode) {
+            setPageControlsHidden(false);
         }
         locked = false;
         mode = MODE_NONE;
         removeCallbacks(hideControls);
         removeCallbacks(hideHud);
+        removeCallbacks(poll);
+        removeCallbacks(autoHideDeck);
+        removeCallbacks(longPress);
+        removeCallbacks(hideTapLabels);
         controls.setVisibility(GONE);
         unlockChip.setVisibility(GONE);
         hud.setVisibility(GONE);
+        resetPlayerState();
         if (column != null) {
             column.hide();
         }
@@ -314,8 +809,68 @@ final class FullscreenVideoLayer extends FrameLayout {
         }
     }
 
+    private void resetPlayerState() {
+        playerMode = false;
+        pageControls = false;
+        routeToDeck = false;
+        seekDragging = false;
+        curSec = 0;
+        durSec = 0;
+        rate = 1f;
+        videoW = 0;
+        videoH = 0;
+        paused = true;
+        ended = false;
+        buffering = false;
+        muted = false;
+        unmuteChip.setVisibility(GONE);
+        bufferedSec = 0;
+        holdStateUntil = 0L;
+        fitMode = FIT_CONTAIN;
+        stateMisses = 0;
+        deckShown = false;
+        deck.animate().cancel();
+        deck.setVisibility(GONE);
+        speedPanel.setVisibility(GONE);
+        seekHud.setVisibility(GONE);
+        holdChip.setVisibility(GONE);
+        tapLabelLeft.setVisibility(GONE);
+        tapLabelRight.setVisibility(GONE);
+        spinner.setVisibility(GONE);
+        centerRow.setVisibility(VISIBLE);
+        playerChip.setVisibility(GONE);
+        speedBtn.setText("1x");
+        refreshPlayButton();
+        refreshTimes();
+    }
+
     boolean hasVideo() {
         return videoView != null;
+    }
+
+    /** The activity entered / left picture-in-picture: no controls in the small window. */
+    void setPipMode(boolean on) {
+        pipMode = on;
+        if (on) {
+            removeCallbacks(longPress);
+            if (mode == MODE_HOLD) {
+                command("rate", holdPrevRate);
+                mode = MODE_NONE;
+            }
+            deckShown = false;
+            deck.setVisibility(GONE);
+            controls.setVisibility(GONE);
+            hud.setVisibility(GONE);
+            seekHud.setVisibility(GONE);
+            holdChip.setVisibility(GONE);
+            spinner.setVisibility(GONE);
+            if (videoView != null) {
+                videoView.setScaleX(1f);
+                videoView.setScaleY(1f);
+            }
+        } else {
+            applyFit();
+        }
     }
 
     private void matchOrientationToVideo(long delayMs) {
@@ -326,11 +881,11 @@ final class FullscreenVideoLayer extends FrameLayout {
                 if (wv == null || videoView == null || userRotated) {
                     return;
                 }
-                wv.evaluateJavascript(PICK_VIDEO_JS, new ValueCallback<String>() {
+                wv.evaluateJavascript(Q_JS, new ValueCallback<String>() {
                     @Override
                     public void onReceiveValue(String value) {
                         double[] info = parseInfo(value);
-                        if (info == null || videoView == null || userRotated) {
+                        if (info == null || videoView == null || userRotated || info[3] <= 0 || info[4] <= 0) {
                             return;
                         }
                         int want = VideoFitMath.orientationForVideoSize((int) info[3], (int) info[4], false,
@@ -345,6 +900,339 @@ final class FullscreenVideoLayer extends FrameLayout {
                 });
             }
         }, delayMs);
+    }
+
+    // ------------------------------------------------------------------ video state (Velo player)
+
+    private void queryState() {
+        WebView wv = host.activeWebView();
+        if (wv == null) {
+            return;
+        }
+        wv.evaluateJavascript(Q_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String value) {
+                onState(parseState(value));
+            }
+        });
+    }
+
+    private void onState(double[] s) {
+        if (videoView == null) {
+            return;
+        }
+        if (s == null) {
+            stateMisses++;
+            return;
+        }
+        stateMisses = 0;
+        boolean fresh = SystemClock.uptimeMillis() > holdStateUntil;
+        if (fresh && !seekDragging && mode != MODE_SEEK) {
+            curSec = s[0];
+        }
+        durSec = s[1];
+        if (mode != MODE_HOLD && fresh) {
+            rate = (float) s[2];
+        }
+        int w = (int) s[3];
+        int h = (int) s[4];
+        boolean dims = w > 0 && h > 0 && (w != videoW || h != videoH);
+        videoW = w;
+        videoH = h;
+        boolean wasPaused = paused || ended;
+        if (fresh) {
+            paused = s[5] > 0;
+            ended = s[6] > 0;
+        }
+        buffering = s[7] > 0;
+        bufferedSec = s[8];
+        if (fresh) {
+            muted = s[9] > 0;
+        }
+        if (!playerMode && !pageControls && !locked && !pipMode) {
+            enterPlayerMode();
+        }
+        if (dims) {
+            applyFit();
+        }
+        if (!playerMode) {
+            return;
+        }
+        refreshTimes();
+        refreshPlayButton();
+        speedBtn.setText(formatSpeed(mode == MODE_HOLD ? holdPrevRate : rate));
+        spinner.setVisibility(buffering && !deckShown && !pipMode ? VISIBLE : GONE);
+        unmuteChip.setVisibility(muted ? VISIBLE : GONE);
+        boolean nowPaused = paused || ended;
+        if (nowPaused && !wasPaused && !locked && !pipMode) {
+            showDeck(true); // stopped (by the page, a call, the end): controls stay up
+        } else if (!nowPaused && wasPaused && deckShown) {
+            bumpDeck();
+        }
+    }
+
+    private void enterPlayerMode() {
+        playerMode = true;
+        setPageControlsHidden(true);
+        controls.setVisibility(GONE);
+        removeCallbacks(hideControls);
+        refreshTitle();
+        showDeck(true);
+    }
+
+    /** {@code on}: hand taps back to the site's own player; off: Velo's player again. */
+    private void usePageControls(boolean on) {
+        pageControls = on;
+        playerMode = !on && videoW >= 0 && stateMisses < 3;
+        setPageControlsHidden(playerMode);
+        if (on) {
+            removeCallbacks(longPress);
+            showDeck(false);
+            spinner.setVisibility(GONE);
+            playerChip.setVisibility(VISIBLE);
+            showHud(VeloIcons.EXTERNAL, "Điều khiển của trang", -1f);
+            removeCallbacks(hideHud);
+            postDelayed(hideHud, 900L);
+        } else {
+            controls.setVisibility(GONE);
+            playerChip.setVisibility(GONE);
+            if (playerMode) {
+                refreshTitle();
+                showDeck(true);
+            }
+        }
+    }
+
+    private void setPageControlsHidden(boolean hide) {
+        WebView wv = host.activeWebView();
+        if (wv != null) {
+            wv.evaluateJavascript(pageControlsJs(hide), null);
+        }
+    }
+
+    private void command(String cmd, double arg) {
+        WebView wv = host.activeWebView();
+        if (wv == null) {
+            return;
+        }
+        wv.evaluateJavascript(commandJs(cmd, arg), null);
+    }
+
+    private void togglePlay() {
+        boolean willPlay = paused || ended;
+        command("toggle", 0);
+        if (ended) {
+            curSec = 0;
+        }
+        paused = !willPlay;
+        ended = false;
+        holdStateUntil = SystemClock.uptimeMillis() + 700L;
+        refreshPlayButton();
+        if (willPlay) {
+            bumpDeck();
+        } else {
+            removeCallbacks(autoHideDeck);
+        }
+    }
+
+    private void seekTo(double target) {
+        command("seek", target);
+        curSec = target;
+        ended = false;
+        holdStateUntil = SystemClock.uptimeMillis() + 900L;
+        refreshTimes();
+        refreshPlayButton();
+    }
+
+    private void skip(int dir) {
+        double target = clampTarget(curSec + dir * 10, durSec);
+        seekRipple(dir);
+        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+        seekTo(target);
+        bumpDeck();
+    }
+
+    private void setSpeed(float s) {
+        rate = s;
+        command("rate", s);
+        holdStateUntil = SystemClock.uptimeMillis() + 700L;
+        speedBtn.setText(formatSpeed(s));
+        showHud(VeloIcons.SPEED, "Tốc độ " + formatSpeed(s), -1f);
+        removeCallbacks(hideHud);
+        postDelayed(hideHud, 800L);
+    }
+
+    private void toggleSpeedPanel() {
+        boolean show = speedPanel.getVisibility() != VISIBLE;
+        if (show) {
+            for (int i = 0; i < speedPanel.getChildCount(); i++) {
+                View c = speedPanel.getChildAt(i);
+                boolean sel = c.getTag() instanceof Float && Math.abs((Float) c.getTag() - rate) < 0.01f;
+                ((TextView) c).setTextColor(sel ? 0xFF141517 : Color.WHITE);
+                c.setBackground(sel ? VeloTheme.rounded(act, Color.WHITE, 18f, 0, 0)
+                        : VeloTheme.ripple(act, Color.TRANSPARENT, 18f, true));
+            }
+            speedPanel.setAlpha(0f);
+            speedPanel.setVisibility(VISIBLE);
+            speedPanel.animate().alpha(1f).setDuration(VeloMotion.duration(act, 140L, false)).start();
+            removeCallbacks(autoHideDeck);
+        } else {
+            speedPanel.setVisibility(GONE);
+            bumpDeck();
+        }
+    }
+
+    private void setFitMode(int m, boolean announce) {
+        fitMode = m;
+        applyFit();
+        if (announce) {
+            showHud(VeloIcons.ASPECT, fitLabel(m), -1f);
+            removeCallbacks(hideHud);
+            postDelayed(hideHud, 800L);
+        }
+    }
+
+    /** Fit / fill / stretch by scaling the page's fullscreen view (works for every player, iframes too). */
+    private void applyFit() {
+        if (videoView == null) {
+            return;
+        }
+        float[] s = pipMode ? new float[]{1f, 1f} : fitScale(getWidth(), getHeight(), videoW, videoH, fitMode);
+        videoView.setPivotX(getWidth() / 2f);
+        videoView.setPivotY(getHeight() / 2f);
+        videoView.setScaleX(s[0]);
+        videoView.setScaleY(s[1]);
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (videoView != null) {
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    applyFit();
+                }
+            });
+        }
+    }
+
+    @Override
+    public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 28 && insets != null && insets.getDisplayCutout() != null) {
+            android.view.DisplayCutout c = insets.getDisplayCutout();
+            deck.setPadding(c.getSafeInsetLeft(), c.getSafeInsetTop(), c.getSafeInsetRight(), c.getSafeInsetBottom());
+        } else {
+            deck.setPadding(0, 0, 0, 0);
+        }
+        return super.onApplyWindowInsets(insets);
+    }
+
+    private void refreshTitle() {
+        WebView wv = host.activeWebView();
+        titleText.setText(cleanTitle(wv != null ? wv.getTitle() : ""));
+    }
+
+    private void refreshTimes() {
+        boolean live = durSec <= 0;
+        if (!seekDragging) {
+            curText.setText(formatTime(curSec));
+        }
+        durText.setText(live ? "TRỰC TIẾP" : formatTime(durSec));
+        seekBar.setVisibility(live ? INVISIBLE : VISIBLE);
+        if (!seekDragging) {
+            seekBar.setProgress(live ? 0f : (float) (curSec / durSec), live ? 0f : (float) (bufferedSec / durSec));
+        }
+    }
+
+    private void refreshPlayButton() {
+        if (ended) {
+            playBtn.setImageDrawable(VeloIcons.stroke(act, VeloIcons.REFRESH, 34, Color.WHITE, 2.2f));
+            playBtn.setContentDescription("Xem lại");
+        } else if (paused) {
+            playBtn.setImageDrawable(VeloIcons.fill(act, VeloIcons.PLAY, 38, Color.WHITE));
+            playBtn.setContentDescription("Phát");
+        } else {
+            playBtn.setImageDrawable(VeloIcons.stroke(act, VeloIcons.PAUSE, 36, Color.WHITE, 2.8f));
+            playBtn.setContentDescription("Tạm dừng");
+        }
+    }
+
+    private void showDeck(boolean show) {
+        removeCallbacks(autoHideDeck);
+        if (show && (pipMode || locked || !playerMode)) {
+            return;
+        }
+        deckShown = show;
+        if (show) {
+            refreshTitle();
+            refreshTimes();
+            refreshPlayButton();
+            spinner.setVisibility(GONE);
+            fade(deck, true);
+            bumpDeck();
+        } else {
+            speedPanel.setVisibility(GONE);
+            fade(deck, false);
+            if (buffering && playerMode && !pipMode) {
+                spinner.setVisibility(VISIBLE);
+            }
+        }
+    }
+
+    /** Restarts the auto-hide countdown (only while the video plays). */
+    private void bumpDeck() {
+        removeCallbacks(autoHideDeck);
+        if (deckShown && !paused && !ended) {
+            postDelayed(autoHideDeck, PLAYER_HIDE_MS);
+        }
+    }
+
+    private boolean hitsDeckControl(MotionEvent ev) {
+        if (!deckShown || deck.getVisibility() != VISIBLE) {
+            return false;
+        }
+        float x = ev.getX() - deck.getLeft();
+        float y = ev.getY() - deck.getTop();
+        View[] hits = {topBar, centerRow, bottomBar, speedPanel, unmuteChip};
+        for (View v : hits) {
+            if (v.getVisibility() == VISIBLE && x >= v.getLeft() && x < v.getRight() && y >= v.getTop()
+                    && y < v.getBottom()) {
+                if (v == centerRow) {
+                    // only the buttons, not the gaps between them
+                    for (int i = 0; i < centerRow.getChildCount(); i++) {
+                        View c = centerRow.getChildAt(i);
+                        float cx = x - centerRow.getLeft();
+                        if (cx >= c.getLeft() && cx < c.getRight()) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void showSeekHud(double target, double delta, double dur) {
+        seekHudMain.setText(formatTime(target) + (dur > 0 ? " / " + formatTime(dur) : ""));
+        seekHudSub.setText(deltaLabel(delta));
+        removeCallbacks(hideHud);
+        hud.setVisibility(GONE);
+        if (seekHud.getVisibility() != VISIBLE) {
+            fade(seekHud, true);
+        }
+        seekHud.bringToFront();
+    }
+
+    private void showTapLabel(int side, int totalSec) {
+        TextView t = side < 0 ? tapLabelLeft : tapLabelRight;
+        (side < 0 ? tapLabelRight : tapLabelLeft).setVisibility(GONE);
+        t.setText(side < 0 ? "◂◂  " + Math.abs(totalSec) + " giây" : Math.abs(totalSec) + " giây  ▸▸");
+        fade(t, true);
+        removeCallbacks(hideTapLabels);
+        postDelayed(hideTapLabels, 750L);
     }
 
     // ------------------------------------------------------------------ touch
@@ -363,6 +1251,9 @@ final class FullscreenVideoLayer extends FrameLayout {
                 showUnlockChip();
             }
             return true; // the page gets nothing while locked
+        }
+        if (playerMode && !pageControls && !pipMode) {
+            return playerTouch(ev, a);
         }
         if (a == MotionEvent.ACTION_DOWN && controls.getVisibility() == VISIBLE && isInside(controls, ev)) {
             candidate = false;
@@ -392,6 +1283,164 @@ final class FullscreenVideoLayer extends FrameLayout {
         }
     }
 
+    /** Velo player: every touch is ours (the page's own controls never show up under ours). */
+    private boolean playerTouch(MotionEvent ev, int a) {
+        if (a == MotionEvent.ACTION_DOWN) {
+            routeToDeck = hitsDeckControl(ev);
+        }
+        if (routeToDeck) {
+            deck.dispatchTouchEvent(ev);
+            if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                routeToDeck = false;
+                if (!seekDragging) {
+                    bumpDeck();
+                }
+            } else {
+                removeCallbacks(autoHideDeck);
+            }
+            return true;
+        }
+        switch (a) {
+            case MotionEvent.ACTION_DOWN: {
+                downX = ev.getX();
+                downY = ev.getY();
+                downTime = SystemClock.uptimeMillis();
+                mode = MODE_NONE;
+                candidate = inGestureArea(downX, downY, getWidth(), getHeight(), dp(28), dp(40), dp(24));
+                int side = sideOf(downX, getWidth());
+                boolean quickSecondTap = downTime - lastTapUpTime < DOUBLE_TAP_MS
+                        && Math.hypot(downX - lastTapX, downY - lastTapY) < dp(90);
+                boolean continuing = doubleTapCount > 0 && downTime - lastTapUpTime < DOUBLE_TAP_MS * 2
+                        && side == doubleTapSide && side != 0;
+                if (candidate && speedPanel.getVisibility() != VISIBLE && (quickSecondTap || continuing)) {
+                    mode = MODE_DOUBLE_TAP;
+                    doubleTapSide = side;
+                    return true;
+                }
+                doubleTapCount = 0;
+                if (candidate) {
+                    postDelayed(longPress, LONG_PRESS_MS);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN:
+                removeCallbacks(longPress);
+                if (mode == MODE_BRIGHTNESS || mode == MODE_VOLUME || mode == MODE_SEEK) {
+                    endGesture(false);
+                }
+                if (mode == MODE_HOLD) {
+                    endHold();
+                }
+                if (ev.getPointerCount() == 2 && videoView != null) {
+                    mode = MODE_PINCH;
+                    pinchStartSpan = span(ev);
+                    pinchBaseScale = videoView.getScaleY();
+                } else {
+                    mode = MODE_PASS;
+                }
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (mode == MODE_PINCH) {
+                    if (ev.getPointerCount() >= 2 && pinchStartSpan > 0 && videoView != null) {
+                        float cover = fitScale(getWidth(), getHeight(), videoW, videoH, FIT_COVER)[0];
+                        float s = Math.max(1f, Math.min(Math.max(1f, cover) * 1.05f,
+                                pinchBaseScale * span(ev) / pinchStartSpan));
+                        videoView.setScaleX(s);
+                        videoView.setScaleY(s);
+                    }
+                    return true;
+                }
+                if (mode == MODE_HOLD || mode == MODE_DOUBLE_TAP || mode == MODE_PASS || !candidate) {
+                    return true;
+                }
+                return onMove(ev);
+            case MotionEvent.ACTION_POINTER_UP:
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                return playerUp(ev, a == MotionEvent.ACTION_UP);
+            default:
+                return true;
+        }
+    }
+
+    private boolean playerUp(MotionEvent ev, boolean up) {
+        removeCallbacks(longPress);
+        int m = mode;
+        mode = MODE_NONE;
+        if (m == MODE_HOLD) {
+            endHold();
+            return true;
+        }
+        if (m == MODE_PINCH) {
+            if (videoView != null && pinchStartSpan > 0) {
+                float now = videoView.getScaleY();
+                int next = now > pinchBaseScale * 1.08f ? FIT_COVER : now < pinchBaseScale * 0.93f ? FIT_CONTAIN : fitMode;
+                setFitMode(next, next != fitMode || now != pinchBaseScale);
+            }
+            return true;
+        }
+        if (m == MODE_DOUBLE_TAP) {
+            if (up) {
+                lastTapUpTime = SystemClock.uptimeMillis();
+                lastTapX = ev.getX();
+                lastTapY = ev.getY();
+                if (doubleTapCount == 0 && deckShown != deckBeforeTap) {
+                    showDeck(deckBeforeTap); // the first tap of the pair only toggled the controls
+                }
+                if (doubleTapSide == 0) {
+                    doubleTapCount = 0;
+                    togglePlay();
+                    showHud(paused ? VeloIcons.PAUSE : VeloIcons.PLAY, paused ? "Tạm dừng" : "Phát", -1f);
+                    removeCallbacks(hideHud);
+                    postDelayed(hideHud, 600L);
+                } else {
+                    doubleTapCount++;
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    seekRipple(doubleTapSide);
+                    showTapLabel(doubleTapSide, doubleTapCount * 10);
+                    double target = clampTarget(curSec + doubleTapSide * 10, durSec);
+                    seekTo(target);
+                }
+            }
+            return true;
+        }
+        if (m == MODE_BRIGHTNESS || m == MODE_VOLUME || m == MODE_SEEK) {
+            mode = m;
+            endGesture(up);
+            mode = MODE_NONE;
+            return true;
+        }
+        if (up && m == MODE_NONE && SystemClock.uptimeMillis() - downTime < 350L) {
+            lastTapUpTime = SystemClock.uptimeMillis();
+            lastTapX = ev.getX();
+            lastTapY = ev.getY();
+            deckBeforeTap = deckShown;
+            if (speedPanel.getVisibility() == VISIBLE) {
+                speedPanel.setVisibility(GONE);
+                bumpDeck();
+            } else {
+                showDeck(!deckShown);
+            }
+        }
+        return true;
+    }
+
+    private void endHold() {
+        mode = MODE_NONE;
+        command("rate", holdPrevRate);
+        rate = holdPrevRate;
+        holdStateUntil = SystemClock.uptimeMillis() + 500L;
+        fade(holdChip, false);
+    }
+
+    private static float span(MotionEvent ev) {
+        if (ev.getPointerCount() < 2) {
+            return 0f;
+        }
+        return (float) Math.hypot(ev.getX(0) - ev.getX(1), ev.getY(0) - ev.getY(1));
+    }
+
     private boolean onDown(MotionEvent ev) {
         downX = ev.getX();
         downY = ev.getY();
@@ -416,6 +1465,7 @@ final class FullscreenVideoLayer extends FrameLayout {
     }
 
     private boolean onMove(MotionEvent ev) {
+        boolean player = playerMode && !pageControls;
         if (mode == MODE_DOUBLE_TAP) {
             return true;
         }
@@ -427,20 +1477,33 @@ final class FullscreenVideoLayer extends FrameLayout {
         if (mode == MODE_NONE) {
             int slop = dp(16);
             if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
+                removeCallbacks(longPress);
                 mode = downX < getWidth() / 2f ? MODE_BRIGHTNESS : MODE_VOLUME;
-                cancelPage(ev);
+                if (!player) {
+                    cancelPage(ev);
+                }
                 startVertical();
             } else if (Math.abs(dx) > dp(22) && Math.abs(dx) > Math.abs(dy) * 1.35f) {
-                VeloVideoBridge.TabMediaState st = VeloVideoBridge.stateFor(host.activeWebView());
-                if (st != null && st.jsSeekClaimed) {
-                    mode = MODE_PASS; // the page script already seeks this video
-                    return super.dispatchTouchEvent(ev);
+                removeCallbacks(longPress);
+                if (!player) {
+                    VeloVideoBridge.TabMediaState st = VeloVideoBridge.stateFor(host.activeWebView());
+                    if (st != null && st.jsSeekClaimed) {
+                        mode = MODE_PASS; // the page script already seeks this video
+                        return super.dispatchTouchEvent(ev);
+                    }
                 }
                 mode = MODE_SEEK;
-                cancelPage(ev);
-                startSeek();
+                if (player) {
+                    startPlayerSeek();
+                } else {
+                    cancelPage(ev);
+                    startSeek();
+                }
             } else {
-                return super.dispatchTouchEvent(ev);
+                if (Math.hypot(dx, dy) > dp(10)) {
+                    removeCallbacks(longPress);
+                }
+                return player || super.dispatchTouchEvent(ev);
             }
         }
         int h = Math.max(1, getHeight());
@@ -473,9 +1536,17 @@ final class FullscreenVideoLayer extends FrameLayout {
             if (seekBaseSec >= 0) {
                 pendingSeekSec = seekDeltaSec(dx, w, durationSec);
                 double target = clampTarget(seekBaseSec + pendingSeekSec, durationSec);
-                showHud(pendingSeekSec >= 0 ? VeloIcons.FORWARD_10 : VeloIcons.REWIND,
-                        seekLabel(target - seekBaseSec, target, durationSec),
-                        durationSec > 0 ? (float) (target / durationSec) : -1f);
+                if (player) {
+                    showSeekHud(target, target - seekBaseSec, durationSec);
+                    curText.setText(formatTime(target));
+                    if (durationSec > 0) {
+                        seekBar.setProgress((float) (target / durationSec), (float) (bufferedSec / durationSec));
+                    }
+                } else {
+                    showHud(pendingSeekSec >= 0 ? VeloIcons.FORWARD_10 : VeloIcons.REWIND,
+                            seekLabel(target - seekBaseSec, target, durationSec),
+                            durationSec > 0 ? (float) (target / durationSec) : -1f);
+                }
             } else {
                 // position unknown (cross-origin player): arrow-key steps of 5 s
                 pendingSteps = Math.max(-24, Math.min(24, Math.round((dx / Math.max(dp(240), w)) * 12f)));
@@ -515,13 +1586,27 @@ final class FullscreenVideoLayer extends FrameLayout {
     }
 
     private void endGesture(boolean commit) {
+        boolean player = playerMode && !pageControls;
         if (mode == MODE_SEEK && commit) {
             if (seekBaseSec >= 0 && Math.abs(pendingSeekSec) >= 1) {
                 seekRipple(pendingSeekSec > 0 ? 1 : -1);
-                setTime(clampTarget(seekBaseSec + pendingSeekSec, durationSec), pendingSteps);
+                if (player) {
+                    seekTo(clampTarget(seekBaseSec + pendingSeekSec, durationSec));
+                } else {
+                    setTime(clampTarget(seekBaseSec + pendingSeekSec, durationSec), pendingSteps);
+                }
             } else if (seekBaseSec < 0 && pendingSteps != 0) {
                 seekRipple(pendingSteps > 0 ? 1 : -1);
                 VeloVideoBridge.dispatchIframeSeekKeys(host.activeWebView(), pendingSteps);
+            }
+        }
+        if (mode == MODE_SEEK && player) {
+            centerRow.setVisibility(VISIBLE);
+            refreshTimes();
+            if (!deckBeforeTap) {
+                showDeck(false);
+            } else {
+                bumpDeck();
             }
         }
         pendingSeekSec = 0;
@@ -550,6 +1635,21 @@ final class FullscreenVideoLayer extends FrameLayout {
         }
     }
 
+    /** Velo player seek drag: the position is already known, the controls show the target on the bar. */
+    private void startPlayerSeek() {
+        seekBaseSec = curSec;
+        durationSec = durSec;
+        pendingSeekSec = 0;
+        pendingSteps = 0;
+        deckBeforeTap = deckShown;
+        if (!deckShown) {
+            showDeck(true);
+        }
+        removeCallbacks(autoHideDeck);
+        centerRow.setVisibility(INVISIBLE);
+        showSeekHud(curSec, 0, durSec);
+    }
+
     private void startSeek() {
         seekBaseSec = -1;
         durationSec = 0;
@@ -560,7 +1660,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         if (wv == null) {
             return;
         }
-        wv.evaluateJavascript(PICK_VIDEO_JS, new ValueCallback<String>() {
+        wv.evaluateJavascript(Q_JS, new ValueCallback<String>() {
             @Override
             public void onReceiveValue(String value) {
                 double[] info = parseInfo(value);
@@ -640,6 +1740,13 @@ final class FullscreenVideoLayer extends FrameLayout {
         locked = on;
         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
         controls.setVisibility(GONE);
+        if (on) {
+            removeCallbacks(longPress);
+            deckShown = false;
+            removeCallbacks(autoHideDeck);
+            deck.setVisibility(GONE);
+            speedPanel.setVisibility(GONE);
+        }
         VeloActionLight.Shockwave w = waves();
         if (w != null) {
             w.fire(getWidth() / 2f, getHeight() / 2f, on ? LOCK_LIGHT : 0xFFFFFFFF,
@@ -651,6 +1758,9 @@ final class FullscreenVideoLayer extends FrameLayout {
         } else {
             unlockChip.setVisibility(GONE);
             showHud(VeloIcons.UNLOCK, "Đã mở khóa", -1f);
+            if (playerMode && !pageControls) {
+                showDeck(true);
+            }
         }
         removeCallbacks(hideHud);
         postDelayed(hideHud, 900L);
@@ -662,13 +1772,17 @@ final class FullscreenVideoLayer extends FrameLayout {
         act.setRequestedOrientation(toggled == VideoFitMath.ORIENTATION_PORTRAIT
                 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        showControls();
+        if (playerMode && !pageControls) {
+            bumpDeck();
+        } else {
+            showControls();
+        }
     }
 
     private void cycleSpeed() {
         speedIndex = (speedIndex + 1) % SPEEDS.length;
-        final float rate = SPEEDS[speedIndex];
-        String label = formatSpeed(rate);
+        final float r = SPEEDS[speedIndex];
+        String label = formatSpeed(r);
         speedChip.setText(label);
         showHud(VeloIcons.SPEED, "Tốc độ " + label, -1f);
         removeCallbacks(hideHud);
@@ -677,7 +1791,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         WebView wv = host.activeWebView();
         if (wv != null) {
             wv.evaluateJavascript(PICK_VIDEO_JS + ";(function(){var v=window.__veloFsV&&window.__veloFsV();"
-                    + "if(v)v.playbackRate=" + String.format(Locale.ROOT, "%.2f", rate) + ";})()", null);
+                    + "if(v)v.playbackRate=" + String.format(Locale.ROOT, "%.2f", r) + ";})()", null);
         }
     }
 
@@ -695,6 +1809,65 @@ final class FullscreenVideoLayer extends FrameLayout {
         return iv;
     }
 
+    private ImageView iconBtn(String icon, String description, int boxDp, int iconDp, OnClickListener click) {
+        ImageView iv = new ImageView(act);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iv.setImageDrawable(VeloIcons.stroke(act, icon, iconDp, Color.WHITE));
+        iv.setContentDescription(description);
+        iv.setBackground(VeloTheme.ripple(act, Color.TRANSPARENT, boxDp / 2f, true));
+        iv.setOnClickListener(click);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(boxDp), dp(boxDp)));
+        return iv;
+    }
+
+    /** Circular-arrow button with "10" inside: back (dir -1) or forward (dir 1) 10 seconds. */
+    private View skipBtn(final int dir) {
+        FrameLayout f = new FrameLayout(act);
+        f.setBackground(VeloTheme.ripple(act, Color.TRANSPARENT, 28f, true));
+        f.setContentDescription(dir < 0 ? "Lùi 10 giây" : "Tới 10 giây");
+        ImageView iv = new ImageView(act);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iv.setImageDrawable(VeloIcons.stroke(act, dir < 0 ? VeloIcons.REWIND : VeloIcons.FORWARD_10, 36, Color.WHITE, 1.7f));
+        f.addView(iv, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        TextView t = new TextView(act);
+        t.setText("10");
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
+        t.setTypeface(android.graphics.Typeface.create(VeloTheme.medium(), android.graphics.Typeface.BOLD));
+        f.addView(t, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER));
+        f.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                skip(dir);
+            }
+        });
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
+        return f;
+    }
+
+    private TextView timeText() {
+        TextView t = new TextView(act);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        t.setTypeface(VeloTheme.medium());
+        t.setFontFeatureSettings("tnum");
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(44));
+        return t;
+    }
+
+    private TextView tapLabel() {
+        TextView t = new TextView(act);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        t.setTypeface(VeloTheme.medium());
+        t.setPadding(dp(14), dp(8), dp(14), dp(8));
+        t.setBackground(VeloTheme.rounded(act, 0x8C141517, 20f, 0, 0));
+        t.setVisibility(GONE);
+        return t;
+    }
+
     private void showHud(String icon, String text, float fraction) {
         Drawable d = VeloIcons.stroke(act, icon, 20, Color.WHITE);
         hudIcon.setImageDrawable(d);
@@ -706,6 +1879,7 @@ final class FullscreenVideoLayer extends FrameLayout {
             hudBar.setVisibility(GONE);
         }
         removeCallbacks(hideHud);
+        seekHud.setVisibility(GONE);
         if (hud.getVisibility() != VISIBLE) {
             fade(hud, true);
         }
@@ -748,6 +1922,110 @@ final class FullscreenVideoLayer extends FrameLayout {
 
     private int dp(float v) {
         return VeloTheme.dp(act, v);
+    }
+
+    /** Thin seek bar: track, buffered part, played part and a thumb that grows while dragged. */
+    static final class SeekBarView extends View {
+        interface Listener {
+            void onSeekStart();
+
+            void onSeekMove(float fraction);
+
+            void onSeekEnd(float fraction, boolean commit);
+        }
+
+        Listener listener;
+        private float played;
+        private float buffered;
+        private boolean dragging;
+        private float dragFraction;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float density;
+
+        SeekBarView(Context ctx) {
+            super(ctx);
+            density = ctx.getResources().getDisplayMetrics().density;
+            setContentDescription("Thanh tua video");
+        }
+
+        void setProgress(float playedFraction, float bufferedFraction) {
+            played = clamp01(playedFraction);
+            buffered = Math.max(played, clamp01(bufferedFraction));
+            invalidate();
+        }
+
+        private static float clamp01(float f) {
+            return Float.isNaN(f) ? 0f : Math.max(0f, Math.min(1f, f));
+        }
+
+        private float pad() {
+            return 10f * density;
+        }
+
+        private float fractionAt(float x) {
+            float w = getWidth() - 2 * pad();
+            return w <= 0 ? 0f : clamp01((x - pad()) / w);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float l = pad();
+            float r = getWidth() - pad();
+            float cy = getHeight() / 2f;
+            float th = (dragging ? 5f : 3f) * density;
+            float pf = dragging ? dragFraction : played;
+            paint.setColor(0x40FFFFFF);
+            c.drawRoundRect(l, cy - th / 2, r, cy + th / 2, th, th, paint);
+            paint.setColor(0x80FFFFFF);
+            c.drawRoundRect(l, cy - th / 2, l + (r - l) * buffered, cy + th / 2, th, th, paint);
+            paint.setColor(Color.WHITE);
+            float px = l + (r - l) * pf;
+            c.drawRoundRect(l, cy - th / 2, px, cy + th / 2, th, th, paint);
+            c.drawCircle(px, cy, (dragging ? 9f : 6.5f) * density, paint);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (getParent() != null) {
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                    }
+                    dragging = true;
+                    dragFraction = fractionAt(ev.getX());
+                    if (listener != null) {
+                        listener.onSeekStart();
+                        listener.onSeekMove(dragFraction);
+                    }
+                    invalidate();
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (dragging) {
+                        dragFraction = fractionAt(ev.getX());
+                        if (listener != null) {
+                            listener.onSeekMove(dragFraction);
+                        }
+                        invalidate();
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (dragging) {
+                        dragging = false;
+                        boolean commit = ev.getActionMasked() == MotionEvent.ACTION_UP;
+                        if (commit) {
+                            played = dragFraction;
+                        }
+                        if (listener != null) {
+                            listener.onSeekEnd(dragFraction, commit);
+                        }
+                        invalidate();
+                    }
+                    return true;
+                default:
+                    return true;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ pure math (unit tested)
@@ -808,11 +2086,69 @@ final class FullscreenVideoLayer extends FrameLayout {
         return delta + "  " + formatTime(targetSec) + (durationSec > 0 ? " / " + formatTime(durationSec) : "");
     }
 
+    /** "+30 giây", "-1:15", "+1:02:05" — how far the seek moves. */
+    static String deltaLabel(double deltaSec) {
+        long d = Math.round(deltaSec);
+        long a = Math.abs(d);
+        String sign = d < 0 ? "-" : "+";
+        if (a < 60) {
+            return sign + a + " giây";
+        }
+        long h = a / 3600;
+        long m = (a % 3600) / 60;
+        long s = a % 60;
+        return sign + (h > 0 ? String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s)
+                : String.format(Locale.ROOT, "%d:%02d", m, s));
+    }
+
     static String formatSpeed(float rate) {
         if (rate == Math.round(rate)) {
             return Math.round(rate) + "x";
         }
         return String.format(Locale.ROOT, "%s", Float.toString(rate)).replaceAll("0+$", "") + "x";
+    }
+
+    static int nextFitMode(int m) {
+        return m == FIT_CONTAIN ? FIT_COVER : m == FIT_COVER ? FIT_STRETCH : FIT_CONTAIN;
+    }
+
+    static String fitLabel(int m) {
+        return m == FIT_COVER ? "Lấp đầy màn hình" : m == FIT_STRETCH ? "Kéo giãn" : "Vừa màn hình";
+    }
+
+    /**
+     * Scale for the page's fullscreen view (which shows the video letterboxed, "contain") so the
+     * picture covers the screen (cropping) or stretches to it. {x, y}; 1 when the size is unknown.
+     */
+    static float[] fitScale(int sw, int sh, int vw, int vh, int mode) {
+        if (sw <= 0 || sh <= 0 || vw <= 0 || vh <= 0 || mode == FIT_CONTAIN) {
+            return new float[]{1f, 1f};
+        }
+        float ar = vw / (float) vh;
+        float fw = Math.min(sw, sh * ar);
+        float fh = fw / ar;
+        float sx = sw / fw;
+        float sy = sh / fh;
+        if (mode == FIT_STRETCH) {
+            return new float[]{sx, sy};
+        }
+        float s = Math.max(sx, sy);
+        return new float[]{s, s};
+    }
+
+    /** Page title without the site suffix, for the player's top bar. */
+    static String cleanTitle(String title) {
+        if (title == null) {
+            return "";
+        }
+        String t = title.trim();
+        if (t.endsWith(" - YouTube")) {
+            t = t.substring(0, t.length() - " - YouTube".length()).trim();
+        }
+        if (t.startsWith("(") && t.indexOf(") ") > 0 && t.indexOf(") ") < 6) {
+            t = t.substring(t.indexOf(") ") + 2).trim(); // "(3) title": notification count
+        }
+        return t;
     }
 
     /** "cur,dur,rate,w,h" (possibly JSON-quoted) to numbers, or null. */
@@ -837,5 +2173,39 @@ final class FullscreenVideoLayer extends FrameLayout {
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /**
+     * Full player state from {@link #Q_JS}: cur, dur, rate, w, h, paused, ended, buffering, bufferedEnd, muted.
+     * The older 5-field form is accepted (playing assumed). Null when nothing usable came back.
+     */
+    static double[] parseState(String value) {
+        double[] five = parseInfo(value);
+        if (five == null) {
+            return null;
+        }
+        double[] out = new double[]{five[0], five[1], five[2], five[3], five[4], 0, 0, 0, 0, 0};
+        String v = value.trim();
+        if (v.startsWith("\"") && v.endsWith("\"") && v.length() >= 2) {
+            v = v.substring(1, v.length() - 1);
+        }
+        String[] p = v.split(",");
+        for (int i = 5; i < Math.min(10, p.length); i++) {
+            try {
+                out[i] = Double.parseDouble(p[i]);
+            } catch (NumberFormatException e) {
+                out[i] = 0;
+            }
+        }
+        if (Double.isNaN(out[0]) || Double.isNaN(out[1]) || out[0] < 0) {
+            return null;
+        }
+        if (Double.isInfinite(out[1]) || Double.isNaN(out[1])) {
+            out[1] = 0;
+        }
+        if (out[2] <= 0 || Double.isNaN(out[2])) {
+            out[2] = 1;
+        }
+        return out;
     }
 }
