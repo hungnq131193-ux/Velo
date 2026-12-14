@@ -66,7 +66,27 @@ public final class PipIsolationController {
      */
     public static String buildFullscreenPipCleanJs() {
         return "var fsPipActive=false,fsPipSheet=null,pipTarget=null,pipScrollX=0,pipScrollY=0,pipSavedStyle='';"
-                + "function clearFsPipClean(){"
+                // 1.2.0: where the reader was before the video went fullscreen. Fullscreen (and the
+                // resizes around it) report scrollY 0, so reading it when PiP starts lost the place.
+                + "var preFsX=window.scrollX||0,preFsY=window.scrollY||0,preFsResizeAt=0;"
+                + "window.addEventListener('resize',function(){preFsResizeAt=Date.now();},true);"
+                + "window.addEventListener('scroll',function(){"
+                + "if(fsPipActive||document.fullscreenElement||document.webkitFullscreenElement)return;"
+                + "if(Date.now()-(window.__veloPipScrollAt||0)<1500)return;"
+                + "if(Date.now()-preFsResizeAt<800&&!(window.scrollY||0)&&preFsY>0)return;"
+                + "preFsX=window.scrollX||0;preFsY=window.scrollY||0;},{capture:true,passive:true});"
+                // the page left fullscreen by itself (or on the way to PiP): back to where the reader was
+                + "var fsWasOn=false;function fsBackToPlace(){if(fsPipActive)return;var x=preFsX,y=preFsY,n=0;"
+                + "var f=function(){if(fsPipActive||document.fullscreenElement||document.webkitFullscreenElement)return;"
+                + "if(Math.abs((window.scrollY||0)-y)>4){try{window.scrollTo(x,y);}catch(e){}}if(++n<5)setTimeout(f,n*200);};f();}"
+                + "var fsChg=function(){var on=!!(document.fullscreenElement||document.webkitFullscreenElement);"
+                + "if(fsWasOn&&!on)fsBackToPlace();fsWasOn=on;};"
+                + "document.addEventListener('fullscreenchange',fsChg,true);document.addEventListener('webkitfullscreenchange',fsChg,true);"
+                + "function fsPipRelayout(x,y){var f=function(){try{window.dispatchEvent(new Event('resize'));}catch(e){}"
+                + "if(Math.abs((window.scrollY||0)-y)>4||Math.abs((window.scrollX||0)-x)>4){try{window.scrollTo(x,y);}catch(e){}}};"
+                + "f();setTimeout(f,120);setTimeout(f,400);}"
+                + "function clearFsPipClean(exiting){"
+                + "var wasPip=fsPipActive||!!pipTarget;"
                 + "fsPipActive=false;"
                 + "var st=document.getElementById('__velo_pip_fs_clean');"
                 + "if(st&&st.parentNode)st.parentNode.removeChild(st);"
@@ -77,7 +97,11 @@ public final class PipIsolationController {
                 + "var ch=document.querySelectorAll('[data-velo-pip-chain],[data-velo-pip-target]');"
                 + "for(var i=0;i<ch.length;i++){ch[i].removeAttribute('data-velo-pip-chain');ch[i].removeAttribute('data-velo-pip-target');}"
                 + "if(pipTarget){try{pipTarget.style.cssText=pipSavedStyle||'';}catch(e){}pipTarget=null;"
-                + "try{window.scrollTo(pipScrollX,pipScrollY);}catch(e){}}}"
+                + "if(exiting){try{window.scrollTo(pipScrollX,pipScrollY);}catch(e){}}}"
+                // players that size the video from JS re-measure; the page goes back to the reader's place
+                + "if(wasPip&&exiting){preFsResizeAt=Date.now();fsPipRelayout(pipScrollX,pipScrollY);}"
+                + "else if(exiting&&window.__veloPipScrollBack){var sb=window.__veloPipScrollBack;window.__veloPipScrollBack=null;"
+                + "preFsResizeAt=Date.now();fsPipRelayout(sb[0],sb[1]);}}"
                 + "window.__veloEnterOsPip=function(resume){"
                 + "var t=miniVid||activeVid||findBestDomVideo();"
                 + "if(t&&t.isConnected===false)t=null;"
@@ -89,7 +113,7 @@ public final class PipIsolationController {
                 + "if(miniVid)exitInAppMini();"
                 + "clearFsPipClean();fsPipActive=true;"
                 + "if(bar)bar.style.display='none';"
-                + "pipTarget=t;pipScrollX=window.scrollX||0;pipScrollY=window.scrollY||0;"
+                + "pipTarget=t;pipScrollX=preFsX;pipScrollY=preFsY;"
                 + "try{window.scrollTo(0,0);}catch(e){}"
                 + "t.setAttribute('data-velo-pip-target','1');"
                 + "pipSavedStyle=t.style.cssText||'';"
@@ -125,8 +149,8 @@ public final class PipIsolationController {
                 + "if(root){var st=document.createElement('style');st.id='__velo_pip_fs_clean';st.textContent=css;root.appendChild(st);}}"
                 + "if(resume&&t.tagName==='VIDEO'&&t.paused){try{var _p=t.play();if(_p&&typeof _p.catch==='function')_p.catch(function(){});}catch(e){}}"
                 + "return true;};"
-                + "window.__veloExitOsPip=function(){clearFsPipClean();};"
+                + "window.__veloExitOsPip=function(){clearFsPipClean(true);};"
                 + "window.__veloSetFsPipClean=function(active,resume){"
-                + "return active?window.__veloEnterOsPip(resume):(clearFsPipClean(),false);};";
+                + "return active?window.__veloEnterOsPip(resume):(clearFsPipClean(true),false);};";
     }
 }

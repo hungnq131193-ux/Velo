@@ -431,12 +431,15 @@ public final class VeloGeminiSheet {
         answer = VeloTheme.text(act, "", 15f, VeloTheme.textPrimary(act, false), false);
         answer.setLineSpacing(0f, 1.3f);
         answer.setTextIsSelectable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            answer.setDefaultFocusHighlightEnabled(false); // no grey block over the answer when the sheet opens
+        }
         answer.setMovementMethod(LinkMovementMethod.getInstance());
         answer.setPadding(0, VeloTheme.dp(act, 8), 0, VeloTheme.dp(act, 8));
         col.addView(answer);
         answerScroll.addView(col);
-        int maxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.52f);
-        sheet.addView(answerScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
+        answerMaxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.52f);
+        sheet.addView(answerScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, answerMaxH));
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -529,8 +532,89 @@ public final class VeloGeminiSheet {
         if (w != null) {
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                     | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
+            fitAboveKeyboard(w, sheet);
         }
         ask(firstPrompt, false);
+    }
+
+    private int answerMaxH;
+    private int sheetBasePadBottom = -1;
+
+    /**
+     * 1.2.0: the answer box was a fixed 52% of the screen, so with the keyboard up the sheet no longer
+     * fit and the keyboard covered the conversation. Keep the whole sheet above the keyboard (also
+     * where the window is not resized for it) and give the answer box the room that is left.
+     */
+    private void fitAboveKeyboard(final Window w, final LinearLayout sheet) {
+        final View decor = w.getDecorView();
+        sheetBasePadBottom = sheet.getPaddingBottom();
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            private int lastIme = -1;
+
+            @Override
+            public void onGlobalLayout() {
+                if (answerScroll == null || dialog == null || !dialog.isShowing()) {
+                    return;
+                }
+                android.graphics.Rect vis = new android.graphics.Rect();
+                decor.getWindowVisibleDisplayFrame(vis);
+                int[] loc = new int[2];
+                decor.getLocationOnScreen(loc);
+                int windowBottom = loc[1] + decor.getHeight();
+                int screenH = decor.getRootView().getResources().getDisplayMetrics().heightPixels;
+                int imeH = Math.max(0, screenH - vis.bottom);
+                boolean imeUp = imeH > screenH / 6;
+                // the part of the window the keyboard sits on (0 when the window was resized for it)
+                int covered = imeUp ? Math.max(0, windowBottom - vis.bottom) : 0;
+                int pad = sheetBasePadBottom + covered;
+                int rest = sheet.getHeight() - answerScroll.getHeight() - sheet.getPaddingBottom() + pad;
+                int room = vis.bottom - vis.top - VeloTheme.dp(act, 16) - rest;
+                int want = imeUp ? Math.max(VeloTheme.dp(act, 96), Math.min(answerMaxH, room)) : answerMaxH;
+                boolean changed = false;
+                if (sheet.getPaddingBottom() != pad) {
+                    sheet.setPadding(sheet.getPaddingLeft(), sheet.getPaddingTop(), sheet.getPaddingRight(), pad);
+                    changed = true;
+                }
+                ViewGroup.LayoutParams lp = answerScroll.getLayoutParams();
+                if (Math.abs(lp.height - want) > 2) {
+                    lp.height = want;
+                    answerScroll.setLayoutParams(lp);
+                    changed = true;
+                }
+                if (imeUp != (lastIme > 0)) {
+                    lastIme = imeUp ? 1 : 0;
+                    if (imeUp) {
+                        // the latest answer stays in sight while typing the next question
+                        answerScroll.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                scrollAnswerToEnd();
+                                // the resize for the keyboard can drop focus: typing must still land here
+                                if (!input.hasFocus()) {
+                                    input.requestFocus();
+                                    input.setSelection(input.length());
+                                }
+                            }
+                        });
+                    }
+                }
+                if (changed) {
+                    sheet.requestLayout();
+                }
+            }
+        });
+    }
+
+    /**
+     * 1.2.0: ScrollView.fullScroll with FOCUS_DOWN also moved focus to the (selectable) answer text, so the
+     * question box lost it: the keyboard stayed up but typing went nowhere. Scroll only.
+     */
+    private void scrollAnswerToEnd() {
+        if (answerScroll == null || answerScroll.getChildCount() == 0) {
+            return;
+        }
+        int end = answerScroll.getChildAt(0).getHeight() - answerScroll.getHeight();
+        answerScroll.scrollTo(0, Math.max(0, end));
     }
 
     private void sendQuestion() {
@@ -539,6 +623,12 @@ public final class VeloGeminiSheet {
             return;
         }
         input.setText("");
+        // 1.2.0: the keyboard goes down so the answer gets the full sheet
+        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                act.getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+        }
         ask(q, true);
     }
 
@@ -684,7 +774,7 @@ public final class VeloGeminiSheet {
             answerScroll.post(new Runnable() {
                 @Override
                 public void run() {
-                    answerScroll.fullScroll(View.FOCUS_DOWN);
+                    scrollAnswerToEnd();
                 }
             });
         }

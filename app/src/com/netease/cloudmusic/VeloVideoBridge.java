@@ -77,6 +77,9 @@ public final class VeloVideoBridge {
         volatile String normPageKey = "";
         volatile long lastTouchUptimeMs = 0L;
         volatile boolean playing = false;
+        /** 1.2.0: last time the video was seen playing, and whether the user paused it from PiP. */
+        volatile long lastPlayingAt = 0L;
+        volatile boolean userPausedInPip = false;
         /** (1.1.6) Last media-session report said the playing element is muted (autoplay preview). */
         volatile boolean mediaMuted = false;
         volatile boolean hasVideo = false;
@@ -602,9 +605,33 @@ public final class VeloVideoBridge {
     static void setPlaying(WebView webView, TabMediaState st, boolean playing) {
         boolean was = st.playing;
         st.playing = playing;
+        if (playing || was) {
+            st.lastPlayingAt = android.os.SystemClock.uptimeMillis();
+        }
         if (was != playing && st.callback != null) {
             st.callback.onVideoPlayingChanged(webView, playing);
         }
+    }
+
+    /** PiP is starting: forget an earlier PiP's pause. */
+    public static void notePipStarted(WebView webView) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st != null) {
+            st.userPausedInPip = false;
+        }
+    }
+
+    /**
+     * 1.2.0: was the video playing as the PiP window was opened back up? Sites (YouTube among them)
+     * pause it during the expand animation, often before the activity hears about it, so "playing
+     * within the last 2.5 s" counts too, unless the user paused it with the PiP button.
+     */
+    public static boolean wasPlayingAtPipExit(WebView webView) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st == null || st.userPausedInPip) {
+            return false;
+        }
+        return st.playing || android.os.SystemClock.uptimeMillis() - st.lastPlayingAt < 2500L;
     }
 
     public static boolean isVideoPlaying(WebView webView) {
@@ -1121,6 +1148,20 @@ public final class VeloVideoBridge {
         }
     }
 
+    /**
+     * 1.2.0: the fullscreen player knows the video's real size; the page may have reported only its
+     * 16:9 player box before the video loaded, so a portrait video got a landscape PiP window.
+     */
+    public static void noteFullscreenVideoSize(Activity act, WebView webView, int w, int h) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st == null || w <= 0 || h <= 0 || (st.videoW == w && st.videoH == h)) {
+            return;
+        }
+        st.videoW = w;
+        st.videoH = h;
+        syncLivePipParams(act, st);
+    }
+
     private static void syncLivePipParams(Activity act, TabMediaState st) {
         if (act == null || st == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return;
@@ -1164,6 +1205,18 @@ public final class VeloVideoBridge {
         syncBrowserPipState(act, webView, fullscreenCustomView);
     }
 
+    /** The fullscreen player played / paused from a PiP button: keep the PiP play icon in step. */
+    public static void notePipPlaying(Activity act, WebView webView, boolean playing) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st != null) {
+            st.userPausedInPip = !playing;
+        }
+        if (st != null && st.playing != playing) {
+            setPlaying(webView, st, playing);
+            syncLivePipParams(act, st);
+        }
+    }
+
     public static void handlePipControlBroadcast(Activity act, WebView webView, String action) {
         if (webView == null || action == null) {
             return;
@@ -1180,6 +1233,7 @@ public final class VeloVideoBridge {
             webView.evaluateJavascript("if(window.__veloPipControl)window.__veloPipControl('" + cmd + "');", null);
             TabMediaState st = STATES.get(webView);
             if (st != null && ACTION_PIP_PLAY_PAUSE.equals(action)) {
+                st.userPausedInPip = st.playing;
                 setPlaying(webView, st, !st.playing);
                 syncLivePipParams(act, st);
             }
@@ -1671,6 +1725,12 @@ public final class VeloVideoBridge {
                         return;
                     }
                     Activity act = (Activity) webView.getContext();
+                    if (mode != 2 && state.callback != null && state.callback.isVideoFullscreen()) {
+                        // 1.2.0: Velo's fullscreen player picks portrait / landscape from the real video
+                        // shape; the page's fullscreenchange guess (made before the size is known) used
+                        // to flip a portrait video to landscape and back.
+                        return;
+                    }
                     if (mode == 0) {
                         act.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                     } else if (mode == 1) {

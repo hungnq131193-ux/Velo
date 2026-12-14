@@ -294,6 +294,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 return;
             }
             BrowserTab cur = activeTab();
+            // 1.2.0: from fullscreen the video often lives in a site's iframe the page script cannot
+            // reach; Velo's player can, so the PiP buttons go to it.
+            if (activeCustomVideoView != null && fullscreenVideoContainer != null
+                    && fullscreenVideoContainer.pipAction(intent.getAction())) {
+                if (cur != null && cur.webView != null) {
+                    VeloVideoBridge.notePipPlaying(VeloBrowserActivity.this, cur.webView,
+                            fullscreenVideoContainer.isPlayingNow());
+                }
+                return;
+            }
             if (cur != null && cur.webView != null) {
                 VeloVideoBridge.handlePipControlBroadcast(VeloBrowserActivity.this, cur.webView, intent.getAction());
             }
@@ -1673,6 +1683,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean bottomBar = VeloConfig.isBottomToolbar(this);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+        android.view.WindowInsetsController sic = activeCustomVideoView == null ? insetsController(w) : null;
+        if (sic != null) {
+            // 1.2.0: undo the player's insets-controller hide (the legacy flags below do not)
+            sic.show(android.view.WindowInsets.Type.systemBars());
+        }
         int barColor = VeloTheme.toolbarBg(this, inc);
         int pageBg = VeloTheme.bg(this, inc);
         if (ytModeApplied) {
@@ -3122,10 +3137,20 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     // ------------------------------------------------------------------ 1.1.4 reading island
 
+    private void dropReadingIslandNow() {
+        if (readingIsland != null && readingIsland.getParent() instanceof ViewGroup) {
+            readingIsland.animate().cancel();
+            ((ViewGroup) readingIsland.getParent()).removeView(readingIsland);
+        }
+    }
+
     /** Shown while the bars are hidden: "● host · 2/3"; a tap (or a swipe on it) brings the bars back. */
     private void setReadingIslandShown(boolean shown) {
         if (rootStack == null) {
             return;
+        }
+        if (shown && (activeCustomVideoView != null || isInPipCompat())) {
+            shown = false; // 1.2.0: the "host · 2/3" pill floated over fullscreen video and the PiP window
         }
         if (!shown) {
             if (readingIsland != null && readingIsland.getParent() != null) {
@@ -3216,6 +3241,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (ev != null && (ev.getActionMasked() == MotionEvent.ACTION_MOVE
                 || ev.getActionMasked() == MotionEvent.ACTION_UP)) {
             lastPageTouchMs = android.os.SystemClock.uptimeMillis();
+        }
+        if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            lastTouchDownMs = android.os.SystemClock.uptimeMillis();
         }
         if (ev != null && toolbarSwipe().onTouch(ev)) {
             return true;
@@ -4184,6 +4212,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && activeCustomVideoView != null && !isInPipCompat()) {
+            applyFullscreenVideoSystemBars(); // a dialog / the shade / PiP may have brought the bars back
+        }
         if (hasFocus && !isIncognitoMode()) {
             // Back from Google AI Studio with a freshly copied key: offer it (clipboard needs window focus).
             VeloGeminiSheet.maybeOfferClipboardKey(this);
@@ -5157,6 +5188,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 endBarGestures();
+                dropReadingIslandNow();
                 activeCustomVideoView = view;
                 activeCustomVideoCallback = callback;
                 // also picks portrait / landscape from the video's shape
@@ -5172,6 +5204,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 if (activeCustomVideoView == null) {
                     return;
                 }
+                boolean fsWasPlaying = fullscreenVideoContainer.wasPlayingForPip();
                 fullscreenVideoContainer.clearVideo();
                 fullscreenVideoContainer.setVisibility(View.GONE);
                 activeCustomVideoView = null;
@@ -5185,6 +5218,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     pipSessionFromFullscreen = true;
                     pipIsolationMode = true;
                     pipCropMode = false;
+                    // Keep the orientation lock while PiP is still opening: releasing it here rotated the
+                    // activity to portrait mid-transition (PiP showed the whole page, the page lost its
+                    // scroll). Once the window is in PiP it is released (see onPictureInPictureModeChanged).
+                    if (isInPipCompat()) {
+                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                    } else {
+                        releaseOrientationInPip = true;
+                    }
                     mainBarsColumn.setVisibility(View.VISIBLE);
                     topToolbar.setVisibility(View.GONE);
                     toolbarBottomDivider.setVisibility(View.GONE);
@@ -5201,6 +5242,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         tab.webView.evaluateJavascript(
                                 "if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(true,true);", null);
                         VeloVideoBridge.ensurePipPlaybackResumed(tab.webView);
+                        if (fsWasPlaying) {
+                            // 1.2.0: the site left fullscreen (and often paused) while PiP opened; the
+                            // page script cannot reach a video in a site's iframe, Velo's frame relay can.
+                            FullscreenVideoLayer.keepPlayingAfterExit(tab.webView);
+                        }
                     }
                 } else {
                     VeloVideoBridge.syncBrowserPipState(VeloBrowserActivity.this, tab.webView, null);
@@ -6051,6 +6097,21 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
+    /**
+     * Android 11+ insets controller, or null. Window.getInsetsController() throws before the window has
+     * its decor view (onCreate builds the bars before setContentView).
+     */
+    private static android.view.WindowInsetsController insetsController(Window w) {
+        if (Build.VERSION.SDK_INT < 30 || w == null || w.peekDecorView() == null) {
+            return null;
+        }
+        try {
+            return w.getInsetsController();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     private void applyFullscreenVideoSystemBars() {
         Window w = getWindow();
         w.setStatusBarColor(Color.BLACK);
@@ -6062,6 +6123,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        android.view.WindowInsetsController ic = insetsController(w);
+        if (ic != null) {
+            // 1.2.0: the legacy call above is skipped when the flags look unchanged, yet PiP / the
+            // shade / a rotation may have brought the bars back: hide them through the controller too.
+            ic.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            ic.hide(android.view.WindowInsets.Type.systemBars());
+        }
     }
 
     @Override
@@ -6119,14 +6187,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 applyFullscreenVideoSystemBars();
             } else {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-                mainBarsColumn.setVisibility(View.VISIBLE);
-                topToolbar.setVisibility(View.VISIBLE);
-                toolbarBottomDivider.setVisibility(View.VISIBLE);
-                boolean bottom = VeloConfig.isBottomToolbar(this);
-                if (bottomNavToolbar != null) bottomNavToolbar.setVisibility(bottom ? View.VISIBLE : View.GONE);
-                if (bottomToolbarTopDivider != null) bottomToolbarTopDivider.setVisibility(bottom ? View.VISIBLE : View.GONE);
-                applyThemeColorsToBars();
-                rootStack.requestApplyInsets();
+                // 1.2.0: same path as every other way back (YouTube mode, bar layouts, system-bar flags)
+                restoreBrowserBars();
             }
         }
     }
@@ -6135,7 +6197,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     public void onConfigurationChanged(Configuration newConfig) {
         int oldNight = lastUiNightMode;
         super.onConfigurationChanged(newConfig);
-        showBars(false);
+        if (activeCustomVideoView != null) {
+            // 1.2.0: rotating / leaving PiP can drop the immersive flags; the cutout side changes too
+            if (!isInPipCompat()) {
+                reapplyFullscreenVideoChrome();
+            }
+        } else if (!isInPipCompat()) {
+            showBars(false);
+        }
         lastUiNightMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         // "Theo hệ thống" theme: follow the system dark-mode switch without restarting the activity.
         if (oldNight != lastUiNightMode && activeCustomVideoView == null && !isInPipCompat()) {
@@ -6166,6 +6235,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         super.onUserLeaveHint();
         BrowserTab cur = activeTab();
         if (activeCustomVideoView != null) {
+            if (fullscreenVideoContainer != null) {
+                fullscreenVideoContainer.noteLeaving();
+            }
             pipSessionFromFullscreen = true;
             pipIsolationMode = true;
         } else if (!isInPipCompat() && cur != null && cur.webView != null
@@ -6250,7 +6322,35 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         pipSessionFromFullscreen = isInPictureInPictureMode;
         BrowserTab cur = activeTab();
+        boolean resumeAfterPip = false;
+        if (!isInPictureInPictureMode && cur != null && cur.webView != null) {
+            resumeAfterPip = VeloVideoBridge.wasPlayingAtPipExit(cur.webView)
+                    || (activeCustomVideoView != null && fullscreenVideoContainer.wasPlayingForPip());
+            if (activeCustomVideoView == null) {
+                // the page left fullscreen during PiP: come back upright, never through landscape
+                // (YouTube re-enters fullscreen when it finds itself in landscape)
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            }
+        }
+        releaseOrientationInPip = releaseOrientationInPip && isInPictureInPictureMode;
         if (isInPictureInPictureMode) {
+            dropReadingIslandNow();
+            if (cur != null && cur.webView != null) {
+                VeloVideoBridge.notePipStarted(cur.webView);
+            }
+            if (releaseOrientationInPip) {
+                releaseOrientationInPip = false;
+                rootStack.postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        // the page left fullscreen while PiP was opening: drop the landscape lock now
+                        // that the window is small, so opening it again does not come back landscape
+                        if (activeCustomVideoView == null && isInPipCompat()) {
+                            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                        }
+                    }
+                }, 350L);
+            }
             // The activity is stopped while in PiP: make sure no earlier onPause/onStop path left
             // the WebView paused or its timers frozen, or the video stutters on the home screen.
             resumeWebViewTimersIfFrozen();
@@ -6262,15 +6362,74 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             }
         }
+        if (!isInPictureInPictureMode) {
+            // 1.2.0: give the WebView its normal layout back before the bars, insets and page scroll
+            // are restored (it was still pinned to the PiP size / scale while they were computed).
+            endPipPresentation();
+        }
         fullscreenVideoContainer.setPipMode(isInPictureInPictureMode);
         VeloDnsVpnService.notifyPipModeChanged(this, isInPictureInPictureMode);
         VeloVideoBridge.onPipModeChanged(this, cur != null ? cur.webView : null,
                 activeCustomVideoView, isInPictureInPictureMode);
         if (isInPictureInPictureMode) {
             applyPipWebViewScaling();
-        } else {
-            endPipPresentation();
+        } else if (activeCustomVideoView != null) {
+            reapplyFullscreenVideoChrome();
         }
+        if (resumeAfterPip) {
+            keepPlayingAfterPip(cur.webView);
+        }
+    }
+
+    private boolean releaseOrientationInPip;
+
+    /**
+     * 1.2.0: the video was playing in the PiP window; the page often pauses it while the window opens
+     * back up. Play it again a few times over the first seconds (top page, site iframes and the
+     * fullscreen player alike), unless the user pauses it in the meantime.
+     */
+    private long lastTouchDownMs;
+
+    private void keepPlayingAfterPip(final WebView wv) {
+        final long startedAt = android.os.SystemClock.uptimeMillis();
+        final String js = "if(window.__veloPreparePipTransition)window.__veloPreparePipTransition();"
+                + FullscreenVideoLayer.commandJs("play", 0);
+        final long[] at = {120L, 450L, 900L, 1600L, 2600L};
+        for (long d : at) {
+            wv.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isInPipCompat() && activeTab() != null && activeTab().webView == wv
+                            && lastTouchDownMs < startedAt) { // the user taking over (pause) wins
+                        wv.evaluateJavascript(js, null);
+                    }
+                }
+            }, d);
+        }
+    }
+
+    /**
+     * 1.2.0: back in the fullscreen player after PiP, a rotation or a trip to the background. The
+     * system clears the immersive flags on those transitions (the navigation / status bar then sat on
+     * top of the player); they were only set when fullscreen started.
+     */
+    private void reapplyFullscreenVideoChrome() {
+        if (activeCustomVideoView == null || isInPipCompat()) {
+            return;
+        }
+        mainBarsColumn.setVisibility(View.GONE);
+        fullscreenVideoContainer.setVisibility(View.VISIBLE);
+        applyFullscreenVideoSystemBars();
+        fullscreenVideoContainer.requestApplyInsets();
+        rootStack.post(new Runnable() {
+            @Override
+            public void run() {
+                if (activeCustomVideoView != null && !isInPipCompat()) {
+                    applyFullscreenVideoSystemBars();
+                    fullscreenVideoContainer.requestApplyInsets();
+                }
+            }
+        });
     }
 
     private void capturePipLayoutWidth() {
@@ -6626,6 +6785,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         BrowserTab cur = activeTab();
         if (activeCustomVideoView != null) {
+            if (fullscreenVideoContainer != null) {
+                fullscreenVideoContainer.noteLeaving();
+            }
             // Android 12-16 Gesture-Swipe-Home starts onPause BEFORE onUserLeaveHint/onPictureInPictureModeChanged!
             // Arm PiP session & JS playback guard immediately so WebView/video stays alive across the gesture.
             pipSessionFromFullscreen = true;
@@ -6694,7 +6856,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (pageTint != null && activeCustomVideoView == null && !isInPipCompat()) {
             pageTint.reapply(); // "Màu thanh theo trang" / page darkening may have changed in Settings
         }
-        if (!VeloConfig.isAutoHideBars(this)) {
+        if (!VeloConfig.isAutoHideBars(this) && activeCustomVideoView == null && !isInPipCompat()) {
             showBars(false);
         }
         if (VeloActionLight.enabled(this) != appliedPhoton && loadProgressBar != null) {
@@ -6741,6 +6903,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             }
             restoreBrowserBars();
+        } else if (activeCustomVideoView != null && !isInPipCompat()) {
+            // 1.2.0: PiP closed with X (or Home) and the app opened again: still in the player
+            fullscreenVideoContainer.setPipMode(false);
+            reapplyFullscreenVideoChrome();
         }
     }
 
@@ -6749,6 +6915,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         // Drop the fullscreen-video system-UI flags first: insets computed while they are still set
         // would pad the toolbars for system bars the window no longer draws under.
         updateSystemBars();
+        // 1.2.0: PiP painted the page area black; without this it stayed black behind short / loading pages
+        viewportContainer.setBackground(null);
         mainBarsColumn.setVisibility(View.VISIBLE);
         topToolbar.setVisibility(View.VISIBLE);
         toolbarBottomDivider.setVisibility(View.VISIBLE);

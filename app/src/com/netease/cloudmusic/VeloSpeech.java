@@ -59,6 +59,8 @@ public final class VeloSpeech {
         final String text;
         String lang = "vi";
         boolean paragraphEnd = true;
+        /** 1.2.0: playback tempo that makes this chunk's voice sound like natural speech at "1x". */
+        volatile float tempo = 1f;
         volatile byte[] audio;
         volatile boolean failed;
 
@@ -311,7 +313,15 @@ public final class VeloSpeech {
             startSystemFrom(Math.min(playIndex, Math.max(0, chunks.size() - 1)));
         } else if (player != null) {
             try {
-                player.start();
+                int pi = playIndex;
+                Chunk c = pi >= 0 && pi < chunks.size() ? chunks.get(pi) : null;
+                float sp = playbackSpeed(speed, c != null ? c.tempo : 1f);
+                if (Math.abs(sp - 1f) > 0.01f) {
+                    // paused before it began: the tempo was never applied (setting it also starts it)
+                    player.setPlaybackParams(player.getPlaybackParams().setSpeed(sp).setPitch(1f));
+                } else {
+                    player.start();
+                }
             } catch (RuntimeException e) {
                 VeloLog.w(TAG, "resume", e);
                 playWhenReady(session);
@@ -472,9 +482,24 @@ public final class VeloSpeech {
     private byte[] googleFreeChunk(Chunk c, boolean maleVoice, VeloGeminiTts.Cancel cancel) throws IOException {
         byte[] wavenet = googleWaveNetChunk(c, maleVoice, cancel);
         if (wavenet != null && wavenet.length > 0) {
+            c.tempo = 1f; // the engine already speaks at NET_SPEECH_RATE
             return wavenet;
         }
+        c.tempo = VeloGoogleTts.NATURAL_TEMPO;
         return VeloGoogleTts.synthesize(c.text, c.lang, c.paragraphEnd, cancel);
+    }
+
+    /**
+     * 1.2.0: Google's cloud voices read slower than people talk; this engine rate (1.0 = engine default)
+     * gives a natural, fluent pace at the reader's "1x".
+     */
+    static final float NET_SPEECH_RATE = 1.1f;
+
+    /** What the media player plays a chunk at: the reader's speed times the voice's natural tempo. */
+    static float playbackSpeed(float userSpeed, float chunkTempo) {
+        float u = userSpeed <= 0f ? 1f : userSpeed;
+        float t = chunkTempo <= 0f ? 1f : chunkTempo;
+        return Math.max(0.5f, Math.min(3f, u * t));
     }
 
     private byte[] googleWaveNetChunk(Chunk c, boolean maleVoice, VeloGeminiTts.Cancel cancel) {
@@ -511,6 +536,7 @@ public final class VeloSpeech {
                 }
                 android.os.Bundle params = new android.os.Bundle();
                 params.putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "true");
+                engine.setSpeechRate(NET_SPEECH_RATE);
                 if (engine.synthesizeToFile(segs.get(0)[1], params, out, id) != TextToSpeech.SUCCESS) {
                     netTtsUnavailable = true;
                     return null;
@@ -882,9 +908,11 @@ public final class VeloSpeech {
         listener.onItemStart(c.item);
         if (!paused) {
             try {
-                if (Math.abs(speed - 1f) > 0.01f) {
-                    // Gemini audio comes at normal pace: the player speeds it up (setting it also starts it)
-                    m.setPlaybackParams(m.getPlaybackParams().setSpeed(speed));
+                float sp = playbackSpeed(speed, c.tempo);
+                if (Math.abs(sp - 1f) > 0.01f) {
+                    // recorded audio comes at its own pace: the player sets the tempo, pitch unchanged
+                    // (setting it also starts it)
+                    m.setPlaybackParams(m.getPlaybackParams().setSpeed(sp).setPitch(1f));
                 }
                 m.start();
             } catch (RuntimeException e) {

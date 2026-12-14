@@ -294,6 +294,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         centerHudText = new TextView(this);
         centerHudText.setTextColor(Color.WHITE);
         centerHudText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        centerHudText.setFontFeatureSettings("tnum"); // 1.2.0: digits keep their width while seeking
         centerHudText.setTypeface(VeloTheme.medium());
         centerHudText.setPadding(dp(8), 0, 0, 0);
         centerHudBox.addView(centerHudText);
@@ -459,6 +460,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         timeLabel.setText("00:00 / 00:00");
         timeLabel.setTextColor(0xFFE8EAED);
         timeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        timeLabel.setFontFeatureSettings("tnum");
         timeLabel.setTypeface(VeloTheme.regular());
         seekRow.addView(timeLabel);
         bottomBar.addView(seekRow);

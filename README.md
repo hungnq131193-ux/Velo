@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Phiên bản | 1.1.9 |
+| Phiên bản | 1.2.0 |
 | Mã gói | `com.netease.cloudmusic` |
 | Android | 7.0 trở lên (API 24), nhắm tới API 35 |
 | Kích thước | ~2,1 MB |
@@ -33,16 +33,17 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **Menu dạng lưới**, chạm vào phần tử để ẩn nó khỏi trang, tìm trong trang, chế độ xem trang cho máy tính.
 
 ### Trợ lý Gemini và đọc to
-- **Hỏi Gemini** (menu ⋮): tóm tắt trang, hỏi đáp về nội dung trang, tóm tắt video YouTube kèm mốc thời gian bấm để tua. Dùng key Gemini miễn phí của bạn (`aistudio.google.com`), lưu mã hoá trên máy; không chạy trong ẩn danh và trên trang ngân hàng/đăng nhập.
-- **Đọc to trang** (menu ⋮) hoặc trong Chế độ đọc: giọng Gemini miền Bắc (Nữ Bắc / Nam Bắc) và phát âm bản xứ tiếng các nước khi đã kết nối key; khi chọn giọng Google, chưa có key hoặc hết lượt Gemini thì đọc bằng **Google TTS tự nhiên miễn phí không giới hạn** (ưu tiên giọng mạng WaveNet/Neural2 trên máy kèm bộ đọc Google Neural 3 máy chủ dự phòng cho hơn 50 ngôn ngữ, chuẩn hoá chữ viết tắt tiếng Việt và ngắt nghỉ đúng nhịp dấu phẩy, hết câu, chuyển đoạn), mất mạng hoặc ẩn danh/ngân hàng thì tự chuyển giọng ngoại tuyến trên máy. Thanh điều khiển nhỏ có tạm dừng, tốc độ, đổi giọng.
+- **Hỏi Gemini** (menu ⋮): tóm tắt trang, hỏi đáp về nội dung trang, tóm tắt video YouTube kèm mốc thời gian bấm để tua. Khung chat luôn nằm trên bàn phím. Dùng key Gemini miễn phí của bạn (`aistudio.google.com`), lưu mã hoá trên máy; không chạy trong ẩn danh và trên trang ngân hàng/đăng nhập.
+- **Đọc to trang** (menu ⋮) hoặc trong Chế độ đọc: giọng Gemini miền Bắc (Nữ Bắc / Nam Bắc) và phát âm bản xứ tiếng các nước khi đã kết nối key; khi chọn giọng Google, chưa có key hoặc hết lượt Gemini thì đọc bằng **Google TTS tự nhiên miễn phí không giới hạn** (ưu tiên giọng mạng WaveNet/Neural2 trên máy kèm bộ đọc Google Neural 3 máy chủ dự phòng cho hơn 50 ngôn ngữ, chuẩn hoá chữ viết tắt tiếng Việt và ngắt nghỉ đúng nhịp dấu phẩy, hết câu, chuyển đoạn; tốc độ 1× bằng nhịp nói tự nhiên của người), mất mạng hoặc ẩn danh/ngân hàng thì tự chuyển giọng ngoại tuyến trên máy. Thanh điều khiển nhỏ có tạm dừng, tốc độ, đổi giọng.
 
 ### Video và âm nhạc
 - **Trình phát video toàn màn hình của Velo**, áp dụng cho mọi trang, kể cả YouTube và trình phát nhúng:
   - bộ điều khiển riêng: quay lại, tên video, tải video, xem nổi; lùi 10 giây / phát / tới 10 giây; thời điểm hiện tại, thanh tua và độ dài; khóa màn hình, tốc độ 0,25×–2×, vừa / lấp đầy / kéo giãn khung hình, xoay;
-  - vuốt ngang để tua, giữa màn hình hiện to thời điểm sẽ tới trên độ dài (`05:23 / 20:10`) và khoảng tua (`+30 giây`);
+  - vuốt ngang để tua, một viên hiển thị gọn giữa màn hình cho biết khoảng tua và thời điểm sẽ tới trên độ dài (`+30 giây  05:23 / 20:10`), chữ số không nhảy bề rộng;
   - vuốt dọc nửa trái để chỉnh độ sáng, nửa phải để chỉnh âm lượng;
   - chạm 2 lần hai bên để lùi/tới 10 giây (cộng dồn), ở giữa để phát/tạm dừng; nhấn giữ để xem 2×; chụm hai ngón để lấp đầy màn hình;
-  - có nút chuyển sang điều khiển gốc của trang khi cần; video dọc tự mở màn hình dọc.
+  - có nút chuyển sang điều khiển gốc của trang khi cần (nút riêng của trang được ẩn kể cả với trình phát lạ, giữ phụ đề); video dọc tự mở màn hình dọc;
+  - ra xem nổi (PiP) rồi quay lại, xoay ngang/dọc, đóng PiP rồi mở lại ứng dụng: trình phát giữ đúng toàn màn hình, không lộ thanh hệ thống; video vẫn phát trong cửa sổ nổi và trang trở về đúng chỗ đang đọc.
 - **YouTube nét:** tự chọn chất lượng cao nhất tới 1080p (dùng dữ liệu di động thì tối đa 720p). Có thể chọn mức trong Cài đặt.
 - **Chế độ YouTube như ứng dụng**, phát nền khi tắt màn hình, hình trong hình (PiP).
 - **Thanh điều khiển nổi** cho video trên trang và trong khung nhúng: tốc độ, tải về, toàn màn hình. Nhấn giữ để xem 2×.

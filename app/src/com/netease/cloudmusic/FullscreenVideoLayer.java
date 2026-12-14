@@ -114,13 +114,45 @@ final class FullscreenVideoLayer extends FrameLayout {
             + "else if(c==='rate'){v.playbackRate=+a;try{if(window.__veloFx&&window.__veloFx.r){window.__veloFx.r=+a;window.__veloFx.ru=location.href;}}catch(e){}}"
             + "}catch(e){}};";
 
+    /** CSS id of the style that hides the page player's own controls under Velo's (every frame). */
+    static final String HIDE_PAGE_CONTROLS_ID = "__velo_fs_hide";
+
+    /**
+     * Shared by the top frame and sub-frames: {@code __vfHide(on)} hides the site player's own
+     * controls under Velo's. Known player bars by class, plus (1.2.0) anything inside the fullscreen
+     * box that is neither the video, one of its parents, a caption / subtitle layer nor Velo's own UI,
+     * so players we do not know no longer show their buttons through Velo's controls.
+     */
+    static final String HIDE_CORE_JS = "var __vfHide=function(on){var id='" + HIDE_PAGE_CONTROLS_ID + "',d=document,s=d.getElementById(id);"
+            + "try{var old=d.querySelectorAll('[data-velo-fsr],[data-velo-fsa],[data-velo-fsv]');"
+            + "for(var i=0;i<old.length;i++){old[i].removeAttribute('data-velo-fsr');old[i].removeAttribute('data-velo-fsa');old[i].removeAttribute('data-velo-fsv');}}catch(e){}"
+            + "if(!on){if(s&&s.parentNode)s.parentNode.removeChild(s);return;}"
+            + "try{var r=d.fullscreenElement||d.webkitFullscreenElement;"
+            + "if(r&&r.tagName!=='VIDEO'&&r.tagName!=='IFRAME'){var vs=r.querySelectorAll('video'),v=null,ba=-1;"
+            + "for(var j=0;j<vs.length;j++){var b=vs[j].getBoundingClientRect(),a=b.width*b.height*(vs[j].paused?1:4);if(a>ba){ba=a;v=vs[j];}}"
+            + "if(v){v.setAttribute('data-velo-fsv','1');var p=v.parentElement;"
+            + "while(p&&p!==r){p.setAttribute('data-velo-fsa','1');p=p.parentElement;}r.setAttribute('data-velo-fsr','1');}}}catch(e){}"
+            + "if(s)return;s=d.createElement('style');s.id=id;"
+            + "s.textContent='#player-control-overlay,.player-controls-top,.player-controls-bottom,ytm-custom-control,"
+            + ".ytp-chrome-bottom,.ytp-chrome-top,.ytp-gradient-bottom,.ytp-gradient-top,.vjs-control-bar,.vjs-big-play-button,"
+            + ".jw-controls,.plyr__controls,.plyr__control--overlaid,.art-bottom,.art-mask"
+            + "{opacity:0!important;pointer-events:none!important}"
+            // only the direct side branches of the video's parent chain: their whole subtree fades with
+            // them, while captions and Velo's own read-out keep their children visible
+            + "[data-velo-fsr]>*:not([data-velo-fsa]):not([data-velo-fsv]):not([id^=\\'__velo\\']):not(track):not([class*=\\'caption\\']):not([class*=\\'subtitle\\']):not([class*=\\'text-track\\']):not([class*=\\'cue\\']),"
+            + "[data-velo-fsa]>*:not([data-velo-fsa]):not([data-velo-fsv]):not([id^=\\'__velo\\']):not(track):not([class*=\\'caption\\']):not([class*=\\'subtitle\\']):not([class*=\\'text-track\\']):not([class*=\\'cue\\'])"
+            + "{opacity:0!important;pointer-events:none!important}';"
+            + "(d.head||d.documentElement).appendChild(s);};";
+
     /**
      * Sub-frame side (runs inside the media content script of every frame): answers the top frame's
      * player commands for its own video, or passes them on to its own frames.
      */
-    static final String FS_FRAME_JS = FS_CORE_JS
+    static final String FS_FRAME_JS = FS_CORE_JS + HIDE_CORE_JS
             + "window.addEventListener('message',function(e){var d=e.data;"
             + "if(!d||d.__veloFsCtl!==1||(e.source!==window.parent&&e.source!==window.top))return;"
+            + "if(d.c==='hideCtl'){__vfHide(!!d.a);var hf=document.getElementsByTagName('iframe');"
+            + "for(var k=0;k<hf.length;k++){try{hf[k].contentWindow.postMessage(d,'*');}catch(x){}}return;}"
             + "var r=document.fullscreenElement||document.webkitFullscreenElement,v=null;"
             + "if(!(r&&r.tagName==='IFRAME')){try{v=r?(r.tagName==='VIDEO'?r:r.querySelector('video')):null;}catch(x){}"
             + "if(!v)v=findBestDomVideo();}"
@@ -149,19 +181,12 @@ final class FullscreenVideoLayer extends FrameLayout {
             + "W.__veloFsDo=function(c,a){var v=local();if(v){__vfDo(v,c,a);return __vfSt(v);}post({__veloFsCtl:1,c:c,a:a});return '';};"
             + "})();";
 
-    /** CSS id of the style that hides the page player's own controls under Velo's (top frame only). */
-    static final String HIDE_PAGE_CONTROLS_ID = "__velo_fs_hide";
 
-    /** Hides / shows the site player's own control bars while Velo's player is in charge. */
+    /** Hides / shows the site player's own control bars while Velo's player is in charge (all frames). */
     static String pageControlsJs(boolean hide) {
-        return "(function(){var id='" + HIDE_PAGE_CONTROLS_ID + "',s=document.getElementById(id);"
-                + (hide ? "if(s)return;s=document.createElement('style');s.id=id;"
-                + "s.textContent='#player-control-overlay,.player-controls-top,.player-controls-bottom,ytm-custom-control,"
-                + ".ytp-chrome-bottom,.ytp-chrome-top,.ytp-gradient-bottom,.ytp-gradient-top,.vjs-control-bar,.vjs-big-play-button,"
-                + ".jw-controls,.plyr__controls,.plyr__control--overlaid,.art-bottom,.art-mask"
-                + "{opacity:0!important;pointer-events:none!important}';"
-                + "(document.head||document.documentElement).appendChild(s);"
-                : "if(s&&s.parentNode)s.parentNode.removeChild(s);")
+        return "(function(){" + HIDE_CORE_JS + "__vfHide(" + (hide ? "true" : "false") + ");"
+                + "var fs=document.getElementsByTagName('iframe');for(var i=0;i<fs.length;i++){"
+                + "try{fs[i].contentWindow.postMessage({__veloFsCtl:1,c:'hideCtl',a:" + (hide ? 1 : 0) + "},'*');}catch(e){}}"
                 + "})()";
     }
 
@@ -253,6 +278,7 @@ final class FullscreenVideoLayer extends FrameLayout {
     private final LinearLayout seekHud;
     private final TextView seekHudMain;
     private final TextView seekHudSub;
+    private final TextView seekHudDur;
     private final TextView tapLabelLeft;
     private final TextView tapLabelRight;
     private final TextView holdChip;
@@ -272,6 +298,9 @@ final class FullscreenVideoLayer extends FrameLayout {
             fade(seekHud, false);
             if (column != null) {
                 column.hide();
+            }
+            if (buffering && playerMode && !deckShown && !pipMode && !seekDragging && mode != MODE_SEEK) {
+                spinner.setVisibility(VISIBLE); // still loading once the read-out is gone
             }
         }
     };
@@ -502,6 +531,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         speedBtn.setTextColor(Color.WHITE);
         speedBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         speedBtn.setTypeface(VeloTheme.medium());
+        speedBtn.setFontFeatureSettings("tnum");
         speedBtn.setGravity(Gravity.CENTER);
         speedBtn.setMinWidth(dp(52));
         speedBtn.setPadding(dp(8), 0, dp(8), 0);
@@ -536,17 +566,19 @@ final class FullscreenVideoLayer extends FrameLayout {
 
         speedPanel = new LinearLayout(act);
         speedPanel.setGravity(Gravity.CENTER_VERTICAL);
-        speedPanel.setPadding(dp(6), dp(6), dp(6), dp(6));
+        speedPanel.setPadding(dp(4), dp(4), dp(4), dp(4));
         speedPanel.setBackground(VeloTheme.rounded(act, 0xE6141517, 22f, 1, 0x30FFFFFF));
         for (final float s : PANEL_SPEEDS) {
             TextView c = new TextView(act);
             c.setTag(s);
             c.setText(formatSpeed(s));
             c.setGravity(Gravity.CENTER);
-            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            c.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
             c.setTypeface(VeloTheme.medium());
-            c.setMinWidth(dp(48));
-            c.setPadding(dp(8), 0, dp(8), 0);
+            c.setFontFeatureSettings("tnum");
+            // 1.2.0: 8 x 40dp fits a 360dp portrait screen (48dp cut 0.25x and 2x off)
+            c.setMinWidth(dp(40));
+            c.setPadding(dp(4), 0, dp(4), 0);
             c.setOnClickListener(new OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -600,23 +632,21 @@ final class FullscreenVideoLayer extends FrameLayout {
         spinner.setVisibility(GONE);
         addView(spinner, new LayoutParams(dp(52), dp(52), Gravity.CENTER));
 
-        // big seek read-out: where the drag will land
+        // 1.2.0: seek read-out = one slim Velo capsule "+30 giây  05:23 / 20:10" (fixed-width digits)
         seekHud = new LinearLayout(act);
-        seekHud.setOrientation(LinearLayout.VERTICAL);
-        seekHud.setGravity(Gravity.CENTER_HORIZONTAL);
-        seekHud.setPadding(dp(22), dp(12), dp(22), dp(12));
-        seekHud.setBackground(VeloTheme.rounded(act, 0xD8141517, 18f, 1, 0x30FFFFFF));
-        seekHudMain = new TextView(act);
-        seekHudMain.setTextColor(Color.WHITE);
-        seekHudMain.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f);
-        seekHudMain.setTypeface(android.graphics.Typeface.create(VeloTheme.medium(), android.graphics.Typeface.BOLD));
-        seekHud.addView(seekHudMain);
-        seekHudSub = new TextView(act);
-        seekHudSub.setTextColor(0xE6FFFFFF);
-        seekHudSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-        seekHudSub.setTypeface(VeloTheme.medium());
-        seekHudSub.setPadding(0, dp(2), 0, 0);
+        seekHud.setOrientation(LinearLayout.HORIZONTAL);
+        seekHud.setGravity(Gravity.CENTER_VERTICAL);
+        seekHud.setPadding(dp(14), dp(7), dp(14), dp(7));
+        seekHud.setBackground(VeloTheme.rounded(act, SEEK_PILL_BG, 999f, 1, SEEK_PILL_STROKE));
+        seekHudSub = pillText(13f, VeloTheme.DARK_ACCENT, true);
         seekHud.addView(seekHudSub);
+        seekHudMain = pillText(15f, Color.WHITE, true);
+        LinearLayout.LayoutParams smp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        smp.leftMargin = dp(8);
+        seekHud.addView(seekHudMain, smp);
+        seekHudDur = pillText(13f, 0x99FFFFFF, false);
+        seekHud.addView(seekHudDur);
         seekHud.setVisibility(GONE);
         addView(seekHud, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER));
@@ -636,8 +666,10 @@ final class FullscreenVideoLayer extends FrameLayout {
         holdChip.setTextColor(Color.WHITE);
         holdChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         holdChip.setTypeface(VeloTheme.medium());
+        holdChip.setFontFeatureSettings("tnum");
+        holdChip.setIncludeFontPadding(false);
         holdChip.setPadding(dp(14), dp(7), dp(14), dp(7));
-        holdChip.setBackground(VeloTheme.rounded(act, 0xD8141517, 18f, 1, 0x30FFFFFF));
+        holdChip.setBackground(VeloTheme.rounded(act, SEEK_PILL_BG, 999f, 1, SEEK_PILL_STROKE));
         holdChip.setVisibility(GONE);
         LayoutParams hcl = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -650,15 +682,17 @@ final class FullscreenVideoLayer extends FrameLayout {
         hud.setGravity(Gravity.CENTER_HORIZONTAL);
         int hp = dp(16);
         hud.setPadding(hp, dp(12), hp, dp(12));
-        hud.setBackground(VeloTheme.rounded(act, 0xD8141517, 18f, 1, 0x30FFFFFF));
+        hud.setBackground(VeloTheme.rounded(act, SEEK_PILL_BG, 20f, 1, SEEK_PILL_STROKE));
         LinearLayout hudRow = new LinearLayout(act);
         hudRow.setGravity(Gravity.CENTER_VERTICAL);
         hudIcon = new ImageView(act);
         hudRow.addView(hudIcon, new LinearLayout.LayoutParams(dp(22), dp(22)));
         hudText = new TextView(act);
         hudText.setTextColor(Color.WHITE);
-        hudText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        hudText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         hudText.setTypeface(VeloTheme.medium());
+        hudText.setFontFeatureSettings("tnum");
+        hudText.setIncludeFontPadding(false);
         hudText.setPadding(dp(10), 0, 0, 0);
         hudRow.addView(hudText);
         hud.addView(hudRow);
@@ -666,8 +700,8 @@ final class FullscreenVideoLayer extends FrameLayout {
         hudBar.setMax(1000);
         hudBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.WHITE));
         hudBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x55FFFFFF));
-        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(150), dp(4));
-        bp.topMargin = dp(10);
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(dp(128), dp(3));
+        bp.topMargin = dp(9);
         hud.addView(hudBar, bp);
         hud.setVisibility(GONE);
         addView(hud, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -778,6 +812,10 @@ final class FullscreenVideoLayer extends FrameLayout {
         if (videoView != null) {
             videoView.setScaleX(1f);
             videoView.setScaleY(1f);
+            videoView.setTranslationX(0f);
+            videoView.setTranslationY(0f);
+            videoView.setLayoutParams(new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
             removeView(videoView);
             videoView = null;
         }
@@ -848,9 +886,117 @@ final class FullscreenVideoLayer extends FrameLayout {
         return videoView != null;
     }
 
+    // ------------------------------------------------------------------ 1.2.0 PiP keeps playing
+
+    /** Playing when the user left for the home screen: PiP must keep it playing. */
+    private boolean playingAtLeave;
+    /** Until this time a pause in PiP is undone (sites pause on fullscreen exit / visibility). */
+    private long keepPlayingUntil;
+
+    /** Called as the activity is left (onPause / onUserLeaveHint) while this player is up. */
+    void noteLeaving() {
+        if (videoView == null || pipMode) {
+            return;
+        }
+        rememberPipLayout();
+        pipPending = pipLayoutW > 0;
+        // the poll may be a second old: the last command wins over a stale "paused"
+        boolean playing = SystemClock.uptimeMillis() < holdStateUntil ? !paused : !(paused || ended);
+        playingAtLeave = playing;
+        keepPlayingUntil = SystemClock.uptimeMillis() + 4000L;
+    }
+
+    /** Was playing, or was playing as the user left: the video must keep playing in PiP. */
+    boolean wasPlayingForPip() {
+        return videoView != null && (playingAtLeave || isPlayingNow());
+    }
+
+    /** After the site left fullscreen on the way to PiP: play the video wherever it lives, a few times. */
+    static void keepPlayingAfterExit(final WebView wv) {
+        final String js = commandJs("play", 0);
+        long[] at = {0L, 300L, 900L, 1800L, 3000L};
+        for (long d : at) {
+            wv.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    wv.evaluateJavascript(js, null);
+                }
+            }, d);
+        }
+    }
+
+    boolean isPlayingNow() {
+        return !(paused || ended);
+    }
+
+    private final Runnable pipKeepPlaying = new Runnable() {
+        @Override
+        public void run() {
+            if (videoView == null || !pipMode || !playingAtLeave
+                    || SystemClock.uptimeMillis() > keepPlayingUntil) {
+                return;
+            }
+            command("play", 0);
+            queryState();
+            postDelayed(this, 450L);
+        }
+    };
+
+    /** A PiP window button. Returns false when this player has no video (the page handles it). */
+    boolean pipAction(String action) {
+        if (videoView == null || action == null) {
+            return false;
+        }
+        if (VeloVideoBridge.ACTION_PIP_PLAY_PAUSE.equals(action)) {
+            boolean willPlay = paused || ended;
+            playingAtLeave = false; // the user decides from here on
+            removeCallbacks(pipKeepPlaying);
+            command(willPlay ? "play" : "pause", 0);
+            paused = !willPlay;
+            ended = false;
+            holdStateUntil = SystemClock.uptimeMillis() + 700L;
+            return true;
+        }
+        if (VeloVideoBridge.ACTION_PIP_REWIND.equals(action)) {
+            command("by", -10);
+            return true;
+        }
+        if (VeloVideoBridge.ACTION_PIP_FORWARD.equals(action)) {
+            command("by", 10);
+            return true;
+        }
+        return false;
+    }
+
     /** The activity entered / left picture-in-picture: no controls in the small window. */
     void setPipMode(boolean on) {
+        if (on && !pipMode && pipLayoutW <= 0) {
+            // no onPause / leave hint first (PiP button): this view still has its fullscreen size,
+            // unless the window already shrank, then take the screen in landscape / portrait
+            if (getWidth() >= dp(320)) {
+                rememberPipLayout();
+            } else {
+                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                int a = Math.max(dm.widthPixels, dm.heightPixels);
+                int b = Math.min(dm.widthPixels, dm.heightPixels);
+                boolean land = videoW <= 0 || videoW >= videoH;
+                pipLayoutW = land ? a : b;
+                pipLayoutH = land ? b : a;
+            }
+        }
         pipMode = on;
+        pipPending = false;
+        if (!on) {
+            pipLayoutW = 0;
+            pipLayoutH = 0;
+        }
+        removeCallbacks(pipKeepPlaying);
+        if (on && playingAtLeave) {
+            keepPlayingUntil = SystemClock.uptimeMillis() + 4000L;
+            post(pipKeepPlaying);
+        } else if (!on) {
+            playingAtLeave = false;
+        }
         if (on) {
             removeCallbacks(longPress);
             if (mode == MODE_HOLD) {
@@ -865,11 +1011,14 @@ final class FullscreenVideoLayer extends FrameLayout {
             holdChip.setVisibility(GONE);
             spinner.setVisibility(GONE);
             if (videoView != null) {
-                videoView.setScaleX(1f);
-                videoView.setScaleY(1f);
+                applyFit(); // full-size page, scaled into the window
+                setPageControlsHidden(true); // 1.2.0: a clean picture in the small window
             }
         } else {
             applyFit();
+            if (videoView != null) {
+                setPageControlsHidden(playerMode && !pageControls);
+            }
         }
     }
 
@@ -954,6 +1103,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         }
         if (dims) {
             applyFit();
+            VeloVideoBridge.noteFullscreenVideoSize(act, host.activeWebView(), w, h);
         }
         if (!playerMode) {
             return;
@@ -961,7 +1111,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         refreshTimes();
         refreshPlayButton();
         speedBtn.setText(formatSpeed(mode == MODE_HOLD ? holdPrevRate : rate));
-        spinner.setVisibility(buffering && !deckShown && !pipMode ? VISIBLE : GONE);
+        spinner.setVisibility(buffering && !deckShown && !pipMode && !readOutShown() ? VISIBLE : GONE);
         unmuteChip.setVisibility(muted ? VISIBLE : GONE);
         boolean nowPaused = paused || ended;
         if (nowPaused && !wasPaused && !locked && !pipMode) {
@@ -1093,10 +1243,68 @@ final class FullscreenVideoLayer extends FrameLayout {
     }
 
     /** Fit / fill / stretch by scaling the page's fullscreen view (works for every player, iframes too). */
+    /**
+     * 1.2.0: the fullscreen page is laid out at this (full screen) size during PiP and only scaled
+     * down into the small window. Laid out at the PiP size the page was ~197x111 CSS px: YouTube's
+     * player (and others) stop playing below ~200 px, so the video froze in PiP.
+     */
+    private int pipLayoutW;
+    private int pipLayoutH;
+    /** Left for the home screen: PiP may follow, the window can shrink before setPipMode(true). */
+    private boolean pipPending;
+
+    private void rememberPipLayout() {
+        if (!pipMode && getWidth() > 0 && getHeight() > 0) {
+            pipLayoutW = getWidth();
+            pipLayoutH = getHeight();
+        }
+    }
+
+    /**
+     * Scale + offset that put the video picture of a {@code layoutW x layoutH} page (the video
+     * centred and fitted in it, {@code vw:vh}; unknown = the whole page) into the PiP window, so the
+     * window shows the picture without the page's black bars.
+     */
+    static float[] pipFitScale(int layoutW, int layoutH, int vw, int vh, int boxW, int boxH) {
+        float lw = Math.max(1, layoutW);
+        float lh = Math.max(1, layoutH);
+        float cw = lw;
+        float ch = lh;
+        if (vw > 0 && vh > 0) {
+            float k = Math.min(lw / vw, lh / (float) vh);
+            cw = vw * k;
+            ch = vh * k;
+        }
+        float sc = Math.min(boxW / cw, boxH / ch);
+        // the picture's centre (= the page's centre) lands on the window's centre
+        return new float[]{sc, boxW / 2f - lw / 2f * sc, boxH / 2f - lh / 2f * sc};
+    }
+
+    private void setVideoLayout(int w, int h) {
+        ViewGroup.LayoutParams lp = videoView.getLayoutParams();
+        if (lp == null || lp.width != w || lp.height != h) {
+            videoView.setLayoutParams(new LayoutParams(w, h, Gravity.TOP | Gravity.START));
+        }
+    }
+
     private void applyFit() {
         if (videoView == null) {
             return;
         }
+        if ((pipMode || pipPending) && pipLayoutW > 0 && pipLayoutH > 0 && getWidth() > 0 && getHeight() > 0) {
+            setVideoLayout(pipLayoutW, pipLayoutH);
+            float[] t = pipFitScale(pipLayoutW, pipLayoutH, videoW, videoH, getWidth(), getHeight());
+            videoView.setPivotX(0f);
+            videoView.setPivotY(0f);
+            videoView.setScaleX(t[0]);
+            videoView.setScaleY(t[0]);
+            videoView.setTranslationX(t[1]);
+            videoView.setTranslationY(t[2]);
+            return;
+        }
+        setVideoLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        videoView.setTranslationX(0f);
+        videoView.setTranslationY(0f);
         float[] s = pipMode ? new float[]{1f, 1f} : fitScale(getWidth(), getHeight(), videoW, videoH, fitMode);
         videoView.setPivotX(getWidth() / 2f);
         videoView.setPivotY(getHeight() / 2f);
@@ -1107,6 +1315,14 @@ final class FullscreenVideoLayer extends FrameLayout {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        if ((w > h) != (oldw > oldh)) {
+            post(new Runnable() {
+                @Override
+                public void run() {
+                    applySafeMargins(safeL, safeT, safeR, safeB); // portrait / landscape bottom spacing
+                }
+            });
+        }
         if (videoView != null) {
             post(new Runnable() {
                 @Override
@@ -1119,13 +1335,47 @@ final class FullscreenVideoLayer extends FrameLayout {
 
     @Override
     public WindowInsets onApplyWindowInsets(WindowInsets insets) {
+        int l = 0, t = 0, r = 0, b = 0;
         if (Build.VERSION.SDK_INT >= 28 && insets != null && insets.getDisplayCutout() != null) {
             android.view.DisplayCutout c = insets.getDisplayCutout();
-            deck.setPadding(c.getSafeInsetLeft(), c.getSafeInsetTop(), c.getSafeInsetRight(), c.getSafeInsetBottom());
-        } else {
-            deck.setPadding(0, 0, 0, 0);
+            l = c.getSafeInsetLeft();
+            t = c.getSafeInsetTop();
+            r = c.getSafeInsetRight();
+            b = c.getSafeInsetBottom();
         }
+        deck.setPadding(l, t, r, b);
+        applySafeMargins(l, t, r, b);
         return super.onApplyWindowInsets(insets);
+    }
+
+    private int safeL, safeT, safeR, safeB;
+
+    /**
+     * 1.2.0: chips outside the deck keep clear of the camera cut-out, and in portrait the bottom
+     * buttons sit above the gesture-navigation strip (they were 6dp from the edge).
+     */
+    private void applySafeMargins(int l, int t, int r, int b) {
+        safeL = l;
+        safeT = t;
+        safeR = r;
+        safeB = b;
+        boolean portrait = getHeight() > getWidth();
+        bottomBar.setPadding(dp(14), 0, dp(14), portrait ? dp(18) : dp(6));
+        setTopMargin(unlockChip, dp(24) + t);
+        setTopMargin(holdChip, dp(28) + t);
+        ViewGroup.LayoutParams clp = controls.getLayoutParams();
+        if (clp instanceof MarginLayoutParams && ((MarginLayoutParams) clp).leftMargin != dp(28) + l) {
+            ((MarginLayoutParams) clp).leftMargin = dp(28) + l;
+            controls.setLayoutParams(clp);
+        }
+    }
+
+    private static void setTopMargin(View v, int px) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp instanceof MarginLayoutParams && ((MarginLayoutParams) lp).topMargin != px) {
+            ((MarginLayoutParams) lp).topMargin = px;
+            v.setLayoutParams(lp);
+        }
     }
 
     private void refreshTitle() {
@@ -1174,7 +1424,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         } else {
             speedPanel.setVisibility(GONE);
             fade(deck, false);
-            if (buffering && playerMode && !pipMode) {
+            if (buffering && playerMode && !pipMode && !readOutShown()) {
                 spinner.setVisibility(VISIBLE);
             }
         }
@@ -1215,8 +1465,17 @@ final class FullscreenVideoLayer extends FrameLayout {
         return false;
     }
 
+    /** 1.2.0: the loading ring sits at the same centre as the read-outs: never both at once. */
+    private boolean readOutShown() {
+        return seekDragging || mode == MODE_SEEK || seekHud.getVisibility() == VISIBLE
+                || hud.getVisibility() == VISIBLE;
+    }
+
     private void showSeekHud(double target, double delta, double dur) {
-        seekHudMain.setText(formatTime(target) + (dur > 0 ? " / " + formatTime(dur) : ""));
+        spinner.setVisibility(GONE);
+        seekHudMain.setText(formatTime(target));
+        seekHudDur.setText(dur > 0 ? " / " + formatTime(dur) : "");
+        seekHudDur.setVisibility(dur > 0 ? VISIBLE : GONE);
         seekHudSub.setText(deltaLabel(delta));
         removeCallbacks(hideHud);
         hud.setVisibility(GONE);
@@ -1857,18 +2116,36 @@ final class FullscreenVideoLayer extends FrameLayout {
         return t;
     }
 
+    /** Seek capsule colours, shared with the inline (page) read-out. */
+    static final int SEEK_PILL_BG = 0xE014161B;
+    static final int SEEK_PILL_STROKE = 0x24FFFFFF;
+
+    private TextView pillText(float sp, int color, boolean medium) {
+        TextView t = new TextView(act);
+        t.setTextColor(color);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTypeface(medium ? VeloTheme.medium() : VeloTheme.regular());
+        t.setFontFeatureSettings("tnum");
+        t.setIncludeFontPadding(false);
+        t.setSingleLine(true);
+        return t;
+    }
+
     private TextView tapLabel() {
         TextView t = new TextView(act);
         t.setTextColor(Color.WHITE);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         t.setTypeface(VeloTheme.medium());
+        t.setFontFeatureSettings("tnum");
+        t.setIncludeFontPadding(false);
         t.setPadding(dp(14), dp(8), dp(14), dp(8));
-        t.setBackground(VeloTheme.rounded(act, 0x8C141517, 20f, 0, 0));
+        t.setBackground(VeloTheme.rounded(act, 0xB014161B, 999f, 1, SEEK_PILL_STROKE));
         t.setVisibility(GONE);
         return t;
     }
 
     private void showHud(String icon, String text, float fraction) {
+        spinner.setVisibility(GONE);
         Drawable d = VeloIcons.stroke(act, icon, 20, Color.WHITE);
         hudIcon.setImageDrawable(d);
         hudText.setText(text);

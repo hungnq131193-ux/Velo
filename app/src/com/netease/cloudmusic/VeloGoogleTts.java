@@ -29,6 +29,11 @@ final class VeloGoogleTts {
     static final int PAUSE_SENTENCE_MS = 240;
     static final int PAUSE_PARAGRAPH_MS = 432;
     static final int PAUSE_HEADING_MS = 528;
+    /**
+     * 1.2.0: translate_tts reads Vietnamese at about 4 syllables a second (measured); people read aloud at
+     * about 5. Played this much faster (pitch kept), the reader's "1x" sounds like normal fluent speech.
+     */
+    static final float NATURAL_TEMPO = 1.2f;
 
     static final String[] ENDPOINTS = {
             "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=",
