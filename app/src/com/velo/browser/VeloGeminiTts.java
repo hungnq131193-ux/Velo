@@ -392,13 +392,12 @@ final class VeloGeminiTts {
     }
 
     private static byte[] request(String url, String key, String body, int[] codeOut, String[] errOut) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = VeloGemini.connect(url, key);
         try {
             c.setConnectTimeout(12_000);
             c.setReadTimeout(90_000);
             c.setRequestMethod("POST");
             c.setDoOutput(true);
-            c.setRequestProperty("x-goog-api-key", key);
             c.setRequestProperty("Content-Type", "application/json");
             byte[] payload = body.getBytes(StandardCharsets.UTF_8);
             try (OutputStream os = c.getOutputStream()) {
@@ -481,10 +480,9 @@ final class VeloGeminiTts {
         }
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(BASE() + "models?pageSize=200").openConnection();
+            c = VeloGemini.connect(BASE() + "models?pageSize=200", key);
             c.setConnectTimeout(10_000);
             c.setReadTimeout(20_000);
-            c.setRequestProperty("x-goog-api-key", key);
             if (c.getResponseCode() == 200) {
                 List<String> list = parseTtsModels(VeloGemini.readAll(c.getInputStream(), 2 * 1024 * 1024));
                 if (!list.isEmpty()) {

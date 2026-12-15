@@ -271,7 +271,7 @@ public final class VeloGeminiSheet {
     public static void promptPasteKey(final Activity act) {
         final EditText et = new EditText(act);
         et.setSingleLine(true);
-        et.setHint("AIza…");
+        et.setHint("AQ.… (hoặc AIza…)");
         String clip = readClipboard(act);
         String found = VeloGemini.findKey(clip);
         if (found != null) {

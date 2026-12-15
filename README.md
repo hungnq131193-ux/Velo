@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Phiên bản | 1.2.1 |
+| Phiên bản | 1.2.2 |
 | Mã gói | `com.velo.browser` |
 | Android | 7.0 trở lên (API 24), nhắm tới API 35 |
 | Kích thước | ~2,1 MB |
@@ -33,7 +33,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **Menu dạng lưới**, chạm vào phần tử để ẩn nó khỏi trang, tìm trong trang, chế độ xem trang cho máy tính.
 
 ### Trợ lý Gemini và đọc to
-- **Hỏi Gemini** (menu ⋮): tóm tắt trang, hỏi đáp về nội dung trang, tóm tắt video YouTube kèm mốc thời gian bấm để tua. Khung chat luôn nằm trên bàn phím. Dùng key Gemini miễn phí của bạn (`aistudio.google.com`), lưu mã hoá trên máy; không chạy trong ẩn danh và trên trang ngân hàng/đăng nhập.
+- **Hỏi Gemini** (menu ⋮): tóm tắt trang, hỏi đáp về nội dung trang, tóm tắt video YouTube kèm mốc thời gian bấm để tua. Khung chat luôn nằm trên bàn phím. Dùng key Gemini miễn phí của bạn (`aistudio.google.com`, key kiểu mới `AQ.…` hoặc key cũ `AIza…`), lưu mã hoá trên máy; không chạy trong ẩn danh và trên trang ngân hàng/đăng nhập.
 - **Đọc to trang** (menu ⋮) hoặc trong Chế độ đọc: giọng Gemini miền Bắc (Nữ Bắc / Nam Bắc) và phát âm bản xứ tiếng các nước khi đã kết nối key; khi chọn giọng Google, chưa có key hoặc hết lượt Gemini thì đọc bằng **Google TTS tự nhiên miễn phí không giới hạn** (ưu tiên giọng mạng WaveNet/Neural2 trên máy kèm bộ đọc Google Neural 3 máy chủ dự phòng cho hơn 50 ngôn ngữ, chuẩn hoá chữ viết tắt tiếng Việt và ngắt nghỉ đúng nhịp dấu phẩy, hết câu, chuyển đoạn; tốc độ 1× bằng nhịp nói tự nhiên của người), mất mạng hoặc ẩn danh/ngân hàng thì tự chuyển giọng ngoại tuyến trên máy. Câu và từ đang đọc được tô sáng kiểu karaoke và trang tự cuộn mềm theo giọng đọc; chuyển sang tab khác vẫn đọc tiếp qua đảo động.
 
 ### Video và âm nhạc

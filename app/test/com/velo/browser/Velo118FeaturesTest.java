@@ -834,7 +834,8 @@ public class Velo118FeaturesTest {
 
         String g = Velo113FeaturesTest.src("VeloGemini.java");
         assert g.contains("AndroidKeyStore") && g.contains("AES/GCM") : "the key is stored encrypted";
-        assert g.contains("x-goog-api-key") && !g.contains("?key=") : "the key travels in a header, not the URL";
+        assert g.contains("x-goog-api-key") && g.contains("query ? withKeyParam(url, key) : url")
+                : "the key travels in a header; the URL only in the verified ?key= fallback (1.2.2)";
         assert g.contains("alt=sse");
 
         String sheet = Velo113FeaturesTest.src("VeloGeminiSheet.java");

@@ -53,6 +53,10 @@ public final class VeloGemini {
     private static final String KEY_CONNECT_PENDING_AT = "connect_pending_at";
     private static final String KEY_USES_DAY = "uses_day";
     private static final String KEY_USES = "uses";
+    /** "query" when the key is only accepted as {@code ?key=} (fallback found while verifying). */
+    private static final String KEY_AUTH_MODE = "auth_mode";
+    /** Mirrors {@link #KEY_AUTH_MODE}; refreshed by {@link #loadKey} before every request. */
+    private static volatile boolean sQueryAuth;
     private static final String KS_ALIAS = "velo_gemini_key";
     static final long MODELS_TTL_MS = 24L * 3600L * 1000L;
     /** Characters of page text sent with a request (about 10k tokens): enough for long articles. */
@@ -78,24 +82,63 @@ public final class VeloGemini {
 
     // ------------------------------------------------------------------ pure helpers (tested)
 
-    /** An AI Studio API key: "AIza" + 35 URL-safe characters. */
+    /** Shortest / longest accepted "AQ." Auth key (AI Studio copies 53 characters in Dec 2026). */
+    static final int AQ_MIN = 40;
+    static final int AQ_MAX = 512;
+
+    /**
+     * True for a Gemini API key in either format AI Studio has issued:
+     * <ul>
+     * <li>Auth key (default since mid-2026, the only kind AI Studio creates now): {@code "AQ."} + URL-safe
+     * characters and dots, about 53 characters;</li>
+     * <li>legacy standard key: {@code "AIza"} + 35 URL-safe characters (39 in total).</li>
+     * </ul>
+     * The masked form AI Studio shows in its key list ({@code "AQ.Ab8RN6..."}) is not a key.
+     */
     public static boolean looksLikeKey(String s) {
         if (s == null) {
             return false;
         }
         String t = s.trim();
-        if (t.length() != 39 || !t.startsWith("AIza")) {
-            return false;
-        }
-        for (int i = 4; i < t.length(); i++) {
-            char c = t.charAt(i);
-            boolean ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                    || c == '-' || c == '_';
-            if (!ok) {
+        if (t.startsWith("AIza")) {
+            if (t.length() != 39) {
                 return false;
             }
+            for (int i = 4; i < t.length(); i++) {
+                if (!isUrlSafe(t.charAt(i))) {
+                    return false;
+                }
+            }
+            return true;
         }
-        return true;
+        if (t.startsWith("AQ.")) {
+            if (t.length() < AQ_MIN || t.length() > AQ_MAX || t.contains("..") || t.endsWith(".")) {
+                return false;
+            }
+            for (int i = 3; i < t.length(); i++) {
+                char c = t.charAt(i);
+                if (!isUrlSafe(c) && c != '.') {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** True for an "AQ." Auth key (the new format). */
+    public static boolean isAuthKey(String s) {
+        return s != null && s.trim().startsWith("AQ.");
+    }
+
+    /** True when the text holds only the shortened "AQ.xxxx..." / "AIza...xxxx" form from AI Studio's key list. */
+    public static boolean looksLikeMaskedKey(String text) {
+        if (text == null) {
+            return false;
+        }
+        String t = text.trim();
+        return (t.startsWith("AQ.") || t.startsWith("AIza")) && (t.contains("...") || t.contains("…"))
+                && findKey(t) == null;
     }
 
     /** Finds a key inside copied text (AI Studio sometimes copies it with surrounding words). */
@@ -103,23 +146,33 @@ public final class VeloGemini {
         if (text == null) {
             return null;
         }
-        int from = 0;
-        while (true) {
-            int i = text.indexOf("AIza", from);
-            if (i < 0 || i + 39 > text.length()) {
-                return null;
+        int n = text.length();
+        for (int i = 0; i < n; i++) {
+            boolean aq = text.startsWith("AQ.", i);
+            if (!aq && !text.startsWith("AIza", i)) {
+                continue;
             }
-            String cand = text.substring(i, i + 39);
-            boolean endOk = i + 39 == text.length() || !isKeyChar(text.charAt(i + 39));
-            boolean startOk = i == 0 || !isKeyChar(text.charAt(i - 1));
-            if (looksLikeKey(cand) && endOk && startOk) {
+            if (i > 0 && (isUrlSafe(text.charAt(i - 1)) || text.charAt(i - 1) == '.')) {
+                continue;
+            }
+            int end = i + (aq ? 3 : 4);
+            while (end < n && (isUrlSafe(text.charAt(end)) || (aq && text.charAt(end) == '.'))) {
+                end++;
+            }
+            if (aq) {
+                while (end > i + 3 && text.charAt(end - 1) == '.') {
+                    end--; // full stop after the key in a sentence
+                }
+            }
+            String cand = text.substring(i, end);
+            if (looksLikeKey(cand)) {
                 return cand;
             }
-            from = i + 4;
         }
+        return null;
     }
 
-    private static boolean isKeyChar(char c) {
+    private static boolean isUrlSafe(char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
     }
 
@@ -273,8 +326,17 @@ public final class VeloGemini {
     /** Message the user sees for an HTTP failure. */
     public static String friendlyError(int code, String body) {
         String[] e = parseError(body);
-        if ("API_KEY_INVALID".equals(e[1]) || (code == 400 && e[2].toLowerCase(Locale.ROOT).contains("api key"))) {
+        String msg = e[2].toLowerCase(Locale.ROOT);
+        if ("API_KEY_INVALID".equals(e[1]) || (code == 400 && msg.contains("api key"))) {
             return "Key Gemini không hợp lệ hoặc đã bị xóa. Vào Cài đặt › Trợ lý Gemini để kết nối lại.";
+        }
+        if (code == 401 || "UNAUTHENTICATED".equals(e[0]) || "ACCESS_TOKEN_TYPE_UNSUPPORTED".equals(e[1])) {
+            return "Google chưa nhận key này. Mở key trong AI Studio, bấm Copy key để chép đủ cả chuỗi AQ.… "
+                    + "(không chép bản rút gọn có dấu …) rồi kết nối lại; nếu vẫn lỗi hãy tạo key mới.";
+        }
+        if (code == 403 && ("API_KEY_SERVICE_BLOCKED".equals(e[1]) || msg.contains("are blocked"))) {
+            return "Google đã chặn loại key AIza… cũ cho Gemini API. Tạo key mới (dạng AQ.…) trong AI Studio rồi "
+                    + "kết nối lại.";
         }
         if (code == 403) {
             return "Key này chưa được phép dùng Gemini API (bị chặn hoặc chưa bật). Hãy tạo key mới trong AI Studio.";
@@ -496,7 +558,8 @@ public final class VeloGemini {
     }
 
     public static void disconnect(Context ctx) {
-        prefs(ctx).edit().remove(KEY_SEALED).remove(KEY_MODELS).remove(KEY_MODELS_AT).remove(KEY_LAST_GOOD).apply();
+        prefs(ctx).edit().remove(KEY_SEALED).remove(KEY_MODELS).remove(KEY_MODELS_AT).remove(KEY_LAST_GOOD).remove(KEY_AUTH_MODE).apply();
+        sQueryAuth = false;
         synchronized (CACHE) {
             CACHE.clear();
         }
@@ -539,6 +602,7 @@ public final class VeloGemini {
     }
 
     static String loadKey(Context ctx) {
+        sQueryAuth = "query".equals(prefs(ctx).getString(KEY_AUTH_MODE, null));
         String sealed = prefs(ctx).getString(KEY_SEALED, null);
         if (sealed == null) {
             return null;
@@ -587,19 +651,36 @@ public final class VeloGemini {
 
     /** Result of {@link #verifyAndSave}: null on success, otherwise the message to show. */
     public static String verifyAndSave(Context ctx, String apiKey) {
-        if (!looksLikeKey(apiKey)) {
-            return "Đây không phải key Gemini (key bắt đầu bằng AIza…).";
+        if (looksLikeMaskedKey(apiKey)) {
+            return "Đây là key rút gọn. Mở key trong AI Studio và bấm Copy key để chép đủ cả chuỗi.";
         }
+        if (!looksLikeKey(apiKey)) {
+            return "Đây không phải key Gemini (key bắt đầu bằng AQ.… hoặc AIza…).";
+        }
+        String key = apiKey.trim();
         HttpURLConnection c = null;
         try {
-            c = open(BASE + "models?pageSize=200", apiKey.trim());
+            boolean query = false;
+            c = open(BASE + "models?pageSize=200", key, false);
             int code = c.getResponseCode();
             String body = readAll(code < 400 ? c.getInputStream() : c.getErrorStream(), 2 * 1024 * 1024);
+            if (code == 401 || (code == 400 && isAuthKey(key))) {
+                // Some accounts' Auth keys were reported to work only as ?key=; try that before giving up.
+                c.disconnect();
+                c = open(BASE + "models?pageSize=200", key, true);
+                int qCode = c.getResponseCode();
+                if (qCode == 200) {
+                    code = 200;
+                    query = true;
+                    body = readAll(c.getInputStream(), 2 * 1024 * 1024);
+                }
+            }
             if (code != 200) {
                 return friendlyError(code, body);
             }
             List<String> models = parseModels(body);
-            saveKey(ctx, apiKey.trim());
+            saveKey(ctx, key);
+            setQueryAuth(ctx, query);
             storeModels(ctx, models);
             clearConnectPending(ctx);
             return null;
@@ -756,12 +837,47 @@ public final class VeloGemini {
     }
 
     private static HttpURLConnection open(String url, String key) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        return open(url, key, sQueryAuth);
+    }
+
+    private static HttpURLConnection open(String url, String key, boolean query) throws IOException {
+        HttpURLConnection c = connect(url, key, query);
         c.setConnectTimeout(12_000);
         c.setReadTimeout(60_000);
-        c.setRequestProperty("x-goog-api-key", key);
         c.setRequestProperty("Accept", "application/json, text/event-stream");
         return c;
+    }
+
+    /**
+     * Opens a Gemini API connection carrying the key. Both key formats ("AQ." Auth keys and legacy "AIza")
+     * go in the {@code x-goog-api-key} header, which Google documents for both; {@code query} sends it as
+     * {@code ?key=} instead (only when verification found the header refused). Never both: Google answers
+     * "Multiple authentication credentials received" to a request carrying two credentials.
+     */
+    static HttpURLConnection connect(String url, String key, boolean query) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(query ? withKeyParam(url, key) : url).openConnection();
+        if (!query) {
+            c.setRequestProperty("x-goog-api-key", key);
+        }
+        return c;
+    }
+
+    /** Request with the key in the way verification found working. */
+    static HttpURLConnection connect(String url, String key) throws IOException {
+        return connect(url, key, sQueryAuth);
+    }
+
+    static String withKeyParam(String url, String key) {
+        try {
+            return url + (url.indexOf('?') < 0 ? '?' : '&') + "key=" + java.net.URLEncoder.encode(key, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void setQueryAuth(Context ctx, boolean query) {
+        sQueryAuth = query;
+        prefs(ctx).edit().putString(KEY_AUTH_MODE, query ? "query" : "header").apply();
     }
 
     static String readAll(InputStream in, int max) throws IOException {
