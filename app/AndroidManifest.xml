@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.netease.cloudmusic">
+    package="com.velo.browser">
 
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -35,7 +36,7 @@
     </queries>
 
     <application
-        android:name="com.netease.cloudmusic.VeloApp"
+        android:name="com.velo.browser.VeloApp"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -50,7 +51,7 @@
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloBrowserActivity"
+            android:name="com.velo.browser.VeloBrowserActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:alwaysRetainTaskState="true"
@@ -99,7 +100,7 @@
         </activity>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloIncognitoActivity"
+            android:name="com.velo.browser.VeloIncognitoActivity"
             android:theme="@style/VeloIncognitoTheme"
             android:process=":incognito"
             android:exported="false"
@@ -110,7 +111,7 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloCinemaPlayerActivity"
+            android:name="com.velo.browser.VeloCinemaPlayerActivity"
             android:exported="false"
             android:screenOrientation="sensorLandscape"
             android:supportsPictureInPicture="true"
@@ -118,77 +119,77 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloReaderActivity"
+            android:name="com.velo.browser.VeloReaderActivity"
             android:exported="false"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloIncognitoReaderActivity"
+            android:name="com.velo.browser.VeloIncognitoReaderActivity"
             android:process=":incognito"
             android:exported="false"
             android:excludeFromRecents="true"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloShieldsActivity"
+            android:name="com.velo.browser.VeloShieldsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloSecureDnsActivity"
+            android:name="com.velo.browser.VeloSecureDnsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloSettingsActivity"
+            android:name="com.velo.browser.VeloSettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloDownloadsActivity"
+            android:name="com.velo.browser.VeloDownloadsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloGoogleSyncActivity"
+            android:name="com.velo.browser.VeloGoogleSyncActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloVaultActivity"
+            android:name="com.velo.browser.VeloVaultActivity"
             android:exported="false"
             android:excludeFromRecents="false"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <provider
-            android:name="com.netease.cloudmusic.VeloOtaFileProvider"
-            android:authorities="com.netease.cloudmusic.otafileprovider"
+            android:name="com.velo.browser.VeloOtaFileProvider"
+            android:authorities="com.velo.browser.otafileprovider"
             android:exported="false"
             android:grantUriPermissions="true"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloDnsConsentActivity"
+            android:name="com.velo.browser.VeloDnsConsentActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
 
         <activity
-            android:name="com.netease.cloudmusic.VeloVoiceSearchActivity"
+            android:name="com.velo.browser.VeloVoiceSearchActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
 
         <service
-            android:name="com.netease.cloudmusic.VeloMediaService"
+            android:name="com.velo.browser.VeloMediaService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
 
         <service
-            android:name="com.netease.cloudmusic.VeloDnsVpnService"
+            android:name="com.velo.browser.VeloDnsVpnService"
             android:exported="true"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>

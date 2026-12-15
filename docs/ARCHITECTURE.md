@@ -1,6 +1,6 @@
 # Kiến trúc Velo
 
-Velo là ứng dụng Android viết bằng Java thuần (không AndroidX, không thư viện ngoài), gói `com.netease.cloudmusic`.
+Velo là ứng dụng Android viết bằng Java thuần (không AndroidX, không thư viện ngoài), gói `com.velo.browser`.
 Mỗi phần nằm trong một lớp riêng; màn hình trình duyệt chỉ ghép chúng lại.
 
 ## Màn hình trình duyệt

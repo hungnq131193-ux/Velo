@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Phiên bản | 1.2.0 |
-| Mã gói | `com.netease.cloudmusic` |
+| Phiên bản | 1.2.1 |
+| Mã gói | `com.velo.browser` |
 | Android | 7.0 trở lên (API 24), nhắm tới API 35 |
 | Kích thước | ~2,1 MB |
 | Ngôn ngữ giao diện | Tiếng Việt |
@@ -19,7 +19,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 ### Giao diện và thao tác
 - **Màu thanh theo trang web:** thanh địa chỉ, thanh công cụ và thanh trạng thái chuyển màu mượt theo trang đang xem. Chữ và biểu tượng tự đổi sáng/tối cho dễ đọc, trang đã mở trước đó hiện đúng màu ngay. Bật/tắt trong Cài đặt.
 - **Ba kiểu bố cục thanh:** thanh địa chỉ ở trên + công cụ ở dưới, một thanh gộp ở trên, hoặc một thanh gộp ở dưới để dùng một tay.
-- **Tự ẩn thanh khi đọc:** cuộn xuống là thanh co lại thành ô nhỏ ghi tên trang và số tab, viền ô sáng dần theo phần trang đã đọc; vuốt lên hoặc chạm vào ô là hiện lại. Hoạt động cả với trang cuộn trong khung riêng.
+- **Tự ẩn thanh khi đọc & Đảo động phát nền:** cuộn xuống là thanh co lại thành ô nhỏ ghi tên trang và số tab, viền ô sáng dần theo phần trang đã đọc; vuốt lên hoặc chạm vào ô là hiện lại. Khi video/nhạc hoặc Đọc to trang đang chạy mà chuyển sang tab khác, đảo biến thành viên phát nền có sóng âm và thời gian (`▶ 03:12`): chạm để dừng / tua / đổi tốc độ hoặc quay về tab đang phát, vuốt ngang để tắt.
 - **Thanh địa chỉ Capsule:** biểu tượng trang, tên miền gọn, chấm vị trí tab, viền sáng theo tiến trình tải và nút đôi [số tab | +]. Giữ + để mở tab ẩn danh, link vừa sao chép hoặc nhân bản tab; giữ ô địa chỉ để xem lịch sử của tab.
 - **Vuốt thanh để đổi tab** theo kiểu băng chuyền: trang chạy theo ngón tay, thấy trước tab bên cạnh. Vuốt lên (hoặc xuống với thanh trên) để mở dải tab và rê chọn. Hoàn tác đóng tab trong 5 giây, mở liên kết trong tab nền.
 - **Ánh sáng hành động:** viền thanh địa chỉ sáng theo nhịp gõ, tia tải trang kiểu laser, mép màn hình sáng khi vuốt đổi tab, lõi sáng khi kéo làm mới, ánh sáng trên trang chủ nghiêng theo ngón tay. Chỉ chạy khi có thao tác, bật/tắt trong Cài đặt.
@@ -34,12 +34,12 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 
 ### Trợ lý Gemini và đọc to
 - **Hỏi Gemini** (menu ⋮): tóm tắt trang, hỏi đáp về nội dung trang, tóm tắt video YouTube kèm mốc thời gian bấm để tua. Khung chat luôn nằm trên bàn phím. Dùng key Gemini miễn phí của bạn (`aistudio.google.com`), lưu mã hoá trên máy; không chạy trong ẩn danh và trên trang ngân hàng/đăng nhập.
-- **Đọc to trang** (menu ⋮) hoặc trong Chế độ đọc: giọng Gemini miền Bắc (Nữ Bắc / Nam Bắc) và phát âm bản xứ tiếng các nước khi đã kết nối key; khi chọn giọng Google, chưa có key hoặc hết lượt Gemini thì đọc bằng **Google TTS tự nhiên miễn phí không giới hạn** (ưu tiên giọng mạng WaveNet/Neural2 trên máy kèm bộ đọc Google Neural 3 máy chủ dự phòng cho hơn 50 ngôn ngữ, chuẩn hoá chữ viết tắt tiếng Việt và ngắt nghỉ đúng nhịp dấu phẩy, hết câu, chuyển đoạn; tốc độ 1× bằng nhịp nói tự nhiên của người), mất mạng hoặc ẩn danh/ngân hàng thì tự chuyển giọng ngoại tuyến trên máy. Thanh điều khiển nhỏ có tạm dừng, tốc độ, đổi giọng.
+- **Đọc to trang** (menu ⋮) hoặc trong Chế độ đọc: giọng Gemini miền Bắc (Nữ Bắc / Nam Bắc) và phát âm bản xứ tiếng các nước khi đã kết nối key; khi chọn giọng Google, chưa có key hoặc hết lượt Gemini thì đọc bằng **Google TTS tự nhiên miễn phí không giới hạn** (ưu tiên giọng mạng WaveNet/Neural2 trên máy kèm bộ đọc Google Neural 3 máy chủ dự phòng cho hơn 50 ngôn ngữ, chuẩn hoá chữ viết tắt tiếng Việt và ngắt nghỉ đúng nhịp dấu phẩy, hết câu, chuyển đoạn; tốc độ 1× bằng nhịp nói tự nhiên của người), mất mạng hoặc ẩn danh/ngân hàng thì tự chuyển giọng ngoại tuyến trên máy. Câu và từ đang đọc được tô sáng kiểu karaoke và trang tự cuộn mềm theo giọng đọc; chuyển sang tab khác vẫn đọc tiếp qua đảo động.
 
 ### Video và âm nhạc
 - **Trình phát video toàn màn hình của Velo**, áp dụng cho mọi trang, kể cả YouTube và trình phát nhúng:
-  - bộ điều khiển riêng: quay lại, tên video, tải video, xem nổi; lùi 10 giây / phát / tới 10 giây; thời điểm hiện tại, thanh tua và độ dài; khóa màn hình, tốc độ 0,25×–2×, vừa / lấp đầy / kéo giãn khung hình, xoay;
-  - vuốt ngang để tua, một viên hiển thị gọn giữa màn hình cho biết khoảng tua và thời điểm sẽ tới trên độ dài (`+30 giây  05:23 / 20:10`), chữ số không nhảy bề rộng;
+  - bộ điều khiển riêng: quay lại, tên video, tải video, xem nổi; lùi 10 giây / phát / tới 10 giây; thời điểm hiện tại, thanh tua (kèm dải sóng đoạn xem lại nhiều trên YouTube) và độ dài; khóa màn hình, tốc độ 0,25×–2×, vừa / lấp đầy / kéo giãn khung hình, xoay;
+  - kéo thanh tua hoặc vuốt ngang để tua: hiện khung ảnh xem trước của thời điểm sẽ tới ngay phía trên viên hiển thị gọn (`+30 giây  05:23 / 20:10`), chữ số không nhảy bề rộng;
   - vuốt dọc nửa trái để chỉnh độ sáng, nửa phải để chỉnh âm lượng;
   - chạm 2 lần hai bên để lùi/tới 10 giây (cộng dồn), ở giữa để phát/tạm dừng; nhấn giữ để xem 2×; chụm hai ngón để lấp đầy màn hình;
   - có nút chuyển sang điều khiển gốc của trang khi cần (nút riêng của trang được ẩn kể cả với trình phát lạ, giữ phụ đề); video dọc tự mở màn hình dọc;
@@ -49,7 +49,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
 - **Thanh điều khiển nổi** cho video trên trang và trong khung nhúng: tốc độ, tải về, toàn màn hình. Nhấn giữ để xem 2×.
 - **Xem tiếp:** trang chủ có hàng thẻ video đang xem dở (tên, thời gian còn lại, thanh tiến độ). Chạm để xem tiếp, YouTube mở đúng giây đã dừng; giữ để bỏ khỏi danh sách. Không ghi ở tab ẩn danh.
 - **Màn hình không tự tắt** khi đang xem video có tiếng; tạm dừng hoặc chuyển tab thì tắt như bình thường.
-- **Âm thanh:** hẹn giờ tắt (15/30/60 phút hoặc hết bài), tốc độ phát, khuếch đại âm lượng tới 150% có chống rè, chế độ chỉ nghe tiếng.
+- **Âm thanh & Chỉnh âm XDPER DSP:** bàn chỉnh âm DSP 10 dải (`20 Hz – 16 kHz`), nén âm trầm ảo đa dải (MBC `< 120 Hz`), chống vỡ tiếng Limiter `-2 dB`, 9 chế độ sẵn (`Bass mạnh`, `B&W`, `Hi-Res`, `Giọng hát`, `3D Vòm`, `Game`, `Phim`, `Ngủ ngon`, `Tùy chỉnh`), hiệu ứng vòm 3D, thích ứng âm trầm theo âm lượng và hồ sơ loa `K90PM` / `K100PM` (tự động nhả khi rời ứng dụng không phát media); kèm hẹn giờ tắt (15/30/60 phút hoặc hết bài), tốc độ phát, khuếch đại âm lượng tới 150% và chế độ chỉ nghe tiếng.
 
 ### Tải xuống
 - Trình tải riêng của Velo: tệp lớn tải song song 4–8 luồng, đứt mạng thì tải tiếp từ chỗ dừng. Có thông báo tiến độ và tốc độ.
@@ -62,6 +62,7 @@ Tải bản mới nhất ở mục **[Releases](../../releases/latest)**. Các b
   - Ẩn khung quảng cáo trên trang.
   - Chặn mã đào coin và mã chống chặn quảng cáo.
 - **Chặn cửa sổ bật lên** và **chặn trang tự nhảy** sang web hoặc ứng dụng khác.
+- **Mở liên kết bằng ứng dụng:** bấm link của trang có ứng dụng trên máy (Shopee, TikTok, Facebook...) sẽ mở thẳng ứng dụng đó; menu trang có nút "Mở trong [ứng dụng]", tắt/bật trong Cài đặt.
 - **DNS bảo mật (DoH)** chỉ chạy khi Velo đang mở, có nút kiểm tra đường DNS thật.
 - **Tab ẩn danh** chạy trên tiến trình riêng, tách hẳn cookie và dữ liệu.
 - **Kho mật khẩu mã hóa:**
@@ -152,8 +153,8 @@ Nếu chưa có secret, CI vẫn build và kiểm định nhưng không phát h�
 ```
 app/
   AndroidManifest.xml
-  src/com/netease/cloudmusic/   mã Java (mỗi tính năng một lớp riêng)
-  test/com/netease/cloudmusic/  test JVM (chạy bằng java -ea, không cần máy ảo)
+  src/com/velo/browser/   mã Java (mỗi tính năng một lớp riêng)
+  test/com/velo/browser/  test JVM (chạy bằng java -ea, không cần máy ảo)
   res/                          tài nguyên giao diện, biểu tượng
   assets/                       bộ lọc quảng cáo, logo chữ VELO (SVG)
 docs/ARCHITECTURE.md            sơ đồ các phần và quy tắc khi thêm tính năng

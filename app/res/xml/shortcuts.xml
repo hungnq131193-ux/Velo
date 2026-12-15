@@ -8,8 +8,8 @@
         android:shortcutLongLabel="@string/shortcut_youtube">
         <intent
             android:action="android.intent.action.VIEW"
-            android:targetPackage="com.netease.cloudmusic"
-            android:targetClass="com.netease.cloudmusic.VeloBrowserActivity"
+            android:targetPackage="com.velo.browser"
+            android:targetClass="com.velo.browser.VeloBrowserActivity"
             android:data="https://m.youtube.com/"/>
     </shortcut>
 </shortcuts>

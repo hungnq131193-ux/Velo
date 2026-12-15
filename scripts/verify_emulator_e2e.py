@@ -205,7 +205,7 @@ def find_pip_window_bounds():
     win_dump = adb("shell", "dumpsys", "window", "windows")
     blocks = win_dump.split("Window #")
     for blk in blocks:
-        if "com.netease.cloudmusic/com.netease.cloudmusic.VeloBrowserActivity" not in blk:
+        if "com.velo.browser/com.velo.browser.VeloBrowserActivity" not in blk:
             continue
         if "windowingMode=2" not in blk and "inPictureInPicture" not in blk and "Pinned" not in blk and "pinned" not in blk:
             continue
@@ -241,11 +241,11 @@ def main():
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP", check=False)
     adb("shell", "wm", "dismiss-keyguard", check=False)
     adb("logcat", "-c", check=False)
-    adb("uninstall", "com.netease.cloudmusic", check=False)
+    adb("uninstall", "com.velo.browser", check=False)
     adb("install", "-r", apk)
 
     print("[E2E 2/5] Launching VeloBrowserActivity & verifying NTP + Top Toolbar...", flush=True)
-    adb("shell", "am", "start", "-W", "-n", "com.netease.cloudmusic/.VeloBrowserActivity")
+    adb("shell", "am", "start", "-W", "-n", "com.velo.browser/.VeloBrowserActivity")
     time.sleep(1.5)
     with open("/tmp/velo_103_ntp.png", "wb") as f:
         f.write(adb("exec-out", "screencap", "-p", binary=True))
@@ -305,7 +305,7 @@ def main():
             "-d",
             f"http://127.0.0.1:{port}/pip_test.html",
             "-n",
-            "com.netease.cloudmusic/.VeloBrowserActivity",
+            "com.velo.browser/.VeloBrowserActivity",
         )
         page_xml = None
         for attempt in range(6):
@@ -329,7 +329,7 @@ def main():
         print("   [4A PASS] Pressing Home on inline non-fullscreen video did NOT enter PiP (0% webpage PiP)")
 
         # Re-open Velo to the video tab, tap ENTER FULLSCREEN VIDEO, then press HOME -> MUST enter pure video PiP!
-        adb("shell", "am", "start", "-n", "com.netease.cloudmusic/.VeloBrowserActivity")
+        adb("shell", "am", "start", "-n", "com.velo.browser/.VeloBrowserActivity")
         time.sleep(1.5)
         fs_xml = dump_ui_xml()
         fs_node = find_node(fs_xml, text="ENTER FULLSCREEN VIDEO") or find_node(fs_xml, desc="ENTER_FULLSCREEN_BTN")
@@ -403,7 +403,7 @@ def main():
 
     print("[E2E 5/5] Checking crash logcat buffer...", flush=True)
     crash_log = adb("logcat", "-b", "crash", "-d", check=False)
-    assert "com.netease.cloudmusic" not in crash_log, f"Crash detected in logcat:\n{crash_log}"
+    assert "com.velo.browser" not in crash_log, f"Crash detected in logcat:\n{crash_log}"
     print("[E2E 4/5 & 5/5 PASS] Zero crashes & 100% True Video-Only PiP pixel-verified!")
     print("EMULATOR_E2E_UI_AND_VIDEO_ONLY_PIP_PASSED")
 

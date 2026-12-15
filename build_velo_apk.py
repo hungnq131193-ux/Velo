@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Pure Native Android Build Pipeline for Velo Browser (`com.netease.cloudmusic`):
+Pure Native Android Build Pipeline for Velo Browser (`com.velo.browser`):
 1. Runs all 9 pure-Java & Android-API unit test suites.
 2. Ensures unified launcher icons across all 5 mipmap densities + adaptive v26.
 3. Compiles Android resources (`aapt2 compile`) & links `AndroidManifest.xml` (`aapt2 link`)
@@ -152,7 +152,7 @@ def main():
     run([sys.executable, "-B", "scripts/generate_launcher_icons.py"])
 
     app_sources = sorted(glob.glob("app/src/**/*.java", recursive=True))
-    test_sources = sorted(glob.glob("app/test/com/netease/cloudmusic/*Test.java"))
+    test_sources = sorted(glob.glob("app/test/com/velo/browser/*Test.java"))
     assert len(test_sources) >= 9, f"Expected >= 9 unit test suites, found {len(test_sources)}"
 
     run(
@@ -174,7 +174,7 @@ def main():
     )
     cp = test_cls + os.pathsep + android_jar
     for ts in test_sources:
-        cls_name = "com.netease.cloudmusic." + os.path.splitext(os.path.basename(ts))[0]
+        cls_name = "com.velo.browser." + os.path.splitext(os.path.basename(ts))[0]
         run(["java", "-ea", "-cp", cp, cls_name])
 
     print(f"[2/5] Compiling resources & linking AndroidManifest (v{version}, code={version_code}, minSdk=24)...", flush=True)

@@ -57,12 +57,12 @@ def main():
 
     # Gate 2: Package identity, exact VERSION sync, and minSdkVersion == 24 matching d8 --min-api 24
     badging = subprocess.check_output([aapt2, "dump", "badging", apk], text=True)
-    assert "name='com.netease.cloudmusic'" in badging, badging[:400]
+    assert "name='com.velo.browser'" in badging, badging[:400]
     assert f"versionName='{version}'" in badging, f"versionName mismatch in badging:\n{badging[:400]}"
     assert f"versionCode='{expected_vcode}'" in badging, f"versionCode mismatch in badging:\n{badging[:400]}"
     assert ("minSdkVersion:'24'" in badging or "sdkVersion:'24'" in badging), f"minSdkVersion must be 24:\n{badging[:400]}"
     assert "application-label:'Velo'" in badging, f"Label must be Velo:\n{badging[:400]}"
-    print(f"[Gate 2/8 PASS] Identity & version synced: com.netease.cloudmusic v{version} (code={expected_vcode}, minSdk=24)")
+    print(f"[Gate 2/8 PASS] Identity & version synced: com.velo.browser v{version} (code={expected_vcode}, minSdk=24)")
 
     # Gate 3: Pure native lightweight footprint (< 5.00 MB hard requirement, zero legacy/Firebase/Kotlin bloat)
     size_mb = os.path.getsize(apk) / (1024 * 1024)
@@ -137,7 +137,7 @@ def main():
     print(f"[Gate 6/8 PASS] Pure classes.dex (magic={dex_magic[4:7].decode()}) & Shields ({shields_sz // 1024} KB) verified")
 
     # Gate 7: Source code hygiene — 0 swallowed catch(Throwable ignored), 0 empty catch, 0 emojis, 0 innerHTML
-    java_files = sorted(glob.glob("app/src/com/netease/cloudmusic/*.java"))
+    java_files = sorted(glob.glob("app/src/com/velo/browser/*.java"))
     assert len(java_files) >= 20, f"Expected >= 20 Java sources, found {len(java_files)}"
     swallowed_re = re.compile(r"catch\s*\([^)]*\bignored\b[^)]*\)")
     empty_catch_re = re.compile(r"catch\s*\([^)]+\)\s*\{\s*\}")
