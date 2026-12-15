@@ -74,6 +74,13 @@ public final class VeloIcons {
     public static final String ROTATE = VeloVideoGlyphs.ROTATE;
     public static final String EXTERNAL = VeloVideoGlyphs.EXTERNAL;
     /** 1.1.8 Gemini sparkle and send arrow. */
+    /** 1.2.3 Trợ lý Velo: a sparkle with a small companion star. */
+    /** 1.2.3 assistant actions: handset, chat bubble, camera. */
+    public static final String PHONE = "M6.6 3.6h2.9l1.4 4.1-2 1.4a11.4 11.4 0 0 0 6 6l1.4-2 4.1 1.4v2.9c0 .9-.7 1.6-1.6 1.6A15.6 15.6 0 0 1 5 5.2c0-.9.7-1.6 1.6-1.6z";
+    public static final String MESSAGE = "M4.6 5.2h14.8c.7 0 1.2.5 1.2 1.2v9c0 .7-.5 1.2-1.2 1.2H10l-4.4 3.4v-3.4h-1c-.7 0-1.2-.5-1.2-1.2v-9c0-.7.5-1.2 1.2-1.2zM8 10.8h8M8 13.4h5";
+    public static final String CAMERA = "M4.4 7.6h3.2l1.6-2.2h5.6l1.6 2.2h3.2c.7 0 1.2.5 1.2 1.2v9c0 .7-.5 1.2-1.2 1.2H4.4c-.7 0-1.2-.5-1.2-1.2v-9c0-.7.5-1.2 1.2-1.2zM12 9.8a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8z";
+    public static final String ASSISTANT = "M10.5 3C11 7.6 13 9.5 17.5 10 13 10.5 11 12.4 10.5 17 10 12.4 8 10.5 3.5 10 8 9.5 10 7.6 10.5 3z"
+            + "M18 14.6C18.2 16.8 19 17.6 21.2 17.8 19 18 18.2 18.8 18 21 17.8 18.8 17 18 14.8 17.8 17 17.6 17.8 16.8 18 14.6z";
     public static final String SPARK = "M12 3.2C12.6 8.3 15.7 11.4 20.8 12 15.7 12.6 12.6 15.7 12 20.8 11.4 15.7 8.3 12.6 3.2 12 8.3 11.4 11.4 8.3 12 3.2z";
     /** 1.1.8: page with sound waves ("Đọc to trang"). */
     public static final String READ_ALOUD = "M4.5 4.5h8.5v15H4.5zM7.3 8.6h3M7.3 12h3M7.3 15.4h2M16 9.4a3.8 3.8 0 0 1 0 5.2M18.6 6.8a7.4 7.4 0 0 1 0 10.4";
@@ -153,6 +160,10 @@ public final class VeloIcons {
         m.put("SEND", SEND);
         m.put("READ_ALOUD", READ_ALOUD);
         m.put("EQ", EQ);
+        m.put("ASSISTANT", ASSISTANT);
+        m.put("PHONE", PHONE);
+        m.put("MESSAGE", MESSAGE);
+        m.put("CAMERA", CAMERA);
         return Collections.unmodifiableMap(m);
     }
 

@@ -132,6 +132,7 @@ public final class VeloSpeech {
         /** 1.2.1 F3: exact clause-by-clause timestamps measured from MP3 frames or WAV PCM pauses. */
         volatile ChunkTimeline timeline;
         volatile byte[] audio;
+        volatile boolean singleFemaleFallback;
         volatile boolean failed;
 
         Chunk(int item, String text) {
@@ -210,6 +211,7 @@ public final class VeloSpeech {
     };
     private boolean male;
     private float speed = 1f;
+    private float pitch = 1f;
     private String pageLang = "vi";
     private boolean gemini;
     private boolean googleFree;
@@ -895,7 +897,12 @@ public final class VeloSpeech {
 
     public void speak(List<String> items, int startIndex, String language, boolean maleVoice, float rate,
                       boolean neural) {
-        speak(items, startIndex, language, maleVoice, rate, neural, true);
+        speak(items, startIndex, language, maleVoice, rate, 1f, neural, true);
+    }
+
+    public void speak(List<String> items, int startIndex, String language, boolean maleVoice, float rate,
+                      boolean neural, boolean allowNetwork) {
+        speak(items, startIndex, language, maleVoice, rate, 1f, neural, allowNetwork);
     }
 
     /**
@@ -903,7 +910,7 @@ public final class VeloSpeech {
      * {@code allowNetwork} is false on incognito / sensitive pages so their text never leaves the phone.
      */
     public void speak(List<String> items, int startIndex, String language, boolean maleVoice, float rate,
-                      boolean neural, boolean allowNetwork) {
+                      float voicePitch, boolean neural, boolean allowNetwork) {
         stopInternal();
         session++;
         paused = false;
@@ -913,6 +920,7 @@ public final class VeloSpeech {
         pageLang = language == null || language.trim().isEmpty() ? "" : language.trim();
         male = maleVoice;
         speed = rate <= 0f ? 1f : rate;
+        pitch = voicePitch <= 0f ? 1f : Math.max(0.65f, Math.min(1.45f, voicePitch));
         failNotice = null;
         if (!allowNetwork) {
             gemini = false;
@@ -983,9 +991,11 @@ public final class VeloSpeech {
                 int pi = playIndex;
                 Chunk c = pi >= 0 && pi < chunks.size() ? chunks.get(pi) : null;
                 float sp = playbackSpeed(speed, c != null ? c.tempo : 1f);
-                if (Math.abs(sp - 1f) > 0.01f) {
-                    // paused before it began: the tempo was never applied (setting it also starts it)
-                    player.setPlaybackParams(player.getPlaybackParams().setSpeed(sp).setPitch(1f));
+                float mpPitch = (c != null && c.singleFemaleFallback)
+                        ? (male ? Math.min(0.80f, pitch) : pitch) : 1f;
+                if (Math.abs(sp - 1f) > 0.01f || Math.abs(mpPitch - 1f) > 0.01f) {
+                    // paused before it began: the tempo/pitch was never applied (setting it also starts it)
+                    player.setPlaybackParams(player.getPlaybackParams().setSpeed(sp).setPitch(mpPitch));
                 } else {
                     player.start();
                 }
@@ -1168,6 +1178,7 @@ public final class VeloSpeech {
             return wavenet;
         }
         c.tempo = VeloGoogleTts.NATURAL_TEMPO;
+        c.singleFemaleFallback = true;
         VeloGoogleTts.TimedMp3 timed = VeloGoogleTts.synthesizeTimed(
                 c.text, c.charStart, c.lang, c.paragraphEnd, cancel);
         if (timed.charStart.length > 0) {
@@ -1198,13 +1209,17 @@ public final class VeloSpeech {
             return new byte[0];
         }
         List<String[]> segs = VeloLang.segments(norm, c.lang, 4);
-        if (segs.size() != 1) {
-            return null; // multi-language code-switched paragraphs use VeloGoogleTts per-phrase voices
+        boolean viMixedLatin = "vi".equals(c.lang) && allLatinOrVi(segs);
+        if (segs.size() != 1 && !viMixedLatin) {
+            return null; // multi-script paragraphs use VeloGoogleTts per-phrase voices
         }
         TextToSpeech engine = ensureNetTts(cancel);
         if (engine == null) {
             return null;
         }
+        String synthLang = viMixedLatin ? "vi" : segs.get(0)[0];
+        String synthText = viMixedLatin ? norm : segs.get(0)[1];
+        Locale targetLoc = VeloLang.localeFor(synthLang);
         String id = "gwn_" + netSeq.incrementAndGet();
         java.io.File out = new java.io.File(app.getCacheDir(), "velo_" + id + ".wav");
         java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
@@ -1214,7 +1229,12 @@ public final class VeloSpeech {
                 if (released || netTts != engine) {
                     return null;
                 }
-                Voice v = pickNetworkVoice(engine, VeloLang.localeFor(segs.get(0)[0]), maleVoice);
+                boolean useNetFeature = true;
+                Voice v = pickNetworkVoice(engine, targetLoc, maleVoice);
+                if (v == null) {
+                    v = pickLocalGoogleVoice(engine, targetLoc, maleVoice);
+                    useNetFeature = false;
+                }
                 if (v == null) {
                     return null;
                 }
@@ -1222,9 +1242,12 @@ public final class VeloSpeech {
                     return null;
                 }
                 android.os.Bundle params = new android.os.Bundle();
-                params.putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "true");
+                if (useNetFeature) {
+                    params.putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "true");
+                }
+                engine.setPitch(pitch);
                 engine.setSpeechRate(NET_SPEECH_RATE);
-                if (engine.synthesizeToFile(segs.get(0)[1], params, out, id) != TextToSpeech.SUCCESS) {
+                if (engine.synthesizeToFile(synthText, params, out, id) != TextToSpeech.SUCCESS) {
                     netTtsUnavailable = true;
                     return null;
                 }
@@ -1386,6 +1409,50 @@ public final class VeloSpeech {
         });
     }
 
+    private static boolean allLatinOrVi(List<String[]> segs) {
+        if (segs == null || segs.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < segs.size(); i++) {
+            String l = segs.get(i)[0];
+            if (!"vi".equals(l) && !"en".equals(l)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Voice pickLocalGoogleVoice(TextToSpeech engine, Locale loc, boolean wantMale) {
+        java.util.Set<Voice> all;
+        try {
+            all = engine.getVoices();
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (all == null) {
+            return null;
+        }
+        Voice best = null;
+        int bestScore = Integer.MIN_VALUE;
+        for (Voice v : all) {
+            Locale vl = v.getLocale();
+            if (vl == null || !vl.getLanguage().equals(loc.getLanguage()) || v.isNetworkConnectionRequired()) {
+                continue;
+            }
+            java.util.Set<String> f = v.getFeatures();
+            if (f != null && f.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
+                continue;
+            }
+            int score = voiceScore(vl.getCountry(), loc.getCountry(), v.getQuality(), v.getLatency(),
+                    v.getName(), wantMale);
+            if (score > bestScore) {
+                bestScore = score;
+                best = v;
+            }
+        }
+        return best;
+    }
+
     private static Voice pickNetworkVoice(TextToSpeech engine, Locale loc, boolean wantMale) {
         java.util.Set<Voice> all;
         try {
@@ -1443,10 +1510,10 @@ public final class VeloSpeech {
         }
         if (low.contains("-x-vic") || low.contains("-x-vie") || low.contains("-x-sfg")
                 || low.contains("-x-tpf") || low.contains("female")) {
-            score += 250 + (!wantMale ? 120 : 0) + (low.contains("-x-vic") && !wantMale ? 40 : 0);
+            score += (!wantMale ? 900 : -350) + (low.contains("-x-vic") && !wantMale ? 40 : 0);
         } else if (low.contains("-x-vid") || low.contains("-x-vif") || low.contains("-x-iom")
                 || low.contains("male")) {
-            score += 250 + (wantMale ? 120 : 0) + (low.contains("-x-vid") && wantMale ? 40 : 0);
+            score += (wantMale ? 900 : -350) + (low.contains("-x-vid") && wantMale ? 40 : 0);
         }
         return score;
     }
@@ -1597,10 +1664,10 @@ public final class VeloSpeech {
         if (!paused) {
             try {
                 float sp = playbackSpeed(speed, c.tempo);
-                if (Math.abs(sp - 1f) > 0.01f) {
-                    // recorded audio comes at its own pace: the player sets the tempo, pitch unchanged
-                    // (setting it also starts it)
-                    m.setPlaybackParams(m.getPlaybackParams().setSpeed(sp).setPitch(1f));
+                float mpPitch = c.singleFemaleFallback ? (male ? Math.min(0.80f, pitch) : pitch) : 1f;
+                if (Math.abs(sp - 1f) > 0.01f || Math.abs(mpPitch - 1f) > 0.01f) {
+                    // recorded audio comes at its own pace; single-female fallback also shifts pitch for persona
+                    m.setPlaybackParams(m.getPlaybackParams().setSpeed(sp).setPitch(mpPitch));
                 }
                 m.start();
                 if (karaokeEnabled) {
@@ -1679,6 +1746,7 @@ public final class VeloSpeech {
                     return;
                 }
                 try {
+                    tts.setPitch(pitch);
                     tts.setSpeechRate(speed);
                 } catch (RuntimeException e) {
                     VeloLog.w(TAG, "rate", e);
@@ -1776,7 +1844,8 @@ public final class VeloSpeech {
             if (f != null && f.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) {
                 continue;
             }
-            int score = voiceScore(vl.getCountry(), loc.getCountry(), v.getQuality(), v.getLatency(), v.getName());
+            int score = voiceScore(vl.getCountry(), loc.getCountry(), v.getQuality(), v.getLatency(),
+                    v.getName(), male);
             if (score > bestScore) {
                 bestScore = score;
                 best = v;
@@ -1799,6 +1868,22 @@ public final class VeloSpeech {
                 score -= 50; // "vi-VN-language" style alias of the default voice
             } else if (low.contains("-x-gft")) {
                 score -= 40; // prefer newer vic/vid/vie/vif voices over legacy gft when installed
+            }
+        }
+        return score;
+    }
+
+    /** Ranking of installed voices honoring Female / Male voice selection across Google & OEM neural packs. */
+    static int voiceScore(String country, String wantCountry, int quality, int latency, String name, boolean wantMale) {
+        int score = voiceScore(country, wantCountry, quality, latency, name);
+        if (name != null) {
+            String low = name.toLowerCase(Locale.ROOT);
+            if (low.contains("-x-vic") || low.contains("-x-vie") || low.contains("-x-sfg")
+                    || low.contains("-x-tpf") || low.contains("female")) {
+                score += (!wantMale ? 900 : -350) + (low.contains("-x-vic") && !wantMale ? 40 : 0);
+            } else if (low.contains("-x-vid") || low.contains("-x-vif") || low.contains("-x-iom")
+                    || low.contains("male")) {
+                score += (wantMale ? 900 : -350) + (low.contains("-x-vid") && wantMale ? 40 : 0);
             }
         }
         return score;

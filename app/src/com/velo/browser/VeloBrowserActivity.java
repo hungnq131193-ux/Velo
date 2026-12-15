@@ -842,6 +842,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
 
             @Override
+            public void onOpenAssistant() {
+                VeloAssistantActivity.launch(VeloBrowserActivity.this, true);
+            }
+
+            @Override
             public void onOpenUrl(String url) {
                 openUrlInCurrentTab(url);
             }
@@ -3789,6 +3794,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             if (!pipResumeTasks.isEmpty()) {
                 cancelKeepPlayingAfterPip();
             }
+            if (!isInPipCompat()) {
+                BrowserTab t0 = activeTab();
+                if (t0 != null && t0.webView != null) {
+                    FullscreenVideoLayer.cancelKeepPlayingAfterExit(t0.webView);
+                }
+            }
             if (mediaIslandDeck != null && mediaIslandDeck.getParent() == rootStack
                     && !isTouchOnView(mediaIslandDeck, ev) && !isTouchOnView(readingIsland, ev)) {
                 dropMediaIslandDeck();
@@ -4594,6 +4605,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             case OverflowMenu.ACTION_GEMINI:
                 openGemini();
                 break;
+            case OverflowMenu.ACTION_ASSISTANT:
+                if (isIncognitoMode()) {
+                    Toast.makeText(this, "Trợ lý Velo không dùng trong tab ẩn danh", Toast.LENGTH_SHORT).show();
+                } else {
+                    VeloAssistantActivity.launch(this, false);
+                }
+                break;
             case OverflowMenu.ACTION_READ_ALOUD:
                 readPageAloud();
                 break;
@@ -4670,6 +4688,63 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
         });
     }
+
+    /** 1.2.3: what the Velo assistant may do with this window (never in incognito). */
+    private final VeloAssistantActivity.Browser assistantBridge = new VeloAssistantActivity.Browser() {
+        @Override
+        public void currentPage(final VeloAssistantActivity.PageCallback cb) {
+            final BrowserTab cur = activeTab();
+            if (isFinishing() || isIncognitoMode() || cur == null || cur.isNtp() || cur.webView == null
+                    || TextUtils.isEmpty(cur.url) || VeloGemini.isSensitive(cur.url)) {
+                cb.onPage(null);
+                return;
+            }
+            final String url = cur.url;
+            final String vid = VeloYoutubeExtractor.extractVideoId(url);
+            final String ytUrl = vid != null ? "https://www.youtube.com/watch?v=" + vid : null;
+            final WebView wv = cur.webView;
+            wv.evaluateJavascript(VeloReader.EXTRACT_JS, new ValueCallback<String>() {
+                @Override
+                public void onReceiveValue(String value) {
+                    VeloReader.Article a = VeloReader.parse(value);
+                    if (a != null && a.textChars() >= VeloReader.MIN_CHARS) {
+                        cb.onPage(new VeloGeminiSheet.Page(cur.title, url, articleText(a), ytUrl));
+                        return;
+                    }
+                    wv.evaluateJavascript(GEMINI_TEXT_JS, new ValueCallback<String>() {
+                        @Override
+                        public void onReceiveValue(String raw) {
+                            Object o = MiniJson.parse(raw);
+                            cb.onPage(new VeloGeminiSheet.Page(cur.title, url, o instanceof String ? (String) o : "", ytUrl));
+                        }
+                    });
+                }
+            });
+        }
+
+        @Override
+        public void newTab() {
+            if (!isFinishing()) {
+                createNewTab(UrlClassifier.NTP_URL, true);
+            }
+        }
+
+        @Override
+        public void readPageAloud() {
+            if (!isFinishing()) {
+                VeloBrowserActivity.this.readPageAloud();
+            }
+        }
+
+        @Override
+        public void seekVideoTo(int seconds) {
+            BrowserTab tab = activeTab();
+            if (tab != null && tab.webView != null) {
+                tab.webView.evaluateJavascript("(function(){var v=document.querySelector('video');"
+                        + "if(v){v.currentTime=" + Math.max(0, seconds) + ";v.play&&v.play();}})()", null);
+            }
+        }
+    };
 
     /** 1.1.8: reads the page in the tab aloud with a small floating player (no reader screen). */
     private void readPageAloud() {
@@ -5842,11 +5917,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     viewportContainer.setPadding(0, 0, 0, 0);
                     if (tab.webView != null) {
                         tab.webView.onResume();
-                        VeloVideoBridge.armPipTransition(tab.webView, true);
                         tab.webView.evaluateJavascript(
                                 "if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(true,true);", null);
-                        VeloVideoBridge.ensurePipPlaybackResumed(tab.webView);
                         if (fsWasPlaying) {
+                            VeloVideoBridge.armPipTransition(tab.webView, true);
+                            VeloVideoBridge.ensurePipPlaybackResumed(tab.webView);
                             // 1.2.0: the site left fullscreen (and often paused) while PiP opened; the
                             // page script cannot reach a video in a site's iframe, Velo's frame relay can.
                             FullscreenVideoLayer.keepPlayingAfterExit(tab.webView);
@@ -7466,10 +7541,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             if (fullscreenVideoContainer != null) {
                 fullscreenVideoContainer.noteLeaving();
             }
+            boolean fsPlaying = fullscreenVideoContainer != null && fullscreenVideoContainer.wasPlayingForPip();
             // Android 12-16 Gesture-Swipe-Home starts onPause BEFORE onUserLeaveHint/onPictureInPictureModeChanged!
-            // Arm PiP session & JS playback guard immediately so WebView/video stays alive across the gesture.
-            pipSessionFromFullscreen = true;
-            if (cur != null && cur.webView != null) {
+            // Arm PiP session & JS playback guard only when the video was actually playing.
+            pipSessionFromFullscreen = fsPlaying;
+            if (fsPlaying && cur != null && cur.webView != null) {
                 VeloVideoBridge.armPipTransition(cur.webView, true);
             }
             return;
@@ -7546,6 +7622,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     @Override
     protected void onResume() {
+        if (!isIncognitoMode()) {
+            VeloAssistantActivity.attachBrowser(assistantBridge);
+        }
         activityResumed = true;
         activityStopped = false;
         justLeftPip = false;
@@ -7595,18 +7674,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (cur != null && cur.webView != null && !cur.isNtp()) {
             cur.webView.onResume();
         }
+        if (!isInPipCompat()) {
+            disarmPipGuardsInWebViews();
+        }
         if (!isInPipCompat() && activeCustomVideoView == null) {
             if (releaseOrientationInPip) {
                 releaseOrientationInPip = false;
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
-            }
-            if (pipSessionFromFullscreen) {
-                pipSessionFromFullscreen = false;
-                if (cur != null && cur.webView != null) {
-                    VeloVideoBridge.armPipTransition(cur.webView, false);
-                    cur.webView.evaluateJavascript(
-                            "if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(false,false);", null);
-                }
             }
             restoreBrowserBars();
             refreshIslandVisibility();
@@ -7614,6 +7688,23 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             // 1.2.0: PiP closed with X (or Home) and the app opened again: still in the player
             fullscreenVideoContainer.setPipMode(false);
             reapplyFullscreenVideoChrome();
+        }
+    }
+
+    /** Clears any stuck JS PiP hold/guard or post-exit auto-play timer when back in foreground browser mode. */
+    private void disarmPipGuardsInWebViews() {
+        pipSessionFromFullscreen = false;
+        for (int i = 0; i < tabs.size(); i++) {
+            WebView wv = tabs.get(i).webView;
+            if (wv != null) {
+                FullscreenVideoLayer.cancelKeepPlayingAfterExit(wv);
+                VeloVideoBridge.armPipTransition(wv, false);
+                wv.evaluateJavascript(
+                        "if(window.__veloPipHold)window.__veloPipHold(false);"
+                                + "if(window.__veloClearPipGuard)window.__veloClearPipGuard();"
+                                + "if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(false,false);",
+                        null);
+            }
         }
     }
 
@@ -7644,6 +7735,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     @Override
     protected void onDestroy() {
+        VeloAssistantActivity.detachBrowser(assistantBridge);
         VeloMediaService.setUiObserver(null);
         if (pageReader != null) {
             pageReader.release();

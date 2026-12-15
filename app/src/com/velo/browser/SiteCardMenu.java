@@ -850,6 +850,9 @@ public final class SiteCardMenu {
 
         View toolGrid() {
             Grid g = new Grid();
+            if (!st.incognito) {
+                g.add(VeloIcons.ASSISTANT, "Trợ lý Velo", OverflowMenu.ACTION_ASSISTANT, false, null);
+            }
             g.add(VeloIcons.PLUS, "Tab mới", OverflowMenu.ACTION_NEW_TAB, false, null);
             g.add(VeloIcons.INCOGNITO, st.incognito ? "Tab ẩn danh mới" : "Tab ẩn danh",
                     OverflowMenu.ACTION_NEW_INCOGNITO_TAB, false, null);
@@ -860,7 +863,7 @@ public final class SiteCardMenu {
                 g.add(VeloIcons.READ_ALOUD, "Đọc to trang", OverflowMenu.ACTION_READ_ALOUD, false, null);
             }
             if (st.onWebPage && !st.incognito) {
-                g.add(VeloIcons.SPARK, "Hỏi Gemini", OverflowMenu.ACTION_GEMINI, false, null);
+                g.add(VeloIcons.SPARK, "Hỏi về trang", OverflowMenu.ACTION_GEMINI, false, null);
             }
             if (st.onWebPage) {
                 g.add(VeloIcons.VIDEO, "Tải video", OverflowMenu.ACTION_VIDEO_TOOLS, st.videoAvailable, null);

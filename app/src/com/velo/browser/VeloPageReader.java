@@ -809,9 +809,9 @@ final class VeloPageReader {
         if (!neuralAllowed || (speech != null && speech.isUsingSystemVoice())) {
             who = "giọng Google ngoại tuyến";
         } else if (neural && speech != null && speech.isUsingGemini()) {
-            who = voice == VeloConfig.SPEECH_VOICE_MALE ? "nam Bắc Gemini" : "nữ Bắc Gemini";
+            who = voice == VeloConfig.SPEECH_VOICE_MALE ? "giọng nam" : "giọng nữ";
         } else if (neural && VeloGeminiTts.available(act) && (speech == null || !speech.isUsingGoogleFree())) {
-            who = voice == VeloConfig.SPEECH_VOICE_MALE ? "nam Bắc Gemini" : "nữ Bắc Gemini";
+            who = voice == VeloConfig.SPEECH_VOICE_MALE ? "giọng nam" : "giọng nữ";
         } else {
             who = "Google TTS miễn phí";
         }
@@ -820,7 +820,7 @@ final class VeloPageReader {
         }
         sub.setText(who);
         speedChip.setText(rateLabel(RATES[rateIdx]));
-        voiceChip.setText(!neural ? "Google" : voice == VeloConfig.SPEECH_VOICE_MALE ? "Nam Bắc" : "Nữ Bắc");
+        voiceChip.setText(!neural ? "Google" : voice == VeloConfig.SPEECH_VOICE_MALE ? "Giọng nam" : "Giọng nữ");
     }
 
     private int dp(float v) {

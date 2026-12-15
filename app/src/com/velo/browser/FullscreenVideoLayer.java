@@ -104,13 +104,20 @@ final class FullscreenVideoLayer extends FrameLayout {
      * Shared by the top frame and every sub-frame: {@code __vfSt(v)} = "cur,dur,rate,w,h,paused,ended,
      * buffering,bufferedEnd"; {@code __vfDo(v,cmd,arg)} runs play / pause / toggle / seek / by / rate.
      */
-    static final String FS_CORE_JS = "var __vfSt=function(v){var b=0;try{var bf=v.buffered,t=v.currentTime||0;"
+    static final String FS_CORE_JS = "var __vfPick=function(el){if(!el)return null;if(el.tagName==='VIDEO')return el;"
+            + "var vs=el.querySelectorAll?el.querySelectorAll('video'):[],best=null,ba=-1;"
+            + "for(var i=0;i<vs.length;i++){var v=vs[i],b=v.getBoundingClientRect?v.getBoundingClientRect():{width:0,height:0};"
+            + "if(b.width<4&&b.height<4&&v.paused&&(v.currentTime||0)===0)continue;"
+            + "var a=Math.max(1,b.width*b.height)+((v.videoWidth||0)*(v.videoHeight||0)*0.01);"
+            + "if(!v.paused&&!v.ended)a*=8;else if((v.currentTime||0)>0||v.readyState>=2)a*=2;"
+            + "if(a>ba){ba=a;best=v;}}return best;};"
+            + "var __vfSt=function(v){var b=0;try{var bf=v.buffered,t=v.currentTime||0;"
             + "for(var i=0;i<bf.length;i++){if(bf.start(i)<=t+1)b=bf.end(i);}}catch(e){}"
             + "return [(v.currentTime||0).toFixed(2),isFinite(v.duration)?(+v.duration).toFixed(2):0,v.playbackRate||1,"
             + "v.videoWidth||0,v.videoHeight||0,v.paused?1:0,v.ended?1:0,(!v.paused&&v.readyState<3)?1:0,(+b).toFixed(1),(v.muted||v.volume===0)?1:0].join(',');};"
             + "var __vfDo=function(v,c,a){try{"
-            + "if(c==='play'||(c==='toggle'&&(v.paused||v.ended))){if(c==='toggle'&&window.__veloClearPipGuard)window.__veloClearPipGuard();if(v.ended)v.currentTime=0;var p=v.play();if(p&&p.catch)p.catch(function(){});}"
-            + "else if(c==='pause'||c==='toggle'){if(window.__veloUserPaused)window.__veloUserPaused();v.pause();}"
+            + "if(c==='play'||(c==='toggle'&&(v.paused||v.ended))){if(window.__veloClearPipGuard)window.__veloClearPipGuard();if(v.ended)v.currentTime=0;var p=v.play();if(p&&p.catch)p.catch(function(){});}"
+            + "else if(c==='pause'||c==='toggle'){if(window.__veloUserPaused)window.__veloUserPaused();v.pause();try{var mp=v.closest&&v.closest('#movie_player');if(mp&&typeof mp.pauseVideo==='function')mp.pauseVideo();}catch(e2){}}"
             + "else if(c==='seek'||c==='by'){var d=isFinite(v.duration)?v.duration:1e9,t=c==='by'?(v.currentTime||0)+(+a):+a;"
             + "v.currentTime=Math.max(0,Math.min(d-0.3,t));}"
             + "else if(c==='unmute'){v.muted=false;if(v.volume===0)v.volume=1;}"
@@ -162,7 +169,7 @@ final class FullscreenVideoLayer extends FrameLayout {
             + "if(d.c==='hideCtl'){__vfHide(!!d.a);var hf=document.getElementsByTagName('iframe');"
             + "for(var k=0;k<hf.length;k++){try{hf[k].contentWindow.postMessage(d,'*');}catch(x){}}return;}"
             + "var r=document.fullscreenElement||document.webkitFullscreenElement,v=null;"
-            + "if(!(r&&r.tagName==='IFRAME')){try{v=r?(r.tagName==='VIDEO'?r:r.querySelector('video')):null;}catch(x){}"
+            + "if(!(r&&r.tagName==='IFRAME')){try{v=r?__vfPick(r):null;}catch(x){}"
             + "if(!v)v=findBestDomVideo();}"
             + "if(v){if(d.c!=='q')__vfDo(v,d.c,d.a);try{window.top.postMessage({__veloFsSt:1,s:__vfSt(v)},'*');}catch(x){}return;}"
             + "var fs=(r&&r.tagName==='IFRAME')?[r]:document.getElementsByTagName('iframe');"
@@ -176,8 +183,8 @@ final class FullscreenVideoLayer extends FrameLayout {
             + "if(!f){R.push({w:e.source,s:d.s,at:now});if(R.length>8)R.shift();}},false);"
             + "function root(){return document.fullscreenElement||document.webkitFullscreenElement;}"
             + "function local(){var r=root();if(r){if(r.tagName==='VIDEO')return r;"
-            + "if(r.tagName==='IFRAME'){try{var cd=r.contentDocument;if(cd){var x=cd.querySelector('video');if(x)return x;}}catch(e){}return null;}"
-            + "try{var y=r.querySelector('video');if(y)return y;if(r.querySelector('iframe'))return null;}catch(e){}}"
+            + "if(r.tagName==='IFRAME'){try{var cd=r.contentDocument;if(cd){var x=__vfPick(cd);if(x)return x;}}catch(e){}return null;}"
+            + "try{var y=__vfPick(r);if(y)return y;if(r.querySelector&&r.querySelector('iframe'))return null;}catch(e){}}"
             + "return W.__veloFsV?W.__veloFsV():null;}"
             + "function best(){var R=W.__vfR,now=Date.now(),b=null,bs=-1;for(var i=0;i<R.length;i++){var it=R[i];if(now-it.at>3000)continue;"
             + "var p=it.s.split(','),sc=(+p[3])*(+p[4])+1;if(p[5]==='0')sc*=4;if(+p[1]>0)sc*=2;if(sc>bs){bs=sc;b=it;}}return b;}"
@@ -532,7 +539,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         centerRow.addView(skipBtn(-1));
         playBtn = new ImageView(act);
         playBtn.setScaleType(ImageView.ScaleType.CENTER);
-        playBtn.setBackground(VeloTheme.rounded(act, 0x59000000, 36f, 0, 0));
+        playBtn.setBackground(VeloTheme.rounded(act, 0x59000000, 38f, 0, 0));
         playBtn.setContentDescription("Phát / Tạm dừng");
         playBtn.setOnClickListener(new OnClickListener() {
             @Override
@@ -540,7 +547,7 @@ final class FullscreenVideoLayer extends FrameLayout {
                 togglePlay();
             }
         });
-        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(72), dp(72));
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(dp(76), dp(76));
         pp.leftMargin = dp(36);
         pp.rightMargin = dp(36);
         centerRow.addView(playBtn, pp);
@@ -1351,7 +1358,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         if (!willPlay) {
             cancelKeepPlayingAfterExit(host.activeWebView());
         }
-        command("toggle", 0);
+        command(willPlay ? "play" : "pause", 0);
         if (ended) {
             curSec = 0;
         }
@@ -1405,7 +1412,8 @@ final class FullscreenVideoLayer extends FrameLayout {
             }
             speedPanel.setAlpha(0f);
             speedPanel.setVisibility(VISIBLE);
-            speedPanel.animate().alpha(1f).setDuration(VeloMotion.duration(act, 140L, false)).start();
+            speedPanel.animate().withEndAction(null).setStartDelay(0L).alpha(1f)
+                    .setDuration(VeloMotion.duration(act, 140L, false)).start();
             removeCallbacks(autoHideDeck);
         } else {
             speedPanel.setVisibility(GONE);
@@ -2707,15 +2715,22 @@ final class FullscreenVideoLayer extends FrameLayout {
                 v.setAlpha(0f);
                 v.setVisibility(VISIBLE);
             }
-            v.animate().alpha(1f).setDuration(VeloMotion.duration(act, 140L, false)).start();
+            v.animate().withEndAction(null).setStartDelay(0L).alpha(1f)
+                    .setDuration(VeloMotion.duration(act, 140L, false)).start();
             v.bringToFront();
         } else if (v.getVisibility() == VISIBLE) {
-            v.animate().alpha(0f).setDuration(VeloMotion.duration(act, 180L, true)).withEndAction(new Runnable() {
-                @Override
-                public void run() {
-                    v.setVisibility(GONE);
-                }
-            }).start();
+            v.animate().setStartDelay(0L).alpha(0f).setDuration(VeloMotion.duration(act, 180L, true))
+                    .withEndAction(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (v == deck && deckShown) {
+                                return;
+                            }
+                            if (v.getAlpha() <= 0.05f) {
+                                v.setVisibility(GONE);
+                            }
+                        }
+                    }).start();
         }
     }
 

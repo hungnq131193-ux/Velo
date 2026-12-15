@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:sessionService="com.velo.browser.VeloVoiceSessionService"
+    android:recognitionService="com.velo.browser.VeloStubRecognitionService"
+    android:settingsActivity="com.velo.browser.VeloAssistantActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true"/>

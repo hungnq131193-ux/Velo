@@ -150,8 +150,9 @@ public class Velo120FeaturesTest {
     }
 
     static void geminiKeyboard() throws Exception {
-        String g = src("VeloGeminiSheet.java");
-        assert g.contains("fitAboveKeyboard(w, sheet);") && g.contains("getWindowVisibleDisplayFrame")
+        // 1.2.3: the page questions moved into Trợ lý Velo (VeloAssistantActivity); same keyboard rules there
+        String g = src("VeloAssistantActivity.java");
+        assert g.contains("WindowInsets.Type.ime()") && g.contains("updateThreadMax()")
                 : "answer box shrinks above the keyboard";
         assert g.contains("hideSoftInputFromWindow(input.getWindowToken(), 0)") : "keyboard goes down after sending";
         assert !g.contains("fullScroll(") : "fullScroll moves focus away from the question box";

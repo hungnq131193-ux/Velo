@@ -154,8 +154,10 @@ public final class VeloMotion {
         a.withEndAction(new Runnable() {
             @Override
             public void run() {
-                v.setVisibility(View.GONE);
-                resetTransforms(v);
+                if (v.getAlpha() <= 0.05f) {
+                    v.setVisibility(View.GONE);
+                    resetTransforms(v);
+                }
                 if (end != null) {
                     end.run();
                 }
@@ -170,7 +172,8 @@ public final class VeloMotion {
      */
     public static android.view.ViewPropertyAnimator animate(View v, long durationMs, Interpolator curve, boolean layer) {
         v.animate().cancel();
-        android.view.ViewPropertyAnimator a = v.animate().setStartDelay(0).setDuration(Math.max(0L, durationMs))
+        android.view.ViewPropertyAnimator a = v.animate().withEndAction(null).setStartDelay(0)
+                .setDuration(Math.max(0L, durationMs))
                 .setInterpolator(curve != null ? curve : EMPHASIZED);
         if (layer) {
             a.withLayer();
@@ -216,7 +219,7 @@ public final class VeloMotion {
             c.animate().cancel();
             c.setAlpha(0f);
             c.setTranslationY(sp ? VeloTheme.dp(ctx, 6) : 0f);
-            c.animate().alpha(1f).translationY(0f).setDuration(d).setStartDelay(n * STAGGER_MS)
+            c.animate().withEndAction(null).alpha(1f).translationY(0f).setDuration(d).setStartDelay(n * STAGGER_MS)
                     .setInterpolator(EMPHASIZED).start();
         }
     }
@@ -236,10 +239,10 @@ public final class VeloMotion {
                 }
                 int a = e.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN) {
-                    view.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE).setDuration(PRESS_MS)
+                    view.animate().withEndAction(null).scaleX(PRESS_SCALE).scaleY(PRESS_SCALE).setDuration(PRESS_MS)
                             .setInterpolator(DECELERATE).setStartDelay(0).start();
                 } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(PRESS_MS)
+                    view.animate().withEndAction(null).scaleX(1f).scaleY(1f).setDuration(PRESS_MS)
                             .setInterpolator(DECELERATE).setStartDelay(0).start();
                 }
                 return false;
@@ -262,7 +265,7 @@ public final class VeloMotion {
         long d = duration(ctx, PROGRESS_MS, false);
         if (target < 100) {
             if (bar.getVisibility() != View.VISIBLE || bar.getAlpha() < 1f) {
-                bar.animate().cancel();
+                bar.animate().withEndAction(null).cancel();
                 bar.setAlpha(1f);
                 if (bar.getVisibility() != View.VISIBLE) {
                     bar.setProgress(0);
@@ -298,9 +301,11 @@ public final class VeloMotion {
                 .withEndAction(new Runnable() {
                     @Override
                     public void run() {
-                        bar.setVisibility(View.GONE);
-                        bar.setAlpha(1f);
-                        bar.setProgress(0);
+                        if (bar.getAlpha() <= 0.05f) {
+                            bar.setVisibility(View.GONE);
+                            bar.setAlpha(1f);
+                            bar.setProgress(0);
+                        }
                     }
                 }).start();
     }
@@ -314,7 +319,7 @@ public final class VeloMotion {
         if (running instanceof ObjectAnimator) {
             ((ObjectAnimator) running).cancel();
         }
-        bar.animate().cancel();
+        bar.animate().withEndAction(null).cancel();
         bar.setAlpha(1f);
         bar.setVisibility(View.GONE);
     }

@@ -36,6 +36,8 @@ public final class OverflowMenu {
     public static final int ACTION_READ_ALOUD = 26;
     public static final int ACTION_VIDEO_TOOLS = 27;
     public static final int ACTION_OPEN_IN_APP = 28;
+    /** 1.2.3: Trợ lý Velo (voice assistant). */
+    public static final int ACTION_ASSISTANT = 29;
 
     public interface Callback {
         void onMenuAction(int actionId);

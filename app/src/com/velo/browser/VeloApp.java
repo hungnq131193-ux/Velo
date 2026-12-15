@@ -140,7 +140,16 @@ public final class VeloApp extends Application implements Application.ActivityLi
         // Start parsing the ad-block lists immediately (in the background) instead of waiting for the
         // browser activity, so they are ready by the time the first page starts loading.
         ShieldsEngine.setIncognitoProcess(incognitoProcess);
-        ShieldsEngine.init(this);
+        // 1.2.3: not when the process starts for the assistant (power button): parsing 3 MB of rules would
+        // compete with its entrance animation. The browser activity starts them itself in onCreate.
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!assistantFirst) {
+                    ShieldsEngine.init(VeloApp.this);
+                }
+            }
+        }, 250L);
     }
 
     private static boolean detectIncognitoProcess(Context ctx) {
@@ -216,7 +225,19 @@ public final class VeloApp extends Application implements Application.ActivityLi
 
     @Override
     public void onActivityCreated(Activity activity, Bundle savedInstanceState) {
+        if (!anyActivity) {
+            anyActivity = true;
+            assistantFirst = activity instanceof VeloAssistantActivity;
+        } else if (!(activity instanceof VeloAssistantActivity)) {
+            assistantFirst = false;
+        }
+        if (!(activity instanceof VeloAssistantActivity)) {
+            ShieldsEngine.init(this); // no-op once started
+        }
     }
+
+    private boolean anyActivity;
+    private boolean assistantFirst;
 
     @Override
     public void onActivityResumed(Activity activity) {

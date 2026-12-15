@@ -37,8 +37,9 @@ final class VeloGeminiTts {
             "gemini-3.1-flash-tts-preview",
             "gemini-2.5-flash-preview-tts",
     };
-    static final String VOICE_FEMALE = "Kore";
-    static final String VOICE_MALE = "Charon";
+    /** 1.2.3: the warmest, easiest to listen to of the prebuilt voices (Sulafat: warm; Algieba: smooth). */
+    static final String VOICE_FEMALE = "Sulafat";
+    static final String VOICE_MALE = "Algieba";
     static final int DEFAULT_RATE = 24000;
 
     /** Thrown when every TTS model is out of quota; {@link #retryAfterSeconds} from the error, or -1. */

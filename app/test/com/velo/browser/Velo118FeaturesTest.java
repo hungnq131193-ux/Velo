@@ -863,6 +863,6 @@ public class Velo118FeaturesTest {
         assert hls.contains("remuxToMp4(") && hls.contains("selectBestVariantWithAudio(");
         assert hls.contains("withOrigin = false") : "403 retried without Origin";
         String grid = Velo113FeaturesTest.src("SiteCardMenu.java");
-        assert grid.contains("\"Hỏi Gemini\"") && grid.contains("ACTION_VIDEO_TOOLS");
+        assert grid.contains("\"Hỏi về trang\"") && grid.contains("ACTION_VIDEO_TOOLS"); // 1.2.3 renamed from "Hỏi Gemini"
     }
 }

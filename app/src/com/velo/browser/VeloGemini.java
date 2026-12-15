@@ -2,6 +2,7 @@ package com.velo.browser;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Looper;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -19,10 +20,16 @@ import java.security.KeyStore;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.crypto.Cipher;
@@ -48,7 +55,9 @@ public final class VeloGemini {
     private static final String KEY_SEALED = "key_sealed";
     private static final String KEY_MODELS = "models";
     private static final String KEY_MODELS_AT = "models_at";
+    private static final String KEY_MODELS_SCHEMA = "models_schema_v2_h4";
     private static final String KEY_LAST_GOOD = "last_good_model";
+    private static final String KEY_LAST_FALLBACK_AT = "last_fallback_at";
     private static final String KEY_CONSENT = "consent_v1";
     private static final String KEY_CONNECT_PENDING_AT = "connect_pending_at";
     private static final String KEY_USES_DAY = "uses_day";
@@ -57,15 +66,41 @@ public final class VeloGemini {
     private static final String KEY_AUTH_MODE = "auth_mode";
     /** Mirrors {@link #KEY_AUTH_MODE}; refreshed by {@link #loadKey} before every request. */
     private static volatile boolean sQueryAuth;
+    /** In-memory decrypted key cache so concurrent Assistant + TTS calls never contend on AndroidKeyStore Binder IPC. */
+    private static volatile String sCachedKey;
     private static final String KS_ALIAS = "velo_gemini_key";
-    static final long MODELS_TTL_MS = 24L * 3600L * 1000L;
+    static final long MODELS_TTL_MS = 6L * 3600L * 1000L;
+    static final long MODELS_RETRY_HYDROGEN_MS = 30L * 60L * 1000L;
+    static final long FALLBACK_STICKY_MS = 15L * 60L * 1000L;
+    static final int MAX_MODEL_PAGES = 6;
     /** Characters of page text sent with a request (about 10k tokens): enough for long articles. */
     public static final int MAX_PAGE_CHARS = 40_000;
     static final int MAX_CHAIN = 3;
+    static final int CONNECT_TIMEOUT_MS = 7_000;
+    static final int FIRST_TOKEN_TIMEOUT_MS = 12_000;
+    static final int FIRST_TOKEN_TOOL_TIMEOUT_MS = 18_000;
+    static final int STREAM_READ_TIMEOUT_MS = 30_000;
+
+    private static final class ActiveCall {
+        HttpURLConnection conn;
+        Thread worker;
+    }
+
+    private static final IdentityHashMap<AtomicBoolean, ActiveCall> ACTIVE =
+            new IdentityHashMap<AtomicBoolean, ActiveCall>();
+
+    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(
+            new ThreadFactory() {
+                @Override
+                public Thread newThread(Runnable r) {
+                    return VeloExecutors.newThread("VeloGeminiWatchdog", r);
+                }
+            });
 
     /** Preferred models, best first. Anything else the account lists is ranked by {@link #heuristicRank}. */
     static final String[] PREFERRED = {
-            "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash",
+            "gemini-4-hydrogen", "gemini-4.0-hydrogen", "gemini-4-hydrogen-latest",
+            "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash",
             "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
             "gemini-2.5-flash"
     };
@@ -197,6 +232,57 @@ public final class VeloGemini {
         return out;
     }
 
+    /** Next page token from a {@code models.list} JSON page, or null when on the last page. */
+    public static String nextPageToken(String json) {
+        String tok = MiniJson.str(MiniJson.get(MiniJson.parse(json), "nextPageToken"));
+        return tok != null && !tok.trim().isEmpty() ? tok.trim() : null;
+    }
+
+    /** Appends unique text models from one {@code models.list} JSON page into {@code out}. */
+    static void collectModels(String json, List<String> out) {
+        for (String m : parseModels(json)) {
+            if (!out.contains(m)) {
+                out.add(m);
+            }
+        }
+    }
+
+    /** True when {@code id} is a Gemini 4 Hydrogen text generation model (stable, point release or preview). */
+    public static boolean isHydrogen4Model(String id) {
+        if (id == null) {
+            return false;
+        }
+        String l = id.toLowerCase(Locale.ROOT);
+        return l.startsWith("gemini-4") && l.contains("hydrogen") && isTextModel(id);
+    }
+
+    static String bestHydrogen4(List<String> models) {
+        if (models == null) {
+            return null;
+        }
+        String best = null;
+        for (String m : models) {
+            if (isHydrogen4Model(m) && (best == null || heuristicRank(m) < heuristicRank(best))) {
+                best = m;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Keeps a fallback model sticky only during {@link #FALLBACK_STICKY_MS} after a quota/server fallback;
+     * otherwise promotes back to Gemini 4 Hydrogen whenever the account lists it.
+     */
+    static String effectiveLastGood(List<String> available, String lastGood, long fallbackAtMs, long nowMs) {
+        if (lastGood == null || isHydrogen4Model(lastGood)) {
+            return lastGood;
+        }
+        if (bestHydrogen4(available) != null && (fallbackAtMs <= 0L || nowMs - fallbackAtMs > FALLBACK_STICKY_MS)) {
+            return null;
+        }
+        return lastGood;
+    }
+
     static boolean isTextModel(String id) {
         String l = id.toLowerCase(Locale.ROOT);
         if (!l.startsWith("gemini")) {
@@ -212,14 +298,26 @@ public final class VeloGemini {
         return true;
     }
 
-    /** Lower is better. Unknown names: small fast models first, previews last. */
+    /** Lower is better. Gemini 4 Hydrogen variants always rank ahead of 3.x / 2.5 models. */
     static int heuristicRank(String id) {
-        for (int i = 0; i < PREFERRED.length; i++) {
-            if (PREFERRED[i].equals(id)) {
-                return i;
-            }
+        if ("gemini-4-hydrogen".equals(id)) {
+            return 0;
+        }
+        if ("gemini-4.0-hydrogen".equals(id)) {
+            return 1;
+        }
+        if ("gemini-4-hydrogen-latest".equals(id)) {
+            return 2;
         }
         String l = id.toLowerCase(Locale.ROOT);
+        if (l.startsWith("gemini-4") && l.contains("hydrogen")) {
+            return l.contains("preview") ? 4 : 3;
+        }
+        for (int i = 0; i < PREFERRED.length; i++) {
+            if (PREFERRED[i].equals(id)) {
+                return 10 + i;
+            }
+        }
         int r = 100;
         if (l.contains("hydrogen") || l.contains("flash-lite")) {
             r = 110;
@@ -234,9 +332,106 @@ public final class VeloGemini {
         return r;
     }
 
+    /** True when {@code id} belongs to the Gemini 4 reasoning model family (controls {@code thinkingConfig}). */
+    static boolean isGemini4Model(String id) {
+        return id != null && id.toLowerCase(Locale.ROOT).startsWith("gemini-4");
+    }
+
+    /**
+     * Adapts a {@code generateContent} JSON body to the target model's generation parameters:
+     * Gemini 4 models default to {@code thinkingLevel: "high"} and discourage forced low temperatures
+     * (which cause long hidden-thought stalls or 503 timeouts on free-tier keys), so we set
+     * {@code thinkingLevel: "low"} and let Gemini 4 use its native sampling temperature.
+     */
+    static String prepareBodyForModel(String body, String model) {
+        if (body == null || !isGemini4Model(model)) {
+            return body;
+        }
+        return body.replaceFirst(
+                "\"generationConfig\"\\s*:\\s*\\{\\s*\"temperature\"\\s*:\\s*[0-9.]+\\s*\\}",
+                "\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"low\"}}");
+    }
+
+    /**
+     * Immediately marks {@code cancel} true, interrupts any registered worker thread, and disconnects any
+     * in-flight {@link HttpURLConnection} (off the main thread so TLS close_notify never triggers StrictMode).
+     */
+    public static void cancelNow(AtomicBoolean cancel) {
+        if (cancel == null) {
+            return;
+        }
+        cancel.set(true);
+        final HttpURLConnection conn;
+        final Thread worker;
+        synchronized (ACTIVE) {
+            ActiveCall ac = ACTIVE.remove(cancel);
+            conn = ac != null ? ac.conn : null;
+            worker = ac != null ? ac.worker : null;
+        }
+        if (worker != null && worker != Thread.currentThread()) {
+            worker.interrupt();
+        }
+        if (conn != null) {
+            disconnectAsync(conn);
+        }
+    }
+
+    private static void registerActive(AtomicBoolean cancel, Thread worker, HttpURLConnection conn) {
+        if (cancel == null) {
+            return;
+        }
+        boolean alreadyCancelled = false;
+        synchronized (ACTIVE) {
+            if (cancel.get()) {
+                alreadyCancelled = true;
+            } else {
+                ActiveCall ac = ACTIVE.get(cancel);
+                if (ac == null) {
+                    ac = new ActiveCall();
+                    ACTIVE.put(cancel, ac);
+                }
+                if (worker != null) {
+                    ac.worker = worker;
+                }
+                ac.conn = conn;
+            }
+        }
+        if (alreadyCancelled && conn != null) {
+            disconnectAsync(conn);
+        }
+    }
+
+    private static void unregisterActive(AtomicBoolean cancel) {
+        if (cancel == null) {
+            return;
+        }
+        synchronized (ACTIVE) {
+            ACTIVE.remove(cancel);
+        }
+    }
+
+    private static void disconnectAsync(final HttpURLConnection conn) {
+        if (conn == null) {
+            return;
+        }
+        // Always disconnect on a short helper thread: avoids Android StrictMode NetworkOnMainThreadException
+        // AND never blocks the caller if the JVM's HttpURLConnection synchronizes getInputStream()/disconnect().
+        VeloExecutors.newThread("VeloGeminiAbort", new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    conn.disconnect();
+                } catch (RuntimeException e) {
+                    VeloLog.i(TAG, "abort disconnect: " + e.getMessage());
+                }
+            }
+        }).start();
+    }
+
     /**
      * Up to {@link #MAX_CHAIN} models to try, best first. {@code lastGood} (the model that answered last)
-     * goes first when the account still lists it. With no list yet, the preferred names are used.
+     * goes first when the account still lists it. At most one Gemini 4 Hydrogen variant is placed in the
+     * chain so fallback slots always reach distinct, fast Flash / Flash-Lite models.
      */
     public static List<String> modelChain(List<String> available, String lastGood) {
         List<String> pool = new ArrayList<String>();
@@ -255,12 +450,20 @@ public final class VeloGemini {
             });
         }
         List<String> out = new ArrayList<String>();
+        boolean hasH4 = false;
         if (lastGood != null && pool.contains(lastGood)) {
             out.add(lastGood);
+            hasH4 = isHydrogen4Model(lastGood);
         }
         for (String m : pool) {
             if (out.size() >= MAX_CHAIN) {
                 break;
+            }
+            if (isHydrogen4Model(m)) {
+                if (hasH4) {
+                    continue;
+                }
+                hasH4 = true;
             }
             if (!out.contains(m)) {
                 out.add(m);
@@ -353,6 +556,11 @@ public final class VeloGemini {
         return "Gemini báo lỗi " + code + (e[2].isEmpty() ? "" : (": " + e[2]));
     }
 
+    /** 1.2.3: a refusal that may come from the Google Search tool (unsupported model, tool quota). */
+    static boolean retryWithoutTools(int code) {
+        return code == 400 || code == 403 || code == 429;
+    }
+
     /** True when the next model in the chain may still succeed. */
     static boolean tryNextModel(int code) {
         return code == 429 || code == 404 || code == 503 || code == 500 || code == 504;
@@ -434,9 +642,18 @@ public final class VeloGemini {
      */
     public static String buildBody(String title, String url, String pageText, String youtubeUrl,
                                    List<Turn> turns) {
+        return buildBody(title, url, pageText, youtubeUrl, turns, VeloAssistant.STYLE_BALANCED);
+    }
+
+    public static String buildBody(String title, String url, String pageText, String youtubeUrl,
+                                   List<Turn> turns, int style) {
+        String sys = SYSTEM_PROMPT + " " + VeloAssistant.styleDirective(style, false);
+        double temp = Math.min(0.35, VeloAssistant.temperatureForStyle(style));
         StringBuilder b = new StringBuilder(pageText == null ? 1024 : pageText.length() + 2048);
-        b.append("{\"systemInstruction\":{\"parts\":[{\"text\":").append(MiniJson.quote(SYSTEM_PROMPT))
-                .append("}]},\"contents\":[");
+        b.append("{\"systemInstruction\":{\"parts\":[{\"text\":").append(MiniJson.quote(sys))
+                .append("}]},\"generationConfig\":{\"temperature\":")
+                .append(temp)
+                .append("},\"contents\":[");
         for (int i = 0; i < turns.size(); i++) {
             Turn t = turns.get(i);
             if (i > 0) {
@@ -553,13 +770,14 @@ public final class VeloGemini {
         if (!isConnected(ctx)) {
             return "Chưa kết nối • Tóm tắt trang, hỏi đáp, tóm tắt video bằng key miễn phí của bạn";
         }
-        String m = lastModel(ctx);
-        return "Đã kết nối" + (m != null ? " • " + m : "") + " • Hôm nay: " + usesToday(ctx) + " lượt";
+        return "Đã kết nối • Hôm nay: " + usesToday(ctx) + " lượt";
     }
 
     public static void disconnect(Context ctx) {
-        prefs(ctx).edit().remove(KEY_SEALED).remove(KEY_MODELS).remove(KEY_MODELS_AT).remove(KEY_LAST_GOOD).remove(KEY_AUTH_MODE).apply();
+        prefs(ctx).edit().remove(KEY_SEALED).remove(KEY_MODELS).remove(KEY_MODELS_AT)
+                .remove(KEY_LAST_GOOD).remove(KEY_LAST_FALLBACK_AT).remove(KEY_AUTH_MODE).apply();
         sQueryAuth = false;
+        sCachedKey = null;
         synchronized (CACHE) {
             CACHE.clear();
         }
@@ -589,23 +807,30 @@ public final class VeloGemini {
         return g.generateKey();
     }
 
-    static void saveKey(Context ctx, String apiKey) throws Exception {
+    static synchronized void saveKey(Context ctx, String apiKey) throws Exception {
+        String clean = apiKey.trim();
         Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
         c.init(Cipher.ENCRYPT_MODE, keystoreKey());
         byte[] iv = c.getIV();
-        byte[] ct = c.doFinal(apiKey.trim().getBytes(StandardCharsets.UTF_8));
+        byte[] ct = c.doFinal(clean.getBytes(StandardCharsets.UTF_8));
         byte[] all = new byte[1 + iv.length + ct.length];
         all[0] = (byte) iv.length;
         System.arraycopy(iv, 0, all, 1, iv.length);
         System.arraycopy(ct, 0, all, 1 + iv.length, ct.length);
         prefs(ctx).edit().putString(KEY_SEALED, Base64.encodeToString(all, Base64.NO_WRAP)).apply();
+        sCachedKey = clean;
     }
 
-    static String loadKey(Context ctx) {
+    static synchronized String loadKey(Context ctx) {
         sQueryAuth = "query".equals(prefs(ctx).getString(KEY_AUTH_MODE, null));
         String sealed = prefs(ctx).getString(KEY_SEALED, null);
         if (sealed == null) {
+            sCachedKey = null;
             return null;
+        }
+        String mem = sCachedKey;
+        if (mem != null && !mem.isEmpty()) {
+            return mem;
         }
         try {
             byte[] all = Base64.decode(sealed, Base64.NO_WRAP);
@@ -613,7 +838,9 @@ public final class VeloGemini {
             Cipher c = Cipher.getInstance("AES/GCM/NoPadding");
             c.init(Cipher.DECRYPT_MODE, keystoreKey(), new GCMParameterSpec(128, all, 1, ivLen));
             byte[] pt = c.doFinal(all, 1 + ivLen, all.length - 1 - ivLen);
-            return new String(pt, StandardCharsets.UTF_8);
+            String dec = new String(pt, StandardCharsets.UTF_8);
+            sCachedKey = dec;
+            return dec;
         } catch (Exception e) {
             VeloLog.w(TAG, "key unreadable (keystore reset?)", e);
             return null;
@@ -622,9 +849,15 @@ public final class VeloGemini {
 
     private static List<String> cachedModels(Context ctx) {
         SharedPreferences p = prefs(ctx);
-        String s = p.getString(KEY_MODELS, "");
         List<String> out = new ArrayList<String>();
-        if (s.isEmpty() || System.currentTimeMillis() - p.getLong(KEY_MODELS_AT, 0L) > MODELS_TTL_MS) {
+        if (!p.getBoolean(KEY_MODELS_SCHEMA, false)) {
+            p.edit().putBoolean(KEY_MODELS_SCHEMA, true).remove(KEY_MODELS_AT)
+                    .remove(KEY_LAST_GOOD).remove(KEY_LAST_FALLBACK_AT).apply();
+            return out;
+        }
+        String s = p.getString(KEY_MODELS, "");
+        long age = System.currentTimeMillis() - p.getLong(KEY_MODELS_AT, 0L);
+        if (s.isEmpty() || age > MODELS_TTL_MS) {
             return out;
         }
         for (String m : s.split(",")) {
@@ -643,8 +876,48 @@ public final class VeloGemini {
             }
             b.append(m);
         }
-        prefs(ctx).edit().putString(KEY_MODELS, b.toString()).putLong(KEY_MODELS_AT, System.currentTimeMillis())
-                .apply();
+        SharedPreferences p = prefs(ctx);
+        SharedPreferences.Editor ed = p.edit()
+                .putBoolean(KEY_MODELS_SCHEMA, true)
+                .putString(KEY_MODELS, b.toString())
+                .putLong(KEY_MODELS_AT, System.currentTimeMillis());
+        String curGood = p.getString(KEY_LAST_GOOD, null);
+        long fbAt = p.getLong(KEY_LAST_FALLBACK_AT, 0L);
+        if (curGood != null && effectiveLastGood(models, curGood, fbAt, System.currentTimeMillis()) == null) {
+            ed.remove(KEY_LAST_GOOD).remove(KEY_LAST_FALLBACK_AT);
+        }
+        ed.apply();
+    }
+
+    /** Follows {@code nextPageToken} across remaining {@code models.list} pages so newer models on page 2+ are never missed. */
+    private static void fetchRemainingModelPages(String firstBody, String key, boolean query, List<String> out,
+                                                 int maxPages, int connectMs, int readMs) {
+        collectModels(firstBody, out);
+        String tok = nextPageToken(firstBody);
+        List<String> seen = new ArrayList<String>();
+        int pages = 1;
+        while (tok != null && pages < maxPages && !seen.contains(tok)) {
+            seen.add(tok);
+            pages++;
+            HttpURLConnection c = null;
+            try {
+                String url = BASE + "models?pageSize=200&pageToken=" + java.net.URLEncoder.encode(tok, "UTF-8");
+                c = open(url, key, query, connectMs, readMs);
+                if (c.getResponseCode() != 200) {
+                    break;
+                }
+                String pageBody = readAll(c.getInputStream(), 2 * 1024 * 1024);
+                collectModels(pageBody, out);
+                tok = nextPageToken(pageBody);
+            } catch (IOException e) {
+                VeloLog.w(TAG, "models.list page " + pages, e);
+                break;
+            } finally {
+                if (c != null) {
+                    c.disconnect();
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ network
@@ -678,9 +951,11 @@ public final class VeloGemini {
             if (code != 200) {
                 return friendlyError(code, body);
             }
-            List<String> models = parseModels(body);
+            List<String> models = new ArrayList<String>();
+            fetchRemainingModelPages(body, key, query, models, MAX_MODEL_PAGES, 10_000, 15_000);
             saveKey(ctx, key);
             setQueryAuth(ctx, query);
+            prefs(ctx).edit().remove(KEY_LAST_GOOD).remove(KEY_LAST_FALLBACK_AT).apply();
             storeModels(ctx, models);
             clearConnectPending(ctx);
             return null;
@@ -703,6 +978,10 @@ public final class VeloGemini {
         void onDone(String fullText, String model);
 
         void onError(String message);
+
+        /** 1.2.3: web sources ({title, uri}) when the answer used Google Search (background thread). */
+        default void onSources(List<String[]> sources) {
+        }
     }
 
     public static String cacheKey(String url, String mode) {
@@ -720,107 +999,415 @@ public final class VeloGemini {
      */
     public static void stream(Context ctx, String body, String cacheKeyOrNull, AtomicBoolean cancel,
                               StreamListener l) {
-        String key = loadKey(ctx);
-        if (key == null) {
-            l.onError("Chưa kết nối Gemini. Vào Cài đặt › Trợ lý Gemini.");
-            return;
-        }
-        List<String> available = cachedModels(ctx);
-        if (available.isEmpty()) {
-            available = refreshModels(ctx, key);
-        }
-        List<String> chain = modelChain(available, lastModel(ctx));
-        String lastError = "Không nhận được câu trả lời từ Gemini.";
-        for (String model : chain) {
-            if (cancel.get()) {
+        stream(ctx, body, null, cacheKeyOrNull, cancel, l);
+    }
+
+    /**
+     * 1.2.3: like {@link #stream(Context, String, String, AtomicBoolean, StreamListener)}; when the request
+     * with tools (Google Search) is refused by a model or the key (400/403/429 for the tool), the same model is
+     * asked again with {@code fallbackBody} (no tools), which is then used for the rest of the chain.
+     */
+    public static void stream(Context ctx, String body, String fallbackBody, String cacheKeyOrNull,
+                              AtomicBoolean cancel, StreamListener l) {
+        final AtomicBoolean cancelFlag = cancel != null ? cancel : new AtomicBoolean(false);
+        registerActive(cancelFlag, Thread.currentThread(), null);
+        try {
+            String key = loadKey(ctx);
+            if (key == null) {
+                l.onError("Chưa kết nối Gemini. Vào Cài đặt › Trợ lý Gemini.");
                 return;
             }
-            HttpURLConnection c = null;
-            try {
-                c = open(BASE + "models/" + model + ":streamGenerateContent?alt=sse", key);
-                c.setRequestMethod("POST");
-                c.setDoOutput(true);
-                c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                byte[] payload = body.getBytes(StandardCharsets.UTF_8);
-                c.setFixedLengthStreamingMode(payload.length);
-                try (OutputStream os = c.getOutputStream()) {
-                    os.write(payload);
+            if (cancelFlag.get()) {
+                return;
+            }
+            List<String> available = cachedModels(ctx);
+            if (available.isEmpty()) {
+                available = refreshModels(ctx, key, cancelFlag);
+            }
+            if (cancelFlag.get()) {
+                return;
+            }
+            long now0 = System.currentTimeMillis();
+            String lastGood = lastModel(ctx);
+            String sticky = effectiveLastGood(available, lastGood,
+                    prefs(ctx).getLong(KEY_LAST_FALLBACK_AT, 0L), now0);
+            List<String> chain = modelChain(available, sticky);
+            boolean heavy = body != null && (body.contains("\"google_search\"") || body.contains("\"fileUri\""));
+            int firstTokenMs = heavy ? FIRST_TOKEN_TOOL_TIMEOUT_MS : FIRST_TOKEN_TIMEOUT_MS;
+
+            final String[] capturedText = {null};
+            final String[] capturedErr = {null};
+            StreamListener tap = new StreamListener() {
+                @Override
+                public void onText(String fullText) {
+                    l.onText(fullText);
                 }
-                int code = c.getResponseCode();
-                if (code != 200) {
-                    String err = readAll(c.getErrorStream(), 256 * 1024);
-                    lastError = friendlyError(code, err);
-                    VeloLog.i(TAG, "model " + model + " → HTTP " + code);
-                    if (tryNextModel(code)) {
-                        continue;
-                    }
-                    l.onError(lastError);
-                    return;
+
+                @Override
+                public void onSources(List<String[]> sources) {
+                    l.onSources(sources);
                 }
-                StringBuilder full = new StringBuilder();
-                String blocked = null;
-                BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
-                String line;
-                long lastEmit = 0L;
-                while ((line = r.readLine()) != null) {
-                    if (cancel.get()) {
-                        return;
-                    }
-                    if (!line.startsWith("data:")) {
-                        continue;
-                    }
-                    String data = line.substring(5).trim();
-                    String d = deltaText(data);
-                    if (!d.isEmpty()) {
-                        full.append(d);
-                        long now = System.currentTimeMillis();
-                        if (now - lastEmit > 70L) {
-                            lastEmit = now;
-                            l.onText(full.toString());
-                        }
-                    }
-                    String br = blockReason(data);
-                    if (br != null) {
-                        blocked = br;
-                    }
+
+                @Override
+                public void onDone(String fullText, String model) {
+                    capturedText[0] = fullText;
                 }
-                if (full.length() == 0) {
-                    lastError = blocked != null
-                            ? "Gemini từ chối trả lời nội dung này (" + blocked + ")."
-                            : "Gemini không trả lời. Thử lại sau.";
-                    l.onError(lastError);
-                    return;
+
+                @Override
+                public void onError(String message) {
+                    capturedErr[0] = message;
                 }
-                String text = full.toString().trim();
-                prefs(ctx).edit().putString(KEY_LAST_GOOD, model).apply();
+            };
+
+            String win = streamChain(BASE, key, sQueryAuth, chain, body, fallbackBody,
+                    CONNECT_TIMEOUT_MS, firstTokenMs, STREAM_READ_TIMEOUT_MS, cancelFlag, tap);
+
+            // Auto-recover if an AQ. Auth key's header vs ?key= preference flipped on Google's side
+            if (win == null && !cancelFlag.get() && isAuthKey(key)
+                    && capturedErr[0] != null && capturedErr[0].contains("Google chưa nhận key")) {
+                boolean flipped = !sQueryAuth;
+                capturedErr[0] = null;
+                win = streamChain(BASE, key, flipped, chain, body, fallbackBody,
+                        CONNECT_TIMEOUT_MS, firstTokenMs, STREAM_READ_TIMEOUT_MS, cancelFlag, tap);
+                if (win != null) {
+                    setQueryAuth(ctx, flipped);
+                }
+            }
+
+            if (cancelFlag.get()) {
+                return;
+            }
+            if (win != null && capturedText[0] != null) {
+                String text = capturedText[0];
+                SharedPreferences.Editor ed = prefs(ctx).edit().putString(KEY_LAST_GOOD, win);
+                if (!win.equals(chain.get(0))) {
+                    ed.putLong(KEY_LAST_FALLBACK_AT, System.currentTimeMillis());
+                } else {
+                    ed.remove(KEY_LAST_FALLBACK_AT);
+                }
+                ed.apply();
                 countUse(ctx);
                 if (cacheKeyOrNull != null) {
                     synchronized (CACHE) {
                         CACHE.put(cacheKeyOrNull, text);
                     }
                 }
-                l.onDone(text, model);
-                return;
-            } catch (IOException e) {
-                VeloLog.w(TAG, "stream " + model, e);
-                lastError = "Mất kết nối tới Gemini. Kiểm tra mạng rồi thử lại.";
-            } finally {
-                if (c != null) {
-                    c.disconnect();
-                }
+                l.onDone(text, win);
+            } else {
+                l.onError(capturedErr[0] != null ? capturedErr[0] : "Không nhận được câu trả lời từ Gemini.");
             }
-        }
-        if (!cancel.get()) {
-            l.onError(lastError);
+        } catch (RuntimeException e) {
+            VeloLog.e(TAG, "stream unexpected failure", e);
+            if (!cancelFlag.get()) {
+                l.onError("Không nhận được câu trả lời từ Gemini. Kiểm tra mạng rồi thử lại.");
+            }
+        } finally {
+            unregisterActive(cancelFlag);
         }
     }
 
-    private static List<String> refreshModels(Context ctx, String key) {
+    /**
+     * Executes the model fallback chain against {@code baseUrl} with strict first-visible-token deadlines,
+     * automatic plain-body downgrade when tools/schema are rejected, non-SSE JSON recovery, and instant
+     * socket abort via {@link #cancelNow(AtomicBoolean)}. Returns the winning model ID, or {@code null}.
+     */
+    static String streamChain(String baseUrl, String key, boolean queryAuth, List<String> chain,
+                              String body0, String fallbackBody0, int connectTimeoutMs,
+                              int firstTokenDeadlineMs, int streamReadTimeoutMs,
+                              final AtomicBoolean cancel, StreamListener l) {
+        final AtomicBoolean cancelFlag = cancel != null ? cancel : new AtomicBoolean(false);
+        registerActive(cancelFlag, Thread.currentThread(), null);
+        String body = body0;
+        String fallbackBody = fallbackBody0;
+        boolean plainFallbackActive = false;
+        boolean forceFreshConn = false;
+        boolean retriedStaleSocket = false;
+        String lastError = "Không nhận được câu trả lời từ Gemini.";
+        try {
+            for (int mi = 0; mi < chain.size(); mi++) {
+                String model = chain.get(mi);
+                if (cancelFlag.get()) {
+                    return null;
+                }
+                HttpURLConnection c = null;
+                ScheduledFuture<?> firstTokenGuard = null;
+                final AtomicBoolean gotFirstVisible = new AtomicBoolean(false);
+                final AtomicBoolean deadlineFired = new AtomicBoolean(false);
+                long attemptStart = System.currentTimeMillis();
+                try {
+                    int initReadMs = firstTokenDeadlineMs > 0
+                            ? Math.min(firstTokenDeadlineMs, streamReadTimeoutMs) : streamReadTimeoutMs;
+                    c = open(baseUrl + "models/" + model + ":streamGenerateContent?alt=sse",
+                            key, queryAuth, connectTimeoutMs, Math.max(200, initReadMs));
+                    c.setUseCaches(false);
+                    if (forceFreshConn || mi > 0) {
+                        // Bypass stale keep-alive sockets cached across mobile NAT / Wi-Fi / VPN transitions
+                        c.setRequestProperty("Connection", "close");
+                    }
+                    registerActive(cancelFlag, Thread.currentThread(), c);
+                    if (cancelFlag.get()) {
+                        return null;
+                    }
+                    final HttpURLConnection guardConn = c;
+                    if (firstTokenDeadlineMs > 0) {
+                        long guardDelayMs = (long) connectTimeoutMs + (long) firstTokenDeadlineMs + 250L;
+                        firstTokenGuard = WATCHDOG.schedule(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!gotFirstVisible.get() && !cancelFlag.get()) {
+                                    deadlineFired.set(true);
+                                    try {
+                                        guardConn.disconnect();
+                                    } catch (RuntimeException e) {
+                                        VeloLog.i(TAG, "watchdog disconnect: " + e.getMessage());
+                                    }
+                                }
+                            }
+                        }, guardDelayMs, TimeUnit.MILLISECONDS);
+                    }
+
+                    c.setRequestMethod("POST");
+                    c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    String wireBody = plainFallbackActive ? body : prepareBodyForModel(body, model);
+                    byte[] payload = (wireBody == null ? "{}" : wireBody).getBytes(StandardCharsets.UTF_8);
+                    c.setFixedLengthStreamingMode(payload.length);
+                    try (OutputStream os = c.getOutputStream()) {
+                        os.write(payload);
+                    }
+                    int code = c.getResponseCode();
+                    if (code != 200) {
+                        String err = readAll(c.getErrorStream(), 256 * 1024);
+                        lastError = friendlyError(code, err);
+                        VeloLog.i(TAG, "model " + model + " -> HTTP " + code);
+                        if (!plainFallbackActive && fallbackBody != null && retryWithoutTools(code)) {
+                            body = fallbackBody;
+                            fallbackBody = null;
+                            plainFallbackActive = true;
+                            mi--; // retry same model with plain schema
+                            continue;
+                        }
+                        if (tryNextModel(code)) {
+                            continue;
+                        }
+                        l.onError(lastError);
+                        return null;
+                    }
+
+                    StringBuilder full = new StringBuilder();
+                    StringBuilder nonSse = new StringBuilder();
+                    boolean sawSseData = false;
+                    boolean sawFinishStop = false;
+                    String blocked = null;
+                    String inlineErr = null;
+                    BufferedReader r = new BufferedReader(
+                            new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
+                    String line;
+                    long lastEmit = 0L;
+                    try {
+                        while ((line = r.readLine()) != null) {
+                            if (cancelFlag.get()) {
+                                return null;
+                            }
+                            if (full.length() == 0 && firstTokenDeadlineMs > 0
+                                    && System.currentTimeMillis() - attemptStart >= firstTokenDeadlineMs) {
+                                deadlineFired.set(true);
+                                break;
+                            }
+                            if (line.startsWith("data:")) {
+                                sawSseData = true;
+                                String data = line.substring(5).trim();
+                                if (data.isEmpty() || "[DONE]".equals(data)) {
+                                    continue;
+                                }
+                                String d = deltaText(data);
+                                if (!d.isEmpty()) {
+                                    if (full.length() == 0) {
+                                        gotFirstVisible.set(true);
+                                        if (firstTokenGuard != null) {
+                                            firstTokenGuard.cancel(false);
+                                        }
+                                        c.setReadTimeout(streamReadTimeoutMs);
+                                    }
+                                    full.append(d);
+                                    long now = System.currentTimeMillis();
+                                    if (now - lastEmit > 70L) {
+                                        lastEmit = now;
+                                        l.onText(full.toString());
+                                    }
+                                }
+                                if (data.contains("groundingMetadata")) {
+                                    List<String[]> src = VeloAssistant.parseSources(data);
+                                    if (!src.isEmpty()) {
+                                        l.onSources(src);
+                                    }
+                                }
+                                if (data.contains("\"finishReason\"")) {
+                                    String fr = MiniJson.str(MiniJson.path(MiniJson.parse(data),
+                                            "candidates", 0, "finishReason"));
+                                    if ("STOP".equals(fr) || "MAX_TOKENS".equals(fr)) {
+                                        sawFinishStop = true;
+                                    }
+                                }
+                                String br = blockReason(data);
+                                if (br != null) {
+                                    blocked = br;
+                                }
+                                if (full.length() == 0 && data.contains("\"error\"")) {
+                                    Object errNode = MiniJson.get(MiniJson.parse(data), "error");
+                                    if (errNode != null) {
+                                        Object ec = MiniJson.get(errNode, "code");
+                                        int errCode = ec instanceof Number ? ((Number) ec).intValue() : 503;
+                                        inlineErr = friendlyError(errCode, data);
+                                    }
+                                }
+                            } else if (!sawSseData && nonSse.length() < 512 * 1024) {
+                                nonSse.append(line).append('\n');
+                            }
+                        }
+                    } catch (IOException readErr) {
+                        // Mobile NATs/proxies sometimes close TLS without close_notify right after finishReason=STOP
+                        if (!(sawFinishStop && full.length() > 0)) {
+                            throw readErr;
+                        }
+                        VeloLog.i(TAG, "clean recovery after finishReason=STOP on " + model);
+                    }
+
+                    if (!sawSseData && full.length() == 0 && nonSse.length() > 0) {
+                        String recovered = parseBufferedJsonChunks(nonSse.toString(), l);
+                        if (!recovered.isEmpty()) {
+                            gotFirstVisible.set(true);
+                            full.append(recovered);
+                        } else {
+                            String br = blockReason(nonSse.toString());
+                            if (br != null) {
+                                blocked = br;
+                            }
+                        }
+                    }
+
+                    if (full.length() == 0) {
+                        if (cancelFlag.get()) {
+                            return null;
+                        }
+                        if (inlineErr != null) {
+                            lastError = inlineErr;
+                        } else if (deadlineFired.get()) {
+                            lastError = "Máy chủ Gemini phản hồi quá lâu. Thử lại sau ít giây.";
+                        } else if (blocked != null) {
+                            lastError = "Gemini từ chối trả lời nội dung này (" + blocked + ").";
+                        } else {
+                            lastError = "Gemini không trả lời. Thử lại sau.";
+                        }
+                        VeloLog.i(TAG, "model " + model + " empty stream (deadline=" + deadlineFired.get()
+                                + ", blocked=" + blocked + ")");
+                        if (!plainFallbackActive && fallbackBody != null && !deadlineFired.get() && inlineErr == null) {
+                            body = fallbackBody;
+                            fallbackBody = null;
+                            plainFallbackActive = true;
+                            mi--; // retry without tools/safety if tool call produced empty candidate
+                            continue;
+                        }
+                        // Fall through to the next faster model in the chain instead of giving up on model 0!
+                        continue;
+                    }
+
+                    String text = full.toString().trim();
+                    if (text.isEmpty()) {
+                        continue;
+                    }
+                    l.onDone(text, model);
+                    return model;
+                } catch (IOException e) {
+                    if (cancelFlag.get()) {
+                        return null;
+                    }
+                    forceFreshConn = true;
+                    long elapsed = System.currentTimeMillis() - attemptStart;
+                    if (!retriedStaleSocket && !gotFirstVisible.get() && !deadlineFired.get() && elapsed < 3_500L) {
+                        // Fast IOException (stale pooled keep-alive socket reset by NAT/VPN): retry once with Connection: close
+                        retriedStaleSocket = true;
+                        mi--;
+                        continue;
+                    }
+                    VeloLog.w(TAG, "stream " + model + " (deadline=" + deadlineFired.get() + ")", e);
+                    lastError = deadlineFired.get()
+                            ? "Máy chủ Gemini phản hồi quá lâu. Kiểm tra mạng rồi thử lại."
+                            : "Mất kết nối tới Gemini. Kiểm tra mạng rồi thử lại.";
+                } finally {
+                    if (firstTokenGuard != null) {
+                        firstTokenGuard.cancel(false);
+                    }
+                    registerActive(cancelFlag, Thread.currentThread(), null);
+                    if (c != null) {
+                        c.disconnect();
+                    }
+                }
+            }
+            if (!cancelFlag.get()) {
+                l.onError(lastError);
+            }
+            return null;
+        } finally {
+            unregisterActive(cancelFlag);
+        }
+    }
+
+    /** Fallback decoder when a proxy or endpoint returns buffered JSON (array or single object) on HTTP 200. */
+    private static String parseBufferedJsonChunks(String rawJson, StreamListener l) {
+        Object parsed = MiniJson.parse(rawJson);
+        if (parsed == null) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder();
+        if (parsed instanceof List) {
+            List<?> arr = (List<?>) parsed;
+            for (Object item : arr) {
+                appendCandidateParts(item, b);
+            }
+        } else {
+            appendCandidateParts(parsed, b);
+            if (rawJson.contains("groundingMetadata")) {
+                List<String[]> src = VeloAssistant.parseSources(rawJson);
+                if (!src.isEmpty()) {
+                    l.onSources(src);
+                }
+            }
+        }
+        return b.toString();
+    }
+
+    private static void appendCandidateParts(Object root, StringBuilder out) {
+        List<Object> parts = MiniJson.arr(MiniJson.path(root, "candidates", 0, "content", "parts"));
+        if (parts == null) {
+            return;
+        }
+        for (Object p : parts) {
+            if (Boolean.TRUE.equals(MiniJson.get(p, "thought"))) {
+                continue;
+            }
+            String t = MiniJson.str(MiniJson.get(p, "text"));
+            if (t != null) {
+                out.append(t);
+            }
+        }
+    }
+
+    private static List<String> refreshModels(Context ctx, String key, AtomicBoolean cancel) {
         HttpURLConnection c = null;
         try {
-            c = open(BASE + "models?pageSize=200", key);
+            c = open(BASE + "models?pageSize=200", key, sQueryAuth, 6_000, 8_000);
+            registerActive(cancel, Thread.currentThread(), c);
+            if (cancel != null && cancel.get()) {
+                return new ArrayList<String>();
+            }
             if (c.getResponseCode() == 200) {
-                List<String> models = parseModels(readAll(c.getInputStream(), 2 * 1024 * 1024));
+                String firstBody = readAll(c.getInputStream(), 2 * 1024 * 1024);
+                c.disconnect();
+                c = null;
+                registerActive(cancel, Thread.currentThread(), null);
+                List<String> models = new ArrayList<String>();
+                fetchRemainingModelPages(firstBody, key, sQueryAuth, models, 3, 5_000, 7_000);
                 if (!models.isEmpty()) {
                     storeModels(ctx, models);
                 }
@@ -829,6 +1416,7 @@ public final class VeloGemini {
         } catch (IOException e) {
             VeloLog.w(TAG, "models.list", e);
         } finally {
+            registerActive(cancel, Thread.currentThread(), null);
             if (c != null) {
                 c.disconnect();
             }
@@ -837,13 +1425,18 @@ public final class VeloGemini {
     }
 
     private static HttpURLConnection open(String url, String key) throws IOException {
-        return open(url, key, sQueryAuth);
+        return open(url, key, sQueryAuth, 10_000, 20_000);
     }
 
     private static HttpURLConnection open(String url, String key, boolean query) throws IOException {
+        return open(url, key, query, 10_000, 20_000);
+    }
+
+    private static HttpURLConnection open(String url, String key, boolean query, int connectMs, int readMs)
+            throws IOException {
         HttpURLConnection c = connect(url, key, query);
-        c.setConnectTimeout(12_000);
-        c.setReadTimeout(60_000);
+        c.setConnectTimeout(connectMs);
+        c.setReadTimeout(readMs);
         c.setRequestProperty("Accept", "application/json, text/event-stream");
         return c;
     }

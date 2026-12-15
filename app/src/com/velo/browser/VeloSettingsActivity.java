@@ -682,7 +682,61 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                             }
                         }
                     });
-            choice(gAccount, "Giọng đọc", "Gemini đọc giọng miền Bắc và đa ngôn ngữ. Google TTS hoàn toàn miễn phí, không giới hạn, hỗ trợ hơn 50 ngôn ngữ (tự chuyển ngoại tuyến khi mất mạng).",
+            // 1.2.3 Trợ lý Velo
+            final TextView asSub = link(gAccount, VeloIcons.ASSISTANT, "Trợ lý Velo", VeloAssistant.statusLine(this),
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloAssistantActivity.launch(a, false);
+                        }
+                    });
+            link(gAccount, VeloIcons.SETTINGS, "Đặt Velo làm trợ lý mặc định",
+                    "Giữ nút Home / nút nguồn hoặc vuốt từ góc dưới màn hình để gọi Velo ở bất cứ đâu",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloAssistant.openAssistantSettings(a);
+                        }
+                    });
+            link(gAccount, VeloIcons.HOME, "Thêm Trợ lý Velo ra màn hình chính",
+                    "Một chạm là nói chuyện. Cũng có ô \"Trợ lý Velo\" trong Cài đặt nhanh (kéo thanh thông báo)",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloAssistantTile.requestPinShortcut(a);
+                        }
+                    });
+            toggle(gAccount, "Trò chuyện liên tục", "Hỏi bằng giọng nói: Velo trả lời xong sẽ nghe tiếp, đến khi bạn im lặng hoặc nói \"thôi\".",
+                    VeloAssistant.isContinuous(this), new CompoundButton.OnCheckedChangeListener() {
+                        @Override
+                        public void onCheckedChanged(CompoundButton b, boolean checked) {
+                            VeloAssistant.setContinuous(a, checked);
+                        }
+                    });
+            toggle(gAccount, "Tự đọc câu trả lời", "Khi bạn hỏi bằng giọng nói, Velo đọc to câu trả lời.",
+                    VeloAssistant.isAutoSpeak(this), new CompoundButton.OnCheckedChangeListener() {
+                        @Override
+                        public void onCheckedChanged(CompoundButton b, boolean checked) {
+                            VeloAssistant.setAutoSpeak(a, checked);
+                        }
+                    });
+            toggle(gAccount, "Trợ lý tìm trên web", "Tìm kiếm web đa nguồn, đọc sâu bài viết và cập nhật trực tuyến thời tiết, giá vàng, xăng dầu, tỷ giá, chứng khoán kèm nguồn.",
+                    VeloAssistant.isWebSearch(this), new CompoundButton.OnCheckedChangeListener() {
+                        @Override
+                        public void onCheckedChanged(CompoundButton b, boolean checked) {
+                            VeloAssistant.setWebSearch(a, checked);
+                        }
+                    });
+            choice(gAccount, "Phong cách trả lời", "Chọn cá tính cho Trợ lý Velo (Chuẩn mực, Dễ thương, Giang hồ, Cà khịa). Cả 4 chế độ đều giữ chuẩn nguyên tắc thông tin chính xác 100%, không bịa số liệu.",
+                    VeloAssistant.STYLE_LABELS, new SettingsKit.Chips(this, incognito,
+                            VeloAssistant.STYLE_LABELS, VeloAssistant.getAnswerStyle(this), new SettingsKit.OnPick() {
+                                @Override
+                                public void pick(int i) {
+                                    VeloAssistant.setAnswerStyle(a, i);
+                                    refreshSummaries();
+                                }
+                            }));
+            choice(gAccount, "Giọng đọc", "Giọng nữ và giọng nam tự nhiên, ấm, dễ nghe, đọc được nhiều ngôn ngữ. Giọng Google hoàn toàn miễn phí, không giới hạn, hơn 50 ngôn ngữ (tự chuyển ngoại tuyến khi mất mạng).",
                     VeloConfig.SPEECH_VOICE_LABELS, new SettingsKit.Chips(this, incognito,
                             VeloConfig.SPEECH_VOICE_LABELS, VeloConfig.getSpeechVoice(this), new SettingsKit.OnPick() {
                                 @Override
@@ -697,6 +751,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                     gSub.setText(VeloGoogleSyncManager.getSettingsSubtitle(a));
                     vSub.setText(vaultLine());
                     aiSub.setText(VeloGemini.statusLine(a));
+                    asSub.setText(VeloAssistant.statusLine(a));
                     aiOff.setText(geminiOffLine());
                 }
             });

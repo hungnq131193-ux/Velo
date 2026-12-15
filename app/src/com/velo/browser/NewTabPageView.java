@@ -28,6 +28,10 @@ public final class NewTabPageView extends ScrollView {
     public interface Listener {
         void onOpenSearchOverlay();
         void onOpenVoiceSearch();
+
+        /** 1.2.3: the Velo orb in the search capsule (talk to Trợ lý Velo). */
+        default void onOpenAssistant() {
+        }
         void onOpenUrl(String url);
         void onOpenShields();
         void onOpenDns();
@@ -563,6 +567,23 @@ public final class NewTabPageView extends ScrollView {
         hint.setEllipsize(TextUtils.TruncateAt.END);
         hint.setPadding(VeloTheme.dp(ctx, 12), 0, VeloTheme.dp(ctx, 8), 0);
         pill.addView(hint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (!incognito) {
+            // 1.2.3: Trợ lý Velo orb (tap: talk; the mic beside it stays voice search)
+            ImageView orb = new ImageView(ctx);
+            orb.setImageDrawable(VeloAssistantFx.avatar(ctx, 26, VeloAssistantFx.PALETTE_ASSISTANT));
+            orb.setScaleType(ImageView.ScaleType.CENTER);
+            orb.setContentDescription("Trợ lý Velo");
+            orb.setBackground(VeloTheme.ripple(ctx, 0, 99f, dark));
+            orb.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (listener != null) listener.onOpenAssistant();
+                }
+            });
+            VeloMotion.pressFeedback(orb);
+            pill.addView(orb, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 40), VeloTheme.dp(ctx, 40)));
+        }
 
         ImageView mic = new ImageView(ctx);
         mic.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.MIC, 20,

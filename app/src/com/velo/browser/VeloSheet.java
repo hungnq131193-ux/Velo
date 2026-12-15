@@ -263,7 +263,7 @@ public final class VeloSheet {
                 if (VeloMotion.spatial(ctx)) {
                     content.setTranslationY(Math.max(content.getHeight(), VeloTheme.dp(ctx, 120)));
                 }
-                content.animate().translationY(0f).alpha(1f)
+                content.animate().withEndAction(null).setStartDelay(0L).translationY(0f).alpha(1f)
                         .setDuration(VeloMotion.duration(ctx, VeloMotion.LARGE_MS, false))
                         .setInterpolator(VeloMotion.EMPHASIZED).withLayer().start();
             }
@@ -367,7 +367,8 @@ public final class VeloSheet {
                     if (card.getTranslationY() > card.getHeight() * 0.3f || vy > VeloTheme.dp(getContext(), 900)) {
                         dismiss();
                     } else {
-                        card.animate().translationY(0f).setDuration(VeloMotion.SMALL_MS)
+                        card.animate().withEndAction(null).setStartDelay(0L).translationY(0f)
+                                .setDuration(VeloMotion.duration(getContext(), VeloMotion.SMALL_MS, false))
                                 .setInterpolator(VeloMotion.EMPHASIZED).start();
                     }
                     return true;

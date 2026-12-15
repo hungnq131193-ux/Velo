@@ -44,6 +44,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 1.1.8 Gemini sheet: page summary (streamed), follow-up questions about the page, quick prompts,
  * read-aloud of the answer and, on YouTube, a video summary whose [mm:ss] marks seek the video.
+ *
+ * <p>1.2.3: the conversation itself moved to {@link VeloAssistantActivity} (same look as Trợ lý Velo, voice
+ * questions); this class keeps the key connection flow, consent and the markdown renderer.
  */
 public final class VeloGeminiSheet {
 
@@ -161,31 +164,6 @@ public final class VeloGeminiSheet {
 
     // ------------------------------------------------------------------ UI
 
-    private final Activity act;
-    private final boolean dark;
-    private final Page page;
-    private final Host host;
-    private final Handler main = new Handler(Looper.getMainLooper());
-    private final List<VeloGemini.Turn> turns = new ArrayList<VeloGemini.Turn>();
-    private final StringBuilder transcript = new StringBuilder();
-    private AtomicBoolean cancel = new AtomicBoolean(false);
-    private Dialog dialog;
-    private TextView answer;
-    private ScrollView answerScroll;
-    private ProgressBar spinner;
-    private EditText input;
-    private View sendBtn;
-    private boolean busy;
-    private String lastAnswer = "";
-    private VeloSpeech speech;
-
-    private VeloGeminiSheet(Activity act, Page page, Host host) {
-        this.act = act;
-        this.page = page;
-        this.host = host;
-        this.dark = VeloTheme.isDark(act, false);
-    }
-
     /** Opens the sheet. Shows the connect card when no key is saved. */
     public static void show(Activity act, Page page, Host host) {
         if (act == null || act.isFinishing()) {
@@ -199,8 +177,8 @@ public final class VeloGeminiSheet {
             askConsent(act, page, host);
             return;
         }
-        new VeloGeminiSheet(act, page, host).open(page.youtubeUrl != null ? VeloGemini.PROMPT_VIDEO
-                : VeloGemini.PROMPT_SUMMARY);
+        // 1.2.3: the page questions open in the Velo assistant (chat thread, voice, read-aloud)
+        VeloAssistantActivity.launchForPage(act, page, host);
     }
 
     private static void askConsent(final Activity act, final Page page, final Host host) {
@@ -269,6 +247,11 @@ public final class VeloGeminiSheet {
 
     /** Dialog with an input prefilled from the clipboard when it holds a key. */
     public static void promptPasteKey(final Activity act) {
+        promptPasteKey(act, null);
+    }
+
+    /** 1.2.3: {@code onConnected} runs on the main thread once the key is verified and saved. */
+    public static void promptPasteKey(final Activity act, final Runnable onConnected) {
         final EditText et = new EditText(act);
         et.setSingleLine(true);
         et.setHint("AQ.… (hoặc AIza…)");
@@ -287,7 +270,7 @@ public final class VeloGeminiSheet {
                 .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
-                        verifyAndSave(act, et.getText().toString());
+                        verifyAndSave(act, et.getText().toString(), onConnected);
                     }
                 })
                 .setNegativeButton("Hủy", null)
@@ -310,14 +293,14 @@ public final class VeloGeminiSheet {
                 .setPositiveButton("Kết nối", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
-                        verifyAndSave(act, key);
+                        verifyAndSave(act, key, null);
                     }
                 })
                 .setNegativeButton("Không", null)
                 .show();
     }
 
-    private static void verifyAndSave(final Activity act, final String key) {
+    private static void verifyAndSave(final Activity act, final String key, final Runnable onConnected) {
         final Context app = act.getApplicationContext();
         Toast.makeText(act, "Đang kiểm tra key…", Toast.LENGTH_SHORT).show();
         VeloExecutors.net(new Runnable() {
@@ -329,8 +312,11 @@ public final class VeloGeminiSheet {
                     public void run() {
                         if (err == null) {
                             clearClipboardIfKey(app, key);
-                            Toast.makeText(app, "Đã kết nối Gemini. Mở menu › Hỏi Gemini trên trang bất kỳ.",
+                            Toast.makeText(app, "Đã kết nối Gemini. Gọi Trợ lý Velo hoặc mở menu › Hỏi về trang.",
                                     Toast.LENGTH_LONG).show();
+                            if (onConnected != null) {
+                                onConnected.run();
+                            }
                         } else {
                             Toast.makeText(app, err, Toast.LENGTH_LONG).show();
                         }
@@ -396,460 +382,7 @@ public final class VeloGeminiSheet {
         }
     }
 
-    // ------------------------------------------------------------------ the answer sheet
-
-    private void open(String firstPrompt) {
-        dialog = bottomDialog(act);
-        LinearLayout sheet = sheetRoot(act);
-        sheet.addView(header(act, page.youtubeUrl != null ? "Gemini • Video" : "Gemini",
-                TextUtils.isEmpty(page.title) ? UrlClassifier.extractHost(page.url) : page.title));
-
-        HorizontalScrollView chipsScroll = new HorizontalScrollView(act);
-        chipsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout chips = new LinearLayout(act);
-        chips.setOrientation(LinearLayout.HORIZONTAL);
-        chips.setPadding(0, VeloTheme.dp(act, 10), 0, VeloTheme.dp(act, 4));
-        if (page.youtubeUrl != null) {
-            chips.addView(chip("Tóm tắt video", VeloGemini.PROMPT_VIDEO));
-        }
-        chips.addView(chip("Tóm tắt", VeloGemini.PROMPT_SUMMARY));
-        chips.addView(chip("Số liệu chính", "Liệt kê các con số, ngày tháng, tên riêng quan trọng trong trang và ý nghĩa của chúng."));
-        chips.addView(chip("Giải thích dễ hiểu", "Giải thích nội dung trang này thật dễ hiểu, như cho người không chuyên."));
-        chips.addView(chip("Có đáng tin?", "Trang này có dấu hiệu lừa đảo, quảng cáo trá hình hay thông tin sai lệch không? "
-                + "Nêu dấu hiệu cụ thể và mức độ đáng tin."));
-        chips.addView(chip("Dịch & tóm tắt", "Tóm tắt trang bằng tiếng Việt, giữ nguyên thuật ngữ quan trọng kèm nghĩa."));
-        chipsScroll.addView(chips);
-        sheet.addView(chipsScroll);
-
-        answerScroll = new ScrollView(act);
-        answerScroll.setFillViewport(false);
-        LinearLayout col = new LinearLayout(act);
-        col.setOrientation(LinearLayout.VERTICAL);
-        spinner = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
-        spinner.setIndeterminate(true);
-        col.addView(spinner, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, VeloTheme.dp(act, 4)));
-        answer = VeloTheme.text(act, "", 15f, VeloTheme.textPrimary(act, false), false);
-        answer.setLineSpacing(0f, 1.3f);
-        answer.setTextIsSelectable(true);
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            answer.setDefaultFocusHighlightEnabled(false); // no grey block over the answer when the sheet opens
-        }
-        answer.setMovementMethod(LinkMovementMethod.getInstance());
-        answer.setPadding(0, VeloTheme.dp(act, 8), 0, VeloTheme.dp(act, 8));
-        col.addView(answer);
-        answerScroll.addView(col);
-        answerMaxH = (int) (act.getResources().getDisplayMetrics().heightPixels * 0.52f);
-        sheet.addView(answerScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, answerMaxH));
-
-        LinearLayout actions = new LinearLayout(act);
-        actions.setOrientation(LinearLayout.HORIZONTAL);
-        actions.addView(smallAction(VeloIcons.VOLUME, "Đọc to", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                readAloud();
-            }
-        }));
-        actions.addView(smallAction(VeloIcons.COPY, "Sao chép", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
-                if (cm != null && !lastAnswer.isEmpty()) {
-                    cm.setPrimaryClip(ClipData.newPlainText("Gemini", render(lastAnswer).text));
-                    Toast.makeText(act, "Đã sao chép", Toast.LENGTH_SHORT).show();
-                }
-            }
-        }));
-        actions.addView(smallAction(VeloIcons.SHARE, "Chia sẻ", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (lastAnswer.isEmpty()) {
-                    return;
-                }
-                Intent s = new Intent(Intent.ACTION_SEND);
-                s.setType("text/plain");
-                s.putExtra(Intent.EXTRA_TEXT, render(lastAnswer).text + "\n\n" + page.url);
-                act.startActivity(Intent.createChooser(s, "Chia sẻ tóm tắt"));
-            }
-        }));
-        sheet.addView(actions);
-
-        LinearLayout ask = new LinearLayout(act);
-        ask.setOrientation(LinearLayout.HORIZONTAL);
-        ask.setGravity(Gravity.CENTER_VERTICAL);
-        ask.setBackground(VeloTheme.rounded(act, VeloTheme.surface(act, false), 22f, 1, VeloTheme.divider(act, false)));
-        ask.setPadding(VeloTheme.dp(act, 14), 0, VeloTheme.dp(act, 4), 0);
-        input = new EditText(act);
-        input.setHint(page.youtubeUrl != null ? "Hỏi về video này…" : "Hỏi về trang này…");
-        input.setTextSize(15f);
-        input.setTextColor(VeloTheme.textPrimary(act, false));
-        input.setHintTextColor(VeloTheme.textSecondary(act, false));
-        input.setBackground(null);
-        input.setSingleLine(false);
-        input.setMaxLines(4);
-        input.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        input.setRawInputType(android.text.InputType.TYPE_CLASS_TEXT
-                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
-            @Override
-            public boolean onEditorAction(TextView v, int id, KeyEvent e) {
-                if (id == EditorInfo.IME_ACTION_SEND) {
-                    sendQuestion();
-                    return true;
-                }
-                return false;
-            }
-        });
-        ask.addView(input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        ImageView send = new ImageView(act);
-        send.setImageDrawable(VeloIcons.chipLayer(act, VeloIcons.SEND, 40, 9,
-                VeloTheme.accent(act, false), VeloTheme.accentSoft(act, false)));
-        send.setContentDescription("Gửi câu hỏi");
-        send.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                sendQuestion();
-            }
-        });
-        sendBtn = send;
-        ask.addView(send, new LinearLayout.LayoutParams(VeloTheme.dp(act, 40), VeloTheme.dp(act, 40)));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        alp.topMargin = VeloTheme.dp(act, 8);
-        sheet.addView(ask, alp);
-
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override
-            public void onDismiss(DialogInterface d) {
-                cancel.set(true);
-                if (speech != null) {
-                    speech.release();
-                    speech = null;
-                }
-            }
-        });
-        showSheet(dialog, sheet);
-        Window w = dialog.getWindow();
-        if (w != null) {
-            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-            fitAboveKeyboard(w, sheet);
-        }
-        ask(firstPrompt, false);
-    }
-
-    private int answerMaxH;
-    private int sheetBasePadBottom = -1;
-
-    /**
-     * 1.2.0: the answer box was a fixed 52% of the screen, so with the keyboard up the sheet no longer
-     * fit and the keyboard covered the conversation. Keep the whole sheet above the keyboard (also
-     * where the window is not resized for it) and give the answer box the room that is left.
-     */
-    private void fitAboveKeyboard(final Window w, final LinearLayout sheet) {
-        final View decor = w.getDecorView();
-        sheetBasePadBottom = sheet.getPaddingBottom();
-        decor.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
-            private int lastIme = -1;
-
-            @Override
-            public void onGlobalLayout() {
-                if (answerScroll == null || dialog == null || !dialog.isShowing()) {
-                    return;
-                }
-                android.graphics.Rect vis = new android.graphics.Rect();
-                decor.getWindowVisibleDisplayFrame(vis);
-                int[] loc = new int[2];
-                decor.getLocationOnScreen(loc);
-                int windowBottom = loc[1] + decor.getHeight();
-                int screenH = decor.getRootView().getResources().getDisplayMetrics().heightPixels;
-                int imeH = Math.max(0, screenH - vis.bottom);
-                boolean imeUp = imeH > screenH / 6;
-                // the part of the window the keyboard sits on (0 when the window was resized for it)
-                int covered = imeUp ? Math.max(0, windowBottom - vis.bottom) : 0;
-                int pad = sheetBasePadBottom + covered;
-                int rest = sheet.getHeight() - answerScroll.getHeight() - sheet.getPaddingBottom() + pad;
-                int room = vis.bottom - vis.top - VeloTheme.dp(act, 16) - rest;
-                int want = imeUp ? Math.max(VeloTheme.dp(act, 96), Math.min(answerMaxH, room)) : answerMaxH;
-                boolean changed = false;
-                if (sheet.getPaddingBottom() != pad) {
-                    sheet.setPadding(sheet.getPaddingLeft(), sheet.getPaddingTop(), sheet.getPaddingRight(), pad);
-                    changed = true;
-                }
-                ViewGroup.LayoutParams lp = answerScroll.getLayoutParams();
-                if (Math.abs(lp.height - want) > 2) {
-                    lp.height = want;
-                    answerScroll.setLayoutParams(lp);
-                    changed = true;
-                }
-                if (imeUp != (lastIme > 0)) {
-                    lastIme = imeUp ? 1 : 0;
-                    if (imeUp) {
-                        // the latest answer stays in sight while typing the next question
-                        answerScroll.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                scrollAnswerToEnd();
-                                // the resize for the keyboard can drop focus: typing must still land here
-                                if (!input.hasFocus()) {
-                                    input.requestFocus();
-                                    input.setSelection(input.length());
-                                }
-                            }
-                        });
-                    }
-                }
-                if (changed) {
-                    sheet.requestLayout();
-                }
-            }
-        });
-    }
-
-    /**
-     * 1.2.0: ScrollView.fullScroll with FOCUS_DOWN also moved focus to the (selectable) answer text, so the
-     * question box lost it: the keyboard stayed up but typing went nowhere. Scroll only.
-     */
-    private void scrollAnswerToEnd() {
-        if (answerScroll == null || answerScroll.getChildCount() == 0) {
-            return;
-        }
-        int end = answerScroll.getChildAt(0).getHeight() - answerScroll.getHeight();
-        answerScroll.scrollTo(0, Math.max(0, end));
-    }
-
-    private void sendQuestion() {
-        String q = input.getText().toString().trim();
-        if (q.isEmpty() || busy) {
-            return;
-        }
-        input.setText("");
-        // 1.2.0: the keyboard goes down so the answer gets the full sheet
-        android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
-                act.getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) {
-            imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
-        }
-        ask(q, true);
-    }
-
-    /** Sends {@code prompt}; {@code followUp} keeps the conversation, otherwise starts a fresh one. */
-    private void ask(String prompt, final boolean followUp) {
-        if (busy) {
-            cancel.set(true);
-        }
-        cancel = new AtomicBoolean(false);
-        final AtomicBoolean myCancel = cancel;
-        final String before = transcript.toString();
-        if (!followUp) {
-            turns.clear();
-            transcript.setLength(0);
-        } else if (transcript.length() > 0) {
-            transcript.append("\n\n**Bạn:** ").append(prompt).append("\n\n");
-        }
-        turns.add(new VeloGemini.Turn(true, prompt));
-        final String cacheKey = followUp ? null
-                : VeloGemini.cacheKey(page.url + "|" + page.text.length(), prompt);
-        final String prefix = transcript.toString();
-        String cached = cacheKey != null ? VeloGemini.cached(cacheKey) : null;
-        if (cached != null) {
-            finishAnswer(prefix, cached);
-            return;
-        }
-        setBusy(true);
-        showText(prefix + "…");
-        final boolean video = page.youtubeUrl != null && VeloGemini.PROMPT_VIDEO.equals(turns.get(0).text);
-        final String body = VeloGemini.buildBody(page.title, page.url,
-                video ? null : VeloGemini.trimForPrompt(page.text, VeloGemini.MAX_PAGE_CHARS),
-                video ? page.youtubeUrl : null, turns);
-        final Context app = act.getApplicationContext();
-        VeloExecutors.net(new Runnable() {
-            @Override
-            public void run() {
-                VeloGemini.stream(app, body, cacheKey, myCancel, new VeloGemini.StreamListener() {
-                    @Override
-                    public void onText(final String fullText) {
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (!myCancel.get()) {
-                                    showText(prefix + fullText);
-                                }
-                            }
-                        });
-                    }
-
-                    @Override
-                    public void onDone(final String fullText, String model) {
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (!myCancel.get()) {
-                                    finishAnswer(prefix, fullText);
-                                }
-                            }
-                        });
-                    }
-
-                    @Override
-                    public void onError(final String message) {
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                if (myCancel.get()) {
-                                    return;
-                                }
-                                setBusy(false);
-                                turns.remove(turns.size() - 1);
-                                transcript.setLength(0);
-                                if (followUp) {
-                                    transcript.append(before);
-                                }
-                                showText(prefix + "Lỗi: " + message);
-                            }
-                        });
-                    }
-                });
-            }
-        });
-    }
-
-    private void finishAnswer(String prefix, String text) {
-        setBusy(false);
-        lastAnswer = text;
-        turns.add(new VeloGemini.Turn(false, text));
-        transcript.setLength(0);
-        transcript.append(prefix).append(text);
-        showText(transcript.toString());
-    }
-
-    private void setBusy(boolean b) {
-        busy = b;
-        if (spinner != null) {
-            spinner.setVisibility(b ? View.VISIBLE : View.GONE);
-        }
-        if (sendBtn != null) {
-            sendBtn.setAlpha(b ? 0.4f : 1f);
-        }
-    }
-
-    private void showText(String md) {
-        if (answer == null) {
-            return;
-        }
-        Rendered r = render(md);
-        SpannableStringBuilder sb = new SpannableStringBuilder(r.text);
-        for (int[] b : r.bold) {
-            if (b[0] < b[1] && b[1] <= sb.length()) {
-                sb.setSpan(new StyleSpan(Typeface.BOLD), b[0], b[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        if (page.youtubeUrl != null && host != null) {
-            final int accent = VeloTheme.accent(act, false);
-            for (final int[] m : r.marks) {
-                if (m[1] > sb.length()) {
-                    continue;
-                }
-                sb.setSpan(new ClickableSpan() {
-                    @Override
-                    public void onClick(View widget) {
-                        host.seekVideoTo(m[2]);
-                        if (dialog != null) {
-                            dialog.dismiss();
-                        }
-                    }
-
-                    @Override
-                    public void updateDrawState(TextPaint ds) {
-                        ds.setColor(accent);
-                        ds.setUnderlineText(false);
-                        ds.setFakeBoldText(true);
-                    }
-                }, m[0], m[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-        }
-        boolean atBottom = answerScroll != null
-                && answerScroll.getScrollY() + answerScroll.getHeight() >= answer.getHeight() - VeloTheme.dp(act, 24);
-        answer.setText(sb);
-        if (atBottom && answerScroll != null) {
-            answerScroll.post(new Runnable() {
-                @Override
-                public void run() {
-                    scrollAnswerToEnd();
-                }
-            });
-        }
-    }
-
-    private void readAloud() {
-        if (lastAnswer.isEmpty()) {
-            return;
-        }
-        if (speech == null) {
-            speech = new VeloSpeech(act, new VeloSpeech.Listener() {
-                @Override
-                public void onItemStart(int index) {
-                }
-
-                @Override
-                public void onFinished() {
-                }
-
-                @Override
-                public void onNotice(String message) {
-                    Toast.makeText(act, message, Toast.LENGTH_SHORT).show();
-                }
-            });
-        }
-        List<String> paras = new ArrayList<String>();
-        for (String p : render(lastAnswer).text.split("\n")) {
-            String t = p.replace("•", "").replace("◦", "").trim();
-            if (!t.isEmpty()) {
-                paras.add(t);
-            }
-        }
-        int voice = VeloConfig.getSpeechVoice(act);
-        speech.speak(paras, 0, "", voice == VeloConfig.SPEECH_VOICE_MALE, 1f,
-                voice != VeloConfig.SPEECH_VOICE_SYSTEM, true);
-    }
-
     // ------------------------------------------------------------------ small views
-
-    private TextView chip(final String label, final String prompt) {
-        TextView c = VeloTheme.text(act, label, 13f, VeloTheme.accent(act, false), true);
-        c.setPadding(VeloTheme.dp(act, 12), VeloTheme.dp(act, 7), VeloTheme.dp(act, 12), VeloTheme.dp(act, 7));
-        c.setBackground(VeloTheme.rounded(act, VeloTheme.accentSoft(act, false), 99f, 0, 0));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = VeloTheme.dp(act, 8);
-        c.setLayoutParams(lp);
-        c.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (speech != null) {
-                    speech.stop();
-                }
-                ask(prompt, false);
-            }
-        });
-        return c;
-    }
-
-    private View smallAction(String icon, String label, View.OnClickListener l) {
-        LinearLayout row = new LinearLayout(act);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(VeloTheme.dp(act, 10), VeloTheme.dp(act, 8), VeloTheme.dp(act, 12), VeloTheme.dp(act, 8));
-        row.setBackground(VeloTheme.ripple(act, VeloTheme.surfaceElevated(act, false), 12f, dark));
-        ImageView ic = new ImageView(act);
-        ic.setImageDrawable(VeloIcons.stroke(act, icon, 18, VeloTheme.textSecondary(act, false)));
-        row.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(act, 18), VeloTheme.dp(act, 18)));
-        TextView t = VeloTheme.text(act, label, 12.5f, VeloTheme.textSecondary(act, false), true);
-        t.setPadding(VeloTheme.dp(act, 6), 0, 0, 0);
-        row.addView(t);
-        row.setOnClickListener(l);
-        row.setContentDescription(label);
-        return row;
-    }
 
     private static View header(Context ctx, String title, String sub) {
         return header(ctx, VeloIcons.SPARK, title, sub);
@@ -860,8 +393,12 @@ public final class VeloGeminiSheet {
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
         ImageView ic = new ImageView(ctx);
-        ic.setImageDrawable(VeloIcons.chipLayer(ctx, icon, 36, 8,
-                VeloTheme.accent(ctx, false), VeloTheme.accentSoft(ctx, false)));
+        if (VeloIcons.SPARK.equals(icon)) {
+            ic.setImageDrawable(VeloAssistantFx.avatar(ctx, 34, VeloAssistantFx.PALETTE_ASSISTANT));
+        } else {
+            ic.setImageDrawable(VeloIcons.chipLayer(ctx, icon, 36, 8,
+                    VeloTheme.accent(ctx, false), VeloTheme.accentSoft(ctx, false)));
+        }
         head.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 36)));
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -917,10 +454,13 @@ public final class VeloGeminiSheet {
     static LinearLayout sheetRoot(Context ctx) {
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, false), 24f, 1,
-                VeloTheme.divider(ctx, false)));
+        sheet.setClickable(true);
+        boolean dk = VeloTheme.isDark(ctx, false);
+        // 1.2.3: the same aurora card as Trợ lý Velo, grounded square at the bottom screen edge
+        sheet.setBackground(new VeloAssistantFx.Aurora(ctx, dk ? 0xFF11131B : 0xFFFFFFFF, dk, 26f,
+                VeloAssistantFx.PALETTE_ASSISTANT).squareBottom());
         int p = VeloTheme.dp(ctx, 18);
-        sheet.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 16));
+        sheet.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 18));
         View handle = new View(ctx);
         handle.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, false), 99f, 0, 0));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 4));
@@ -930,18 +470,48 @@ public final class VeloGeminiSheet {
         return sheet;
     }
 
-    static void showSheet(Dialog d, View sheet) {
-        d.setContentView(sheet, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+    static void showSheet(final Dialog d, final View sheet) {
+        Context ctx = sheet.getContext();
+        final int basePadBottom = sheet.getPaddingBottom();
+        FrameLayout frame = new FrameLayout(ctx);
+        frame.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                d.dismiss();
+            }
+        });
+        frame.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
+                int nav = android.os.Build.VERSION.SDK_INT >= 30
+                        ? insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+                        : insets.getSystemWindowInsetBottom();
+                sheet.setPadding(sheet.getPaddingLeft(), sheet.getPaddingTop(), sheet.getPaddingRight(),
+                        basePadBottom + Math.max(0, nav));
+                return insets;
+            }
+        });
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.addView(sheet, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
-        if (d.getWindow() != null) {
-            d.getWindow().setWindowAnimations(0);
-        }
-        d.show();
-        VeloSheet.animateIn(sheet);
+        frame.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        d.setContentView(frame, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
         Window w = d.getWindow();
         if (w != null) {
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setWindowAnimations(0);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                w.setDecorFitsSystemWindows(false);
+            }
+        }
+        d.show();
+        if (w != null) {
+            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
             w.setGravity(Gravity.BOTTOM);
         }
+        VeloSheet.animateIn(scroll);
     }
 }

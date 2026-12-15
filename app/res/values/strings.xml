@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">Velo</string>
     <string name="shortcut_youtube">YouTube</string>
+    <string name="assistant_name">Trợ lý Velo</string>
+    <string name="assistant_short">Velo AI</string>
+    <string name="assistant_hands_name">Velo tự bấm gửi</string>
+    <string name="assistant_hands_desc">Khi bạn nhờ Trợ lý Velo nhắn tin qua Zalo, Telegram, Messenger, WhatsApp hoặc Viber, Velo tìm đúng người nhận và bấm Gửi giúp bạn. Velo chỉ thao tác trong vài giây ngay sau khi bạn nhờ và chỉ trong các ứng dụng nhắn tin này; Velo không đọc hay lưu nội dung nào khác.</string>
 </resources>

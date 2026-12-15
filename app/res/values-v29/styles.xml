@@ -6,4 +6,16 @@
         <item name="android:windowActionBar">false</item>
         <item name="android:windowBackground">@color/velo_window_bg</item>
     </style>
+    <!-- 1.2.3 Trợ lý Velo: translucent window, the app below stays visible behind the assistant card. -->
+    <style name="VeloAssistantTheme" parent="@android:style/Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>

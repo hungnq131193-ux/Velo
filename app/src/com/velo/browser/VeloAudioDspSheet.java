@@ -1,5 +1,6 @@
 package com.velo.browser;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -9,38 +10,51 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+
 import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * Native Velo 10-band XDPER DSP Audio Studio bottom sheet:
+ * 1.2.3 "Âm thanh Velo" studio sheet (XDPER 10-band DSP), redesigned in Velo's aurora style:
  * <ul>
- *   <li>Master DSP toggle + live status summary (Preset, Bass average dB, 3D Surround %, Speaker profile)</li>
- *   <li>Tab 1 (Hiệu chỉnh & EQ): 9 Preset grid, zero-allocation 120fps Cubic-Bezier response curve + 10 touch vertical faders, and 5 Bass Engine toggles (including Woofer linkage)</li>
- *   <li>Tab 2 (Không gian 3D & Hồ sơ): 3D Surround switch + Wide/Cinema/Close modes + 0..100% intensity, 4 Spatial Detail toggles, K90PM/K100PM/Auto device profile selector, Pre-gain & Punch envelope sliders, and Reset.</li>
+ *   <li>Hero: a sound orb that pulses while the engine runs, gradient title, live status chips and a glowing
+ *   power switch.</li>
+ *   <li>Sliding segmented tabs: Cân bằng (preset carousel with curve previews + the Aurora EQ: drag the light
+ *   points on the curve), Âm trầm (bass meter, engine tiles, punch), Không gian (3D surround, mode cards,
+ *   intensity, detail tiles), Tinh chỉnh (speaker profile, pre-gain, reset).</li>
  * </ul>
+ * Every custom view draws without allocating in {@code onDraw}; dragging updates the picture at once and
+ * applies the DSP at most every 70 ms (the final value on release).
  */
 public final class VeloAudioDspSheet {
 
     private static final int COL_VIOLET = 0xFF7C5CFF;
     private static final int COL_TEAL = 0xFF00D4C8;
+    private static final int COL_BLUE = 0xFF3D8BFF;
     private static final int COL_AMBER = 0xFFFFB86B;
     private static final int COL_RED = 0xFFFF6B81;
+    private static final long APPLY_THROTTLE_MS = 70L;
 
     // Pre-built [-15.0 .. +15.0] labels in 0.5 dB steps (61 entries) for zero-allocation onDraw
     private static final String[] DB_STEP_LABELS = new String[61];
+    private static final String[] DB_STEP_BUBBLES = new String[61];
+
     static {
         for (int i = 0; i <= 60; i++) {
             float v = (i - 30) * 0.5f;
@@ -52,7 +66,12 @@ public final class VeloAudioDspSheet {
             } else {
                 DB_STEP_LABELS[i] = String.format(Locale.ROOT, "%+.1f", v);
             }
+            DB_STEP_BUBBLES[i] = (Math.abs(v) < 0.01f ? "0" : String.format(Locale.ROOT, "%+.1f", v)) + " dB";
         }
+    }
+
+    static int stepIndex(float db) {
+        return Math.max(0, Math.min(60, Math.round(db * 2f) + 30));
     }
 
     private VeloAudioDspSheet() {
@@ -62,548 +81,705 @@ public final class VeloAudioDspSheet {
         if (act == null || act.isFinishing()) {
             return;
         }
-        final boolean dark = VeloTheme.isDark(act, incognito);
-        final String detectedProfile = VeloAudioDsp.getDetectedProfile();
-        final VeloAudioDsp.State[] stateRef = {VeloAudioDsp.getState(act)};
+        new Studio(act, incognito, onChanged).show();
+    }
 
-        final VeloSheet sheet = new VeloSheet(act, incognito);
-        if (onChanged != null) {
-            sheet.setOnDismiss(new VeloSheet.OnDismiss() {
-                @Override
-                public void onDismissed() {
-                    onChanged.run();
-                }
-            });
-        }
+    // ================================================================== the studio
 
-        LinearLayout root = sheet.body();
+    private static final class Studio {
+        final Activity act;
+        final boolean incognito;
+        final boolean dark;
+        final Runnable onChanged;
+        final String detectedProfile;
+        VeloAudioDsp.State st;
+        final Handler main = new Handler(Looper.getMainLooper());
+        boolean applyPending;
+        boolean syncing;
+        int activeTab;
 
-        // Top Studio Header Row: Icon + Title/Status + Master Toggle
-        LinearLayout hdr = new LinearLayout(act);
-        hdr.setOrientation(LinearLayout.HORIZONTAL);
-        hdr.setGravity(Gravity.CENTER_VERTICAL);
-        hdr.setPadding(dp(act, 12), dp(act, 10), dp(act, 12), dp(act, 10));
-        hdr.setBackground(VeloTheme.rounded(act,
-                dark ? 0xFF131726 : VeloTheme.surface(act, incognito),
-                16f, 1, dark ? 0x337C5CFF : VeloTheme.divider(act, incognito)));
+        VeloSheet sheet;
+        VeloAssistantFx.Orb heroOrb;
+        TextView heroSub;
+        TextView statPreset;
+        TextView statBass;
+        TextView statSpace;
+        TextView statProfile;
+        GlowSwitch master;
+        SegmentBar tabs;
+        LinearLayout[] pages = new LinearLayout[4];
+        ScrollView scroll;
+        PresetCard[] presetCards;
+        AuroraEq eq;
+        TextView bassBig;
+        Tile tBassEnh;
+        Tile tDynBass;
+        Tile tAdapt;
+        Tile tSub;
+        Tile tWoofer;
+        Slider punch;
+        TextView punchVal;
+        Tile tSurround;
+        ModeCard[] modes = new ModeCard[3];
+        Slider surroundAmt;
+        TextView surroundVal;
+        Tile tAir;
+        Tile tVocal;
+        Tile tWide;
+        Tile tLoud;
+        ModeCard[] profiles = new ModeCard[3];
+        Slider preamp;
+        TextView preampVal;
 
-        final ImageView hdrIcon = new ImageView(act);
-        hdrIcon.setScaleType(ImageView.ScaleType.CENTER);
-        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(dp(act, 40), dp(act, 40));
-        icLp.rightMargin = dp(act, 12);
-        hdr.addView(hdrIcon, icLp);
-
-        LinearLayout hdrTextCol = new LinearLayout(act);
-        hdrTextCol.setOrientation(LinearLayout.VERTICAL);
-        TextView hdrTitle = VeloTheme.text(act, "Chỉnh âm XDPER DSP", 16f,
-                VeloTheme.textPrimary(act, incognito), true);
-        final TextView hdrSub = VeloTheme.text(act, "", 12f,
-                VeloTheme.textSecondary(act, incognito), false);
-        hdrSub.setPadding(0, dp(act, 2), 0, 0);
-        hdrTextCol.addView(hdrTitle);
-        hdrTextCol.addView(hdrSub);
-        hdr.addView(hdrTextCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        final LinearLayout masterSwitchSlot = new LinearLayout(act);
-        masterSwitchSlot.setGravity(Gravity.CENTER);
-        hdr.addView(masterSwitchSlot, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(hdr);
-
-        // 2-Tab Segmented Bar: [ Hiệu chỉnh & EQ ] | [ Không gian 3D & Hồ sơ ]
-        LinearLayout tabBar = new LinearLayout(act);
-        tabBar.setOrientation(LinearLayout.HORIZONTAL);
-        tabBar.setPadding(dp(act, 3), dp(act, 3), dp(act, 3), dp(act, 3));
-        tabBar.setBackground(VeloTheme.rounded(act, VeloTheme.surface(act, incognito),
-                13f, 1, VeloTheme.divider(act, incognito)));
-        LinearLayout.LayoutParams tblp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tblp.topMargin = dp(act, 10);
-        tblp.bottomMargin = dp(act, 8);
-
-        final TextView tabEq = makeTabBtn(act, "Hiệu chỉnh & EQ");
-        final TextView tabSpace = makeTabBtn(act, "Không gian 3D & Hồ sơ");
-        tabBar.addView(tabEq, new LinearLayout.LayoutParams(0, dp(act, 34), 1f));
-        tabBar.addView(tabSpace, new LinearLayout.LayoutParams(0, dp(act, 34), 1f));
-        root.addView(tabBar, tblp);
-
-        // Scrollable Pages Container (works smoothly in both portrait & fullscreen landscape)
-        ScrollView scroll = new ScrollView(act);
-        scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout pagesWrap = new LinearLayout(act);
-        pagesWrap.setOrientation(LinearLayout.VERTICAL);
-
-        final LinearLayout pageEq = new LinearLayout(act);
-        pageEq.setOrientation(LinearLayout.VERTICAL);
-        final LinearLayout pageSpace = new LinearLayout(act);
-        pageSpace.setOrientation(LinearLayout.VERTICAL);
-        pageSpace.setVisibility(View.GONE);
-
-        pagesWrap.addView(pageEq);
-        pagesWrap.addView(pageSpace);
-        scroll.addView(pagesWrap);
-
-        int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        int screenW = act.getResources().getDisplayMetrics().widthPixels;
-        boolean isLandscape = screenW > screenH;
-        int maxScrollH = Math.round(screenH * (isLandscape ? 0.56f : 0.62f));
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
-
-        // -------------------- Page 1: 9 Presets + 10-Band Curve/Sliders + 5 Bass Engine Toggles --------------------
-        LinearLayout presetHdr = new LinearLayout(act);
-        presetHdr.setOrientation(LinearLayout.HORIZONTAL);
-        presetHdr.setGravity(Gravity.CENTER_VERTICAL);
-        presetHdr.setPadding(dp(act, 2), dp(act, 4), dp(act, 2), dp(act, 6));
-        presetHdr.addView(VeloTheme.text(act, "Bộ cân bằng (9 chế độ)", 13f,
-                VeloTheme.textPrimary(act, incognito), true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView flatBtn = VeloTheme.text(act, "Về 0 dB", 11.5f, COL_TEAL, true);
-        flatBtn.setPadding(dp(act, 10), dp(act, 4), dp(act, 10), dp(act, 4));
-        flatBtn.setBackground(VeloTheme.rounded(act, dark ? 0x2200D4C8 : 0x1600A89E, 10f, 1, 0x4400D4C8));
-        presetHdr.addView(flatBtn);
-        pageEq.addView(presetHdr);
-
-        final TextView[] presetChips = new TextView[VeloAudioDsp.PRESET_IDS.length];
-        for (int rowIdx = 0; rowIdx < 3; rowIdx++) {
-            LinearLayout pRow = new LinearLayout(act);
-            pRow.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            prlp.bottomMargin = dp(act, 6);
-            for (int colIdx = 0; colIdx < 3; colIdx++) {
-                final int idx = rowIdx * 3 + colIdx;
-                TextView chip = VeloTheme.text(act, VeloAudioDsp.PRESET_NAMES[idx], 12.5f,
-                        VeloTheme.textPrimary(act, incognito), true);
-                chip.setGravity(Gravity.CENTER);
-                chip.setSingleLine(true);
-                chip.setPadding(dp(act, 6), dp(act, 9), dp(act, 6), dp(act, 9));
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (colIdx < 2) clp.rightMargin = dp(act, 6);
-                pRow.addView(chip, clp);
-                presetChips[idx] = chip;
-            }
-            pageEq.addView(pRow, prlp);
-        }
-
-        final EqStudioView eqView = new EqStudioView(act, dark);
-        LinearLayout.LayoutParams eqlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 208));
-        eqlp.topMargin = dp(act, 4);
-        eqlp.bottomMargin = dp(act, 8);
-        pageEq.addView(eqView, eqlp);
-
-        pageEq.addView(sectionHeading(act, incognito, "Engine âm trầm"));
-        final SwitchItem swBassEnh = new SwitchItem(act, incognito,
-                "Tăng âm trầm", "Đậm và dứt khoát, không ì ạch (+4 dB dải trầm)");
-        final SwitchItem swDynBass = new SwitchItem(act, incognito,
-                "Âm trầm ảo (MBC)", "Nén âm trầm động < 120 Hz + đẩy 4 dải, nghe rõ cả khi mở nhỏ");
-        final SwitchItem swAdapt = new SwitchItem(act, incognito,
-                "Thích ứng âm lượng", "Tự bù bass khi âm lượng nhỏ, tự thu gọn khi mở lớn chống ù");
-        final SwitchItem swSub = new SwitchItem(act, incognito,
-                "Xung kích siêu trầm", "Hạ sâu 20-45 Hz chuẩn rạp phim, hợp xem phim & nhạc điện tử");
-        final SwitchItem swWoofer = new SwitchItem(act, incognito,
-                "Chế độ loa sub (Max)", "Đường cong V cực đại + liên động âm trầm ảo & siêu trầm");
-        pageEq.addView(swBassEnh.row);
-        pageEq.addView(swDynBass.row);
-        pageEq.addView(swAdapt.row);
-        pageEq.addView(swSub.row);
-        pageEq.addView(swWoofer.row);
-
-        // -------------------- Page 2: 3D Surround + Spatial Detail + Device Profile + Preamp/Punch --------------------
-        pageSpace.addView(sectionHeading(act, incognito, "Hiệu ứng vòm 3D"));
-        final SwitchItem swSurround = new SwitchItem(act, incognito,
-                "Công tắc vòm 3D tổng", "Mở rộng âm trường và không gian khi xem video / nghe nhạc");
-        pageSpace.addView(swSurround.row);
-
-        LinearLayout surModeRow = new LinearLayout(act);
-        surModeRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams smrlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        smrlp.topMargin = dp(act, 6);
-        smrlp.bottomMargin = dp(act, 6);
-        final TextView[] surModeChips = new TextView[3];
-        String[] surFullLabels = {"Rộng \u2022 Nhạc", "Phim \u2022 Điện ảnh", "Gần \u2022 Giọng hát"};
-        for (int i = 0; i < 3; i++) {
-            TextView c = VeloTheme.text(act, surFullLabels[i], 12f,
-                    VeloTheme.textPrimary(act, incognito), true);
-            c.setGravity(Gravity.CENTER);
-            c.setPadding(dp(act, 6), dp(act, 8), dp(act, 6), dp(act, 8));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) clp.rightMargin = dp(act, 6);
-            surModeRow.addView(c, clp);
-            surModeChips[i] = c;
-        }
-        pageSpace.addView(surModeRow, smrlp);
-
-        final SliderItem slSurround = new SliderItem(act, incognito, "Cường độ vòm", 20);
-        pageSpace.addView(slSurround.row);
-
-        pageSpace.addView(sectionHeading(act, incognito, "Chi tiết không gian & giọng hát"));
-        final SwitchItem swAir = new SwitchItem(act, incognito,
-                "Không khí tần cao", "Nâng harmonic 8-16 kHz giúp âm thanh thoáng đãng");
-        final SwitchItem swVocalCla = new SwitchItem(act, incognito,
-                "Rõ giọng hát & lời thoại", "Làm sáng dải 500 Hz - 2 kHz, hội thoại video rõ nét");
-        final SwitchItem swWide = new SwitchItem(act, incognito,
-                "Âm trường rộng", "Tách bạch nhạc cụ hai bên stereo");
-        final SwitchItem swLoud = new SwitchItem(act, incognito,
-                "Bù độ lớn ban đêm", " Cân bằng Fletcher-Munson: bù chi tiết trầm-cao khi nghe khuya");
-        pageSpace.addView(swAir.row);
-        pageSpace.addView(swVocalCla.row);
-        pageSpace.addView(swWide.row);
-        pageSpace.addView(swLoud.row);
-
-        pageSpace.addView(sectionHeading(act, incognito, "Hồ sơ loa & tinh chỉnh Engine"));
-        LinearLayout profRow = new LinearLayout(act);
-        profRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams prfLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        prfLp.topMargin = dp(act, 4);
-        prfLp.bottomMargin = dp(act, 6);
-        final String[] profIds = {VeloAudioDsp.PROFILE_AUTO, VeloAudioDsp.PROFILE_K90PM, VeloAudioDsp.PROFILE_K100PM};
-        String[] profLabels = {"Tự động", "K90 ProMax", "K100 ProMax"};
-        final TextView[] profChips = new TextView[3];
-        for (int i = 0; i < 3; i++) {
-            TextView c = VeloTheme.text(act, profLabels[i], 12f,
-                    VeloTheme.textPrimary(act, incognito), true);
-            c.setGravity(Gravity.CENTER);
-            c.setPadding(dp(act, 6), dp(act, 8), dp(act, 6), dp(act, 8));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) clp.rightMargin = dp(act, 6);
-            profRow.addView(c, clp);
-            profChips[i] = c;
-        }
-        pageSpace.addView(profRow, prfLp);
-
-        final SliderItem slPreamp = new SliderItem(act, incognito, "Pre-gain (-6 ~ +6 dB)", 24);
-        final SliderItem slPunch = new SliderItem(act, incognito, "Tốc độ xung kích trầm", 20);
-        pageSpace.addView(slPreamp.row);
-        pageSpace.addView(slPunch.row);
-
-        TextView resetBtn = VeloTheme.text(act, "Khôi phục mặc định XDPER", 13f, COL_RED, true);
-        resetBtn.setGravity(Gravity.CENTER);
-        resetBtn.setPadding(dp(act, 12), dp(act, 11), dp(act, 12), dp(act, 11));
-        resetBtn.setBackground(VeloTheme.rounded(act, dark ? 0x22FF6B81 : 0x14FF4D6A, 12f, 1, 0x44FF6B81));
-        LinearLayout.LayoutParams rblp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rblp.topMargin = dp(act, 12);
-        rblp.bottomMargin = dp(act, 4);
-        pageSpace.addView(resetBtn, rblp);
-
-        // -------------------- State Sync & Interactive Bindings --------------------
-        final int[] activeTab = {0};
-        final boolean[] syncingUi = {false};
-
-        final Runnable refreshUi = new Runnable() {
+        final Runnable applyNow = new Runnable() {
             @Override
             public void run() {
-                syncingUi[0] = true;
-                VeloAudioDsp.State st = stateRef[0];
-                String resolvedProf = VeloAudioDsp.resolveProfile(st, detectedProfile);
-                float[] base = VeloAudioDsp.baseCurve(st, detectedProfile);
-                float[] finalG = VeloAudioDsp.calcFinalGains(st, detectedProfile, 0f);
-                float bassAvg = VeloAudioDsp.averageBassDb(finalG);
-
-                hdrIcon.setImageDrawable(VeloIcons.stroke(act, VeloIcons.EQ, 20,
-                        st.enabled ? 0xFFFFFFFF : VeloTheme.textSecondary(act, incognito)));
-                hdrIcon.setBackground(VeloTheme.rounded(act,
-                        st.enabled ? COL_VIOLET : VeloTheme.surface(act, incognito),
-                        12f, st.enabled ? 0 : 1, VeloTheme.divider(act, incognito)));
-
-                if (st.enabled) {
-                    hdrSub.setText(String.format(Locale.ROOT,
-                            "Đang chạy \u2022 %s \u2022 Trầm %+.1f dB \u2022 %s",
-                            VeloAudioDsp.presetName(st.preset), bassAvg,
-                            resolvedProf.toUpperCase(Locale.ROOT)));
-                    hdrSub.setTextColor(COL_TEAL);
-                } else {
-                    hdrSub.setText("Đang tắt \u2022 Bật để áp dụng khi xem video & nghe nhạc");
-                    hdrSub.setTextColor(VeloTheme.textSecondary(act, incognito));
-                }
-
-                masterSwitchSlot.removeAllViews();
-                masterSwitchSlot.addView(VeloTheme.toggle(act, st.enabled, COL_TEAL,
-                        dark ? 0xFF3A3D45 : 0xFFD5D8E0));
-
-                styleTabBtn(act, incognito, dark, tabEq, activeTab[0] == 0);
-                styleTabBtn(act, incognito, dark, tabSpace, activeTab[0] == 1);
-                pageEq.setVisibility(activeTab[0] == 0 ? View.VISIBLE : View.GONE);
-                pageSpace.setVisibility(activeTab[0] == 1 ? View.VISIBLE : View.GONE);
-
-                for (int i = 0; i < presetChips.length; i++) {
-                    boolean sel = VeloAudioDsp.PRESET_IDS[i].equals(st.preset);
-                    styleChip(act, incognito, dark, presetChips[i], sel);
-                }
-
-                eqView.setCurves(base, finalG, st.enabled);
-
-                swBassEnh.setChecked(act, incognito, dark, st.bassEnh);
-                swDynBass.setChecked(act, incognito, dark, st.dynBass);
-                swAdapt.setChecked(act, incognito, dark, st.adaptBass);
-                swSub.setChecked(act, incognito, dark, st.subImpact);
-                swWoofer.setChecked(act, incognito, dark, st.woofer);
-
-                swSurround.setChecked(act, incognito, dark, st.surroundOn);
-                for (int i = 0; i < 3; i++) {
-                    styleChip(act, incognito, dark, surModeChips[i],
-                            VeloAudioDsp.SURROUND_MODES[i].equals(st.surroundMode));
-                }
-                slSurround.seek.setProgress(Math.max(0, Math.min(20, st.surroundAmt / 5)));
-                slSurround.valTv.setText(st.surroundAmt + "%");
-
-                swAir.setChecked(act, incognito, dark, st.air);
-                swVocalCla.setChecked(act, incognito, dark, st.vocalClarity);
-                swWide.setChecked(act, incognito, dark, st.wideStage);
-                swLoud.setChecked(act, incognito, dark, st.loudnessComp);
-
-                for (int i = 0; i < 3; i++) {
-                    styleChip(act, incognito, dark, profChips[i], profIds[i].equals(st.profile));
-                }
-                int preProg = Math.max(0, Math.min(24, Math.round((st.preamp + 6f) * 2f)));
-                slPreamp.seek.setProgress(preProg);
-                slPreamp.valTv.setText(String.format(Locale.ROOT, "%+.1f dB", st.preamp));
-
-                int punchProg = Math.max(0, Math.min(20, st.punch / 5));
-                slPunch.seek.setProgress(punchProg);
-                slPunch.valTv.setText(st.punch + "%");
-                syncingUi[0] = false;
-            }
-        };
-
-        final Runnable commitAndRefresh = new Runnable() {
-            @Override
-            public void run() {
-                VeloAudioDsp.updateState(act, stateRef[0]);
-                refreshUi.run();
+                applyPending = false;
+                VeloAudioDsp.updateState(act, st);
                 if (onChanged != null) {
                     onChanged.run();
                 }
             }
         };
 
-        View.OnClickListener toggleMaster = new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stateRef[0].enabled = !stateRef[0].enabled;
-                commitAndRefresh.run();
-            }
-        };
-        hdr.setOnClickListener(toggleMaster);
-        masterSwitchSlot.setOnClickListener(toggleMaster);
-
-        tabEq.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                activeTab[0] = 0;
-                refreshUi.run();
-            }
-        });
-        tabSpace.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                activeTab[0] = 1;
-                refreshUi.run();
-            }
-        });
-
-        for (int i = 0; i < presetChips.length; i++) {
-            final String pid = VeloAudioDsp.PRESET_IDS[i];
-            presetChips[i].setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    stateRef[0].enabled = true;
-                    stateRef[0].preset = pid;
-                    if (!"custom".equals(pid)) {
-                        String prof = VeloAudioDsp.resolveProfile(stateRef[0], detectedProfile);
-                        stateRef[0].customGains = VeloAudioDsp.presetCurve(prof, pid);
-                    }
-                    commitAndRefresh.run();
-                }
-            });
+        Studio(Activity act, boolean incognito, Runnable onChanged) {
+            this.act = act;
+            this.incognito = incognito;
+            this.dark = VeloTheme.isDark(act, incognito);
+            this.onChanged = onChanged;
+            this.detectedProfile = VeloAudioDsp.getDetectedProfile();
+            this.st = VeloAudioDsp.getState(act);
         }
 
-        flatBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                stateRef[0].preset = "custom";
-                Arrays.fill(stateRef[0].customGains, 0f);
-                commitAndRefresh.run();
-            }
-        });
+        int dp(float v) {
+            return VeloTheme.dp(act, v);
+        }
 
-        eqView.listener = new EqStudioView.Listener() {
-            @Override
-            public void onBandChanged(int band, float gainDb, boolean finished) {
-                VeloAudioDsp.State st = stateRef[0];
-                if (!"custom".equals(st.preset)) {
-                    st.customGains = VeloAudioDsp.baseCurve(st, detectedProfile);
+        int fg() {
+            return VeloTheme.textPrimary(act, incognito);
+        }
+
+        int fg2() {
+            return VeloTheme.textSecondary(act, incognito);
+        }
+
+        /** Picture now; DSP now ({@code immediate}) or at most every {@link #APPLY_THROTTLE_MS}. */
+        void commit(boolean immediate) {
+            refresh();
+            if (immediate) {
+                main.removeCallbacks(applyNow);
+                applyNow.run();
+            } else if (!applyPending) {
+                applyPending = true;
+                main.postDelayed(applyNow, APPLY_THROTTLE_MS);
+            }
+        }
+
+        void show() {
+            sheet = new VeloSheet(act, incognito);
+            sheet.setOnDismiss(new VeloSheet.OnDismiss() {
+                @Override
+                public void onDismissed() {
+                    if (applyPending) {
+                        main.removeCallbacks(applyNow);
+                        applyNow.run();
+                    }
+                    if (onChanged != null) {
+                        onChanged.run();
+                    }
+                }
+            });
+            LinearLayout root = sheet.body();
+            root.addView(buildHero());
+
+            tabs = new SegmentBar(act, dark, new String[]{"Cân bằng", "Âm trầm", "Không gian", "Tinh chỉnh"});
+            tabs.listener = new SegmentBar.Listener() {
+                @Override
+                public void onSelect(int index) {
+                    activeTab = index;
+                    for (int i = 0; i < pages.length; i++) {
+                        pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+                    }
+                    scroll.scrollTo(0, 0);
+                    if (VeloMotion.spatial(act)) {
+                        pages[index].animate().cancel();
+                        pages[index].setAlpha(0f);
+                        pages[index].setTranslationX(dp(14));
+                        pages[index].animate().withEndAction(null).setStartDelay(0L).alpha(1f).translationX(0f)
+                                .setDuration(VeloMotion.duration(act, 200L, false))
+                                .setInterpolator(VeloMotion.DECELERATE).start();
+                    }
+                }
+            };
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            tlp.topMargin = dp(12);
+            tlp.bottomMargin = dp(10);
+            root.addView(tabs, tlp);
+
+            scroll = new ScrollView(act);
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+            LinearLayout wrap = new LinearLayout(act);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            for (int i = 0; i < pages.length; i++) {
+                pages[i] = new LinearLayout(act);
+                pages[i].setOrientation(LinearLayout.VERTICAL);
+                pages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+                wrap.addView(pages[i]);
+            }
+            scroll.addView(wrap);
+            int screenH = act.getResources().getDisplayMetrics().heightPixels;
+            int screenW = act.getResources().getDisplayMetrics().widthPixels;
+            boolean landscape = screenW > screenH;
+            // landscape (fullscreen video): the hero drops its stat row and the pages get 42 % of the height
+            int maxScrollH = Math.round(screenH * (landscape ? 0.42f : 0.56f));
+            root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
+
+            buildEqPage(pages[0]);
+            buildBassPage(pages[1]);
+            buildSpacePage(pages[2]);
+            buildTunePage(pages[3]);
+            refresh();
+            sheet.show();
+        }
+
+        // ---------------------------------------------------------------- hero
+
+        View buildHero() {
+            LinearLayout hero = new LinearLayout(act);
+            hero.setOrientation(LinearLayout.VERTICAL);
+            hero.setPadding(dp(12), dp(12), dp(14), dp(12));
+            hero.setBackground(new VeloAssistantFx.Aurora(act, dark ? 0xFF12131E : 0xFFF7F6FF, dark, 22f,
+                    VeloAssistantFx.PALETTE_SOUND));
+
+            LinearLayout top = new LinearLayout(act);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            heroOrb = new VeloAssistantFx.Orb(act, VeloAssistantFx.PALETTE_SOUND, false);
+            heroOrb.setContentDescription("Bật hoặc tắt chỉnh âm");
+            heroOrb.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleMaster();
+                }
+            });
+            top.addView(heroOrb, new LinearLayout.LayoutParams(dp(56), dp(56)));
+
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(10), 0, dp(8), 0);
+            TextView title = VeloTheme.text(act, "Âm thanh Velo", 18f, fg(), true);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            VeloAssistantFx.gradientText(title, dark ? new int[]{0xFFB9A6FF, 0xFF7FE8F0, 0xFF5FF0D8}
+                    : new int[]{0xFF6A45F0, 0xFF3D7BFF, 0xFF00A89E});
+            col.addView(title);
+            heroSub = VeloTheme.text(act, "", 12f, fg2(), false);
+            heroSub.setSingleLine(true);
+            heroSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            col.addView(heroSub);
+            top.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            master = new GlowSwitch(act, dark, true);
+            master.setContentDescription("Công tắc chỉnh âm");
+            master.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    toggleMaster();
+                }
+            });
+            top.addView(master, new LinearLayout.LayoutParams(dp(54), dp(32)));
+            hero.addView(top);
+
+            HorizontalScrollView hs = new HorizontalScrollView(act);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout stats = new LinearLayout(act);
+            stats.setOrientation(LinearLayout.HORIZONTAL);
+            statPreset = stat();
+            statBass = stat();
+            statSpace = stat();
+            statProfile = stat();
+            stats.addView(statPreset);
+            stats.addView(statBass);
+            stats.addView(statSpace);
+            stats.addView(statProfile);
+            hs.addView(stats);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = dp(10);
+            hero.addView(hs, slp);
+            {
+                android.util.DisplayMetrics dm = act.getResources().getDisplayMetrics();
+                if (dm.widthPixels > dm.heightPixels) {
+                    hs.setVisibility(View.GONE);
+                }
+            }
+            return hero;
+        }
+
+        TextView stat() {
+            TextView t = VeloTheme.text(act, "", 11.5f, fg(), true);
+            t.setPadding(dp(10), dp(5), dp(10), dp(5));
+            t.setBackground(VeloTheme.rounded(act, dark ? 0x26FFFFFF : 0xB3FFFFFF, 99f, 1,
+                    dark ? 0x1FFFFFFF : 0x14000000));
+            t.setFontFeatureSettings("tnum");
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(6);
+            t.setLayoutParams(lp);
+            return t;
+        }
+
+        void toggleMaster() {
+            st.enabled = !st.enabled;
+            commit(true);
+            Toast.makeText(act, st.enabled ? "Đã bật Âm thanh Velo" : "Đã tắt chỉnh âm", Toast.LENGTH_SHORT).show();
+        }
+
+        // ---------------------------------------------------------------- pages
+
+        TextView heading(LinearLayout page, String title, String hint) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2), dp(8), dp(2), dp(8));
+            row.addView(VeloTheme.text(act, title, 14f, fg(), true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView h = null;
+            if (hint != null) {
+                h = VeloTheme.text(act, hint, 11.5f, fg2(), false);
+                row.addView(h);
+            }
+            page.addView(row);
+            return h;
+        }
+
+        void buildEqPage(LinearLayout page) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(2), dp(2), dp(2), dp(8));
+            row.addView(VeloTheme.text(act, "Chế độ âm thanh", 14f, fg(), true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView flat = VeloTheme.text(act, "Về 0 dB", 12f, dark ? 0xFF7FF0E6 : 0xFF00897F, true);
+            flat.setPadding(dp(12), dp(5), dp(12), dp(5));
+            flat.setBackground(VeloTheme.ripple(act, dark ? 0x2200D4C8 : 0x1600A89E, 99f, dark));
+            flat.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    st.enabled = true;
                     st.preset = "custom";
-                }
-                st.enabled = true;
-                st.customGains[band] = VeloAudioDsp.clampGain(gainDb);
-                commitAndRefresh.run();
-            }
-        };
-
-        swBassEnh.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].bassEnh = !stateRef[0].bassEnh;
-                commitAndRefresh.run();
-            }
-        });
-        swDynBass.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].dynBass = !stateRef[0].dynBass;
-                commitAndRefresh.run();
-            }
-        });
-        swAdapt.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].adaptBass = !stateRef[0].adaptBass;
-                commitAndRefresh.run();
-            }
-        });
-        swSub.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].subImpact = !stateRef[0].subImpact;
-                commitAndRefresh.run();
-            }
-        });
-        swWoofer.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].setWoofer(!stateRef[0].woofer);
-                commitAndRefresh.run();
-            }
-        });
-
-        swSurround.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].surroundOn = !stateRef[0].surroundOn;
-                commitAndRefresh.run();
-            }
-        });
-        for (int i = 0; i < 3; i++) {
-            final String sm = VeloAudioDsp.SURROUND_MODES[i];
-            surModeChips[i].setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    stateRef[0].enabled = true;
-                    stateRef[0].surroundOn = true;
-                    stateRef[0].surroundMode = sm;
-                    commitAndRefresh.run();
+                    Arrays.fill(st.customGains, 0f);
+                    commit(true);
                 }
             });
-        }
-        slSurround.seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser || syncingUi[0]) return;
-                stateRef[0].enabled = true;
-                stateRef[0].surroundOn = progress > 0;
-                stateRef[0].surroundAmt = progress * 5;
-                commitAndRefresh.run();
-            }
+            row.addView(flat);
+            page.addView(row);
 
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { disallowParent(seekBar); }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
-        });
-
-        swAir.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].air = !stateRef[0].air;
-                commitAndRefresh.run();
-            }
-        });
-        swVocalCla.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].vocalClarity = !stateRef[0].vocalClarity;
-                commitAndRefresh.run();
-            }
-        });
-        swWide.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].wideStage = !stateRef[0].wideStage;
-                commitAndRefresh.run();
-            }
-        });
-        swLoud.bind(new Runnable() {
-            @Override
-            public void run() {
-                stateRef[0].enabled = true;
-                stateRef[0].loudnessComp = !stateRef[0].loudnessComp;
-                commitAndRefresh.run();
-            }
-        });
-
-        for (int i = 0; i < 3; i++) {
-            final String pf = profIds[i];
-            profChips[i].setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    stateRef[0].profile = pf;
-                    if (!"custom".equals(stateRef[0].preset)) {
-                        String resolved = VeloAudioDsp.resolveProfile(stateRef[0], detectedProfile);
-                        stateRef[0].customGains = VeloAudioDsp.presetCurve(resolved, stateRef[0].preset);
+            HorizontalScrollView hs = new HorizontalScrollView(act);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.setClipToPadding(false);
+            LinearLayout strip = new LinearLayout(act);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            strip.setPadding(0, dp(2), 0, dp(4));
+            String prof = VeloAudioDsp.resolveProfile(st, detectedProfile);
+            presetCards = new PresetCard[VeloAudioDsp.PRESET_IDS.length];
+            for (int i = 0; i < presetCards.length; i++) {
+                final String pid = VeloAudioDsp.PRESET_IDS[i];
+                PresetCard pc = new PresetCard(act, dark, VeloAudioDsp.PRESET_NAMES[i], VeloAudioDsp.PRESET_TAGS[i],
+                        "custom".equals(pid) ? st.customGains : VeloAudioDsp.presetCurve(prof, pid), i);
+                pc.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.enabled = true;
+                        st.preset = pid;
+                        if (!"custom".equals(pid)) {
+                            st.customGains = VeloAudioDsp.presetCurve(VeloAudioDsp.resolveProfile(st, detectedProfile), pid);
+                        }
+                        commit(true);
                     }
-                    commitAndRefresh.run();
+                });
+                VeloMotion.pressFeedback(pc);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(92), dp(96));
+                lp.rightMargin = dp(8);
+                strip.addView(pc, lp);
+                presetCards[i] = pc;
+            }
+            hs.addView(strip);
+            page.addView(hs);
+
+            heading(page, "Bộ cân bằng 10 dải", "Kéo các điểm sáng");
+            eq = new AuroraEq(act, dark);
+            eq.listener = new AuroraEq.Listener() {
+                @Override
+                public void onBandChanged(int band, float gainDb, boolean finished) {
+                    if (!"custom".equals(st.preset)) {
+                        st.customGains = VeloAudioDsp.baseCurve(st, detectedProfile);
+                        st.preset = "custom";
+                    }
+                    st.enabled = true;
+                    st.customGains[band] = VeloAudioDsp.clampGain(gainDb);
+                    commit(finished);
+                }
+            };
+            page.addView(eq, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(236)));
+            TextView legend = VeloTheme.text(act, "Đường sáng: bộ cân bằng của bạn  •  Nét đứt: âm thanh thực tế sau Engine",
+                    11f, fg2(), false);
+            legend.setPadding(dp(4), dp(8), dp(4), dp(4));
+            page.addView(legend);
+        }
+
+        void buildBassPage(LinearLayout page) {
+            LinearLayout meter = new LinearLayout(act);
+            meter.setOrientation(LinearLayout.HORIZONTAL);
+            meter.setGravity(Gravity.CENTER_VERTICAL);
+            meter.setPadding(dp(14), dp(12), dp(14), dp(12));
+            meter.setBackground(cardBg(false));
+            LinearLayout mc = new LinearLayout(act);
+            mc.setOrientation(LinearLayout.VERTICAL);
+            mc.addView(VeloTheme.text(act, "Độ đậm dải trầm", 12.5f, fg2(), true));
+            mc.addView(VeloTheme.text(act, "Trung bình 20 – 250 Hz sau Engine", 11f, fg2(), false));
+            meter.addView(mc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bassBig = VeloTheme.text(act, "", 26f, fg(), true);
+            bassBig.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            bassBig.setFontFeatureSettings("tnum");
+            VeloAssistantFx.gradientText(bassBig, new int[]{COL_VIOLET, COL_BLUE, COL_TEAL});
+            meter.addView(bassBig);
+            page.addView(meter, marginBottom(10));
+
+            heading(page, "Engine âm trầm", null);
+            tBassEnh = new Tile(act, dark, VeloIcons.VOLUME, "Tăng âm trầm", "Đậm, dứt khoát (+4 dB)");
+            tDynBass = new Tile(act, dark, VeloIcons.EQ, "Âm trầm ảo", "Nén động < 120 Hz, rõ cả khi mở nhỏ");
+            tAdapt = new Tile(act, dark, VeloIcons.SPEED, "Thích ứng âm lượng", "Tự bù bass khi nhỏ, gọn khi lớn");
+            tSub = new Tile(act, dark, VeloIcons.TARGET, "Xung kích siêu trầm", "Hạ sâu 20–45 Hz kiểu rạp phim");
+            tWoofer = new Tile(act, dark, VeloIcons.POWER, "Chế độ loa sub (Max)",
+                    "Đường cong V cực đại, liên động âm trầm ảo và siêu trầm");
+            grid(page, tBassEnh, tDynBass);
+            grid(page, tAdapt, tSub);
+            page.addView(tWoofer, marginBottom(8));
+            bindTile(tBassEnh, new Runnable() {
+                @Override
+                public void run() {
+                    st.bassEnh = !st.bassEnh;
+                }
+            });
+            bindTile(tDynBass, new Runnable() {
+                @Override
+                public void run() {
+                    st.dynBass = !st.dynBass;
+                }
+            });
+            bindTile(tAdapt, new Runnable() {
+                @Override
+                public void run() {
+                    st.adaptBass = !st.adaptBass;
+                }
+            });
+            bindTile(tSub, new Runnable() {
+                @Override
+                public void run() {
+                    st.subImpact = !st.subImpact;
+                }
+            });
+            bindTile(tWoofer, new Runnable() {
+                @Override
+                public void run() {
+                    st.setWoofer(!st.woofer);
+                }
+            });
+
+            LinearLayout pc = sliderCard(page, "Tốc độ xung kích trầm", "Mềm", "Dứt khoát");
+            punchVal = (TextView) pc.getTag();
+            punch = new Slider(act, dark, 20, false);
+            punch.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    st.punch = v * 5;
+                    commit(finished);
+                }
+            };
+            pc.addView(punch, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+        }
+
+        void buildSpacePage(LinearLayout page) {
+            tSurround = new Tile(act, dark, VeloIcons.GLOBE, "Hiệu ứng vòm 3D",
+                    "Mở rộng âm trường khi xem video, nghe nhạc");
+            page.addView(tSurround, marginBottom(8));
+            bindTile(tSurround, new Runnable() {
+                @Override
+                public void run() {
+                    st.surroundOn = !st.surroundOn;
+                }
+            });
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            String[][] m = {{VeloIcons.VOLUME, "Rộng", "Nhạc"}, {VeloIcons.VIDEO, "Phim", "Điện ảnh"},
+                    {VeloIcons.MIC, "Gần", "Giọng hát"}};
+            for (int i = 0; i < 3; i++) {
+                final String mode = VeloAudioDsp.SURROUND_MODES[i];
+                modes[i] = new ModeCard(act, dark, m[i][0], m[i][1], m[i][2]);
+                modes[i].setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.enabled = true;
+                        st.surroundOn = true;
+                        st.surroundMode = mode;
+                        commit(true);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 2) {
+                    lp.rightMargin = dp(8);
+                }
+                row.addView(modes[i], lp);
+            }
+            page.addView(row, marginBottom(8));
+
+            LinearLayout sc = sliderCard(page, "Cường độ vòm", "Nhẹ", "Bao trùm");
+            surroundVal = (TextView) sc.getTag();
+            surroundAmt = new Slider(act, dark, 20, false);
+            surroundAmt.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    st.enabled = true;
+                    st.surroundOn = v > 0;
+                    st.surroundAmt = v * 5;
+                    commit(finished);
+                }
+            };
+            sc.addView(surroundAmt, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            heading(page, "Chi tiết không gian & giọng hát", null);
+            tAir = new Tile(act, dark, VeloIcons.SUN, "Không khí tần cao", "Harmonic 8–16 kHz thoáng đãng");
+            tVocal = new Tile(act, dark, VeloIcons.MIC, "Rõ giọng & lời thoại", "Sáng dải 500 Hz – 2 kHz");
+            tWide = new Tile(act, dark, VeloIcons.ASPECT, "Âm trường rộng", "Tách bạch nhạc cụ hai bên");
+            tLoud = new Tile(act, dark, VeloIcons.MOON, "Bù ban đêm", "Đủ chi tiết khi nghe nhỏ lúc khuya");
+            grid(page, tAir, tVocal);
+            grid(page, tWide, tLoud);
+            bindTile(tAir, new Runnable() {
+                @Override
+                public void run() {
+                    st.air = !st.air;
+                }
+            });
+            bindTile(tVocal, new Runnable() {
+                @Override
+                public void run() {
+                    st.vocalClarity = !st.vocalClarity;
+                }
+            });
+            bindTile(tWide, new Runnable() {
+                @Override
+                public void run() {
+                    st.wideStage = !st.wideStage;
+                }
+            });
+            bindTile(tLoud, new Runnable() {
+                @Override
+                public void run() {
+                    st.loudnessComp = !st.loudnessComp;
                 }
             });
         }
 
-        slPreamp.seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser || syncingUi[0]) return;
-                stateRef[0].preamp = (progress * 0.5f) - 6.0f;
-                commitAndRefresh.run();
+        void buildTunePage(LinearLayout page) {
+            heading(page, "Hồ sơ loa", "Máy: " + detectedProfile.toUpperCase(Locale.ROOT));
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            final String[] ids = {VeloAudioDsp.PROFILE_AUTO, VeloAudioDsp.PROFILE_K90PM, VeloAudioDsp.PROFILE_K100PM};
+            String[][] labels = {{VeloIcons.SPARK, "Tự động", "Theo máy"}, {VeloIcons.VOLUME, "K90 ProMax", "2 màng loa"},
+                    {VeloIcons.EQ, "K100 ProMax", "3 màng loa"}};
+            for (int i = 0; i < 3; i++) {
+                final String pf = ids[i];
+                profiles[i] = new ModeCard(act, dark, labels[i][0], labels[i][1], labels[i][2]);
+                profiles[i].setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.profile = pf;
+                        if (!"custom".equals(st.preset)) {
+                            st.customGains = VeloAudioDsp.presetCurve(VeloAudioDsp.resolveProfile(st, detectedProfile),
+                                    st.preset);
+                        }
+                        rebuildPresetCurves();
+                        commit(true);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 2) {
+                    lp.rightMargin = dp(8);
+                }
+                row.addView(profiles[i], lp);
             }
+            page.addView(row, marginBottom(10));
 
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { disallowParent(seekBar); }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
-        });
+            LinearLayout pc = sliderCard(page, "Khuếch đại đầu vào (Pre-gain)", "-6 dB", "+6 dB");
+            preampVal = (TextView) pc.getTag();
+            preamp = new Slider(act, dark, 24, true);
+            preamp.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    st.preamp = (v * 0.5f) - 6.0f;
+                    commit(finished);
+                }
+            };
+            pc.addView(preamp, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
 
-        slPunch.seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                if (!fromUser || syncingUi[0]) return;
-                stateRef[0].punch = progress * 5;
-                commitAndRefresh.run();
+            TextView reset = VeloTheme.text(act, "Khôi phục mặc định", 13.5f, COL_RED, true);
+            reset.setGravity(Gravity.CENTER);
+            reset.setPadding(dp(12), dp(12), dp(12), dp(12));
+            reset.setBackground(VeloTheme.ripple(act, dark ? 0x1FFF6B81 : 0x12FF4D6A, 16f, dark));
+            reset.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean wasOn = st.enabled;
+                    st = VeloAudioDsp.State.defaults(detectedProfile);
+                    st.enabled = wasOn;
+                    rebuildPresetCurves();
+                    commit(true);
+                    Toast.makeText(act, "Đã khôi phục mặc định", Toast.LENGTH_SHORT).show();
+                }
+            });
+            LinearLayout.LayoutParams rlp = marginBottom(4);
+            rlp.topMargin = dp(6);
+            page.addView(reset, rlp);
+        }
+
+        void rebuildPresetCurves() {
+            String prof = VeloAudioDsp.resolveProfile(st, detectedProfile);
+            for (int i = 0; i < presetCards.length; i++) {
+                String pid = VeloAudioDsp.PRESET_IDS[i];
+                presetCards[i].setCurve("custom".equals(pid) ? st.customGains : VeloAudioDsp.presetCurve(prof, pid));
             }
+        }
 
-            @Override public void onStartTrackingTouch(SeekBar seekBar) { disallowParent(seekBar); }
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { }
-        });
+        android.graphics.drawable.Drawable cardBg(boolean on) {
+            return VeloTheme.rounded(act, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1, dark ? 0x1AFFFFFF : 0x12000000);
+        }
 
-        resetBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                boolean wasOn = stateRef[0].enabled;
-                stateRef[0] = VeloAudioDsp.State.defaults(detectedProfile);
-                stateRef[0].enabled = wasOn;
-                commitAndRefresh.run();
-                Toast.makeText(act, "Đã khôi phục mặc định XDPER DSP", Toast.LENGTH_SHORT).show();
+        LinearLayout.LayoutParams marginBottom(int dpv) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(dpv);
+            return lp;
+        }
+
+        void grid(LinearLayout page, View a, View b) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            la.rightMargin = dp(8);
+            row.addView(a, la);
+            row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            page.addView(row, marginBottom(8));
+        }
+
+        void bindTile(Tile t, final Runnable flip) {
+            t.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    st.enabled = true;
+                    flip.run();
+                    commit(true);
+                }
+            });
+            VeloMotion.pressFeedback(t);
+        }
+
+        /** Card with a header (label + value) and a min/max caption row; the slider goes at index 1. */
+        LinearLayout sliderCard(LinearLayout page, String label, String min, String max) {
+            LinearLayout card = new LinearLayout(act);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(14), dp(10), dp(14), dp(8));
+            card.setBackground(cardBg(false));
+            LinearLayout top = new LinearLayout(act);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(VeloTheme.text(act, label, 13.5f, fg(), true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView val = VeloTheme.text(act, "", 13f, dark ? 0xFF7FF0E6 : 0xFF00897F, true);
+            val.setFontFeatureSettings("tnum");
+            top.addView(val);
+            card.addView(top);
+            LinearLayout cap = new LinearLayout(act);
+            cap.setOrientation(LinearLayout.HORIZONTAL);
+            cap.addView(VeloTheme.text(act, min, 10.5f, fg2(), false),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            cap.addView(VeloTheme.text(act, max, 10.5f, fg2(), false));
+            card.addView(cap);
+            card.setTag(val);
+            page.addView(card, marginBottom(8));
+            return card;
+        }
+
+        // ---------------------------------------------------------------- state → views
+
+        void refresh() {
+            syncing = true;
+            String prof = VeloAudioDsp.resolveProfile(st, detectedProfile);
+            float[] base = VeloAudioDsp.baseCurve(st, detectedProfile);
+            float[] fin = VeloAudioDsp.calcFinalGains(st, detectedProfile, 0f);
+            float bass = VeloAudioDsp.averageBassDb(fin);
+
+            heroOrb.setState(st.enabled ? VeloAssistantFx.Orb.SPEAK : VeloAssistantFx.Orb.OFF);
+            master.setChecked(st.enabled);
+            if (st.enabled) {
+                heroSub.setText("Đang chạy cho video & nhạc trong Velo");
+                heroSub.setTextColor(dark ? 0xFF7FF0E6 : 0xFF00897F);
+            } else {
+                heroSub.setText("Đang tắt • chạm quả cầu để bật");
+                heroSub.setTextColor(fg2());
             }
-        });
+            statPreset.setText(VeloAudioDsp.presetName(st.preset));
+            statBass.setText(String.format(Locale.ROOT, "Trầm %+.1f dB", bass));
+            statSpace.setText(st.surroundOn ? "Vòm " + st.surroundAmt + "%" : "Vòm tắt");
+            statProfile.setText(prof.toUpperCase(Locale.ROOT));
+            float a = st.enabled ? 1f : 0.55f;
+            statPreset.setAlpha(a);
+            statBass.setAlpha(a);
+            statSpace.setAlpha(a);
+            statProfile.setAlpha(a);
 
-        refreshUi.run();
-        sheet.show();
+            for (int i = 0; i < presetCards.length; i++) {
+                presetCards[i].setSelectedCard(VeloAudioDsp.PRESET_IDS[i].equals(st.preset), st.enabled);
+            }
+            if ("custom".equals(st.preset)) {
+                presetCards[presetCards.length - 1].setCurve(st.customGains);
+            }
+            eq.setCurves(base, fin, st.enabled);
+
+            bassBig.setText(String.format(Locale.ROOT, "%+.1f dB", bass));
+            tBassEnh.setChecked(st.bassEnh, st.enabled);
+            tDynBass.setChecked(st.dynBass, st.enabled);
+            tAdapt.setChecked(st.adaptBass, st.enabled);
+            tSub.setChecked(st.subImpact, st.enabled);
+            tWoofer.setChecked(st.woofer, st.enabled);
+            if (!punch.dragging) {
+                punch.setValue(Math.max(0, Math.min(20, st.punch / 5)));
+            }
+            punchVal.setText(st.punch + "%");
+
+            tSurround.setChecked(st.surroundOn, st.enabled);
+            for (int i = 0; i < 3; i++) {
+                modes[i].setSelectedCard(st.surroundOn && VeloAudioDsp.SURROUND_MODES[i].equals(st.surroundMode), st.enabled);
+            }
+            if (!surroundAmt.dragging) {
+                surroundAmt.setValue(Math.max(0, Math.min(20, st.surroundAmt / 5)));
+            }
+            surroundVal.setText(st.surroundOn ? st.surroundAmt + "%" : "Tắt");
+            tAir.setChecked(st.air, st.enabled);
+            tVocal.setChecked(st.vocalClarity, st.enabled);
+            tWide.setChecked(st.wideStage, st.enabled);
+            tLoud.setChecked(st.loudnessComp, st.enabled);
+
+            String[] ids = {VeloAudioDsp.PROFILE_AUTO, VeloAudioDsp.PROFILE_K90PM, VeloAudioDsp.PROFILE_K100PM};
+            for (int i = 0; i < 3; i++) {
+                profiles[i].setSelectedCard(ids[i].equals(st.profile), true);
+            }
+            if (!preamp.dragging) {
+                preamp.setValue(Math.max(0, Math.min(24, Math.round((st.preamp + 6f) * 2f))));
+            }
+            preampVal.setText(String.format(Locale.ROOT, "%+.1f dB", st.preamp));
+            syncing = false;
+        }
     }
 
     private static void disallowParent(View v) {
@@ -613,274 +789,802 @@ public final class VeloAudioDspSheet {
         }
     }
 
-    private static TextView makeTabBtn(Context ctx, String label) {
-        TextView tv = VeloTheme.text(ctx, label, 12.5f, 0, true);
-        tv.setGravity(Gravity.CENTER);
-        return tv;
-    }
-
-    private static void styleTabBtn(Context ctx, boolean incognito, boolean dark, TextView tv, boolean active) {
-        if (active) {
-            tv.setTextColor(0xFFFFFFFF);
-            tv.setBackground(VeloTheme.rounded(ctx, COL_VIOLET, 10f, 0, 0));
-        } else {
-            tv.setTextColor(VeloTheme.textSecondary(ctx, incognito));
-            tv.setBackground(null);
-        }
-    }
-
-    private static void styleChip(Context ctx, boolean incognito, boolean dark, TextView tv, boolean selected) {
-        if (selected) {
-            tv.setTextColor(dark ? 0xFFF3F4FF : 0xFFFFFFFF);
-            tv.setBackground(VeloTheme.rounded(ctx, dark ? 0x557C5CFF : COL_VIOLET,
-                    11f, 1, dark ? COL_TEAL : COL_VIOLET));
-        } else {
-            tv.setTextColor(VeloTheme.textPrimary(ctx, incognito));
-            tv.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito),
-                    11f, 1, VeloTheme.divider(ctx, incognito)));
-        }
-    }
-
-    private static TextView sectionHeading(Context ctx, boolean incognito, String title) {
-        TextView t = VeloTheme.text(ctx, title, 13f, VeloTheme.textPrimary(ctx, incognito), true);
-        t.setPadding(dp(ctx, 2), dp(ctx, 10), dp(ctx, 2), dp(ctx, 4));
-        return t;
-    }
-
-    private static int dp(Context ctx, int v) {
+    private static int dpx(Context ctx, float v) {
         return VeloTheme.dp(ctx, v);
     }
 
-    private static final class SwitchItem {
-        final LinearLayout row;
-        final LinearLayout toggleSlot;
+    // ================================================================== feature tile
 
-        SwitchItem(Context ctx, boolean incognito, String title, String desc) {
-            row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9));
-            row.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito),
-                    12f, 1, VeloTheme.divider(ctx, incognito)));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dp(ctx, 6);
-            row.setLayoutParams(rlp);
+    /** Toggle tile: icon chip, title, one-line description and a small glowing switch. */
+    static final class Tile extends LinearLayout {
+        private final boolean dark;
+        private final ImageView icon;
+        private final String iconPath;
+        private final GlowSwitch sw;
+        private final TextView title;
+        private Boolean lastOn;
+        private Boolean lastEnabled;
 
-            LinearLayout col = new LinearLayout(ctx);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.addView(VeloTheme.text(ctx, title, 13.5f, VeloTheme.textPrimary(ctx, incognito), true));
-            TextView sub = VeloTheme.text(ctx, desc, 11.5f, VeloTheme.textSecondary(ctx, incognito), false);
-            sub.setPadding(0, dp(ctx, 2), 0, 0);
-            col.addView(sub);
-            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            toggleSlot = new LinearLayout(ctx);
-            toggleSlot.setPadding(dp(ctx, 8), 0, 0, 0);
-            row.addView(toggleSlot);
+        Tile(Context ctx, boolean dark, String iconPath, String titleText, String desc) {
+            super(ctx);
+            this.dark = dark;
+            this.iconPath = iconPath;
+            setOrientation(VERTICAL);
+            setPadding(dpx(ctx, 12), dpx(ctx, 11), dpx(ctx, 12), dpx(ctx, 12));
+            LinearLayout top = new LinearLayout(ctx);
+            top.setOrientation(HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            icon = new ImageView(ctx);
+            icon.setScaleType(ImageView.ScaleType.CENTER);
+            top.addView(icon, new LayoutParams(dpx(ctx, 30), dpx(ctx, 30)));
+            View sp = new View(ctx);
+            top.addView(sp, new LayoutParams(0, 1, 1f));
+            sw = new GlowSwitch(ctx, dark, false);
+            sw.setClickable(false);
+            sw.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            top.addView(sw, new LayoutParams(dpx(ctx, 34), dpx(ctx, 20)));
+            addView(top);
+            title = VeloTheme.text(ctx, titleText, 13.5f, (dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT), true);
+            title.setPadding(0, dpx(ctx, 9), 0, 0);
+            addView(title);
+            TextView d = VeloTheme.text(ctx, desc, 11f, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY), false);
+            d.setPadding(0, dpx(ctx, 2), 0, 0);
+            d.setLineSpacing(0f, 1.1f);
+            addView(d);
+            setContentDescription(titleText);
         }
 
-        void setChecked(Context ctx, boolean incognito, boolean dark, boolean on) {
-            toggleSlot.removeAllViews();
-            toggleSlot.addView(VeloTheme.toggle(ctx, on, COL_TEAL, dark ? 0xFF3A3D45 : 0xFFD5D8E0));
+        void setChecked(boolean on, boolean enabled) {
+            if (lastOn != null && lastOn == on && lastEnabled != null && lastEnabled == enabled) {
+                return;
+            }
+            lastOn = on;
+            lastEnabled = enabled;
+            Context ctx = getContext();
+            sw.setChecked(on);
+            boolean lit = on && enabled;
+            if (lit) {
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        dark ? new int[]{0xFF231C45, 0xFF10303A} : new int[]{0xFFF0EBFF, 0xFFE3FAF7});
+                g.setCornerRadius(dpx(ctx, 16));
+                g.setStroke(Math.max(1, dpx(ctx, 1.2f)), dark ? 0x667C5CFF : 0x557C5CFF);
+                setBackground(g);
+                GradientDrawable chip = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{COL_VIOLET, COL_TEAL});
+                chip.setCornerRadius(dpx(ctx, 10));
+                icon.setBackground(chip);
+                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 17, 0xFFFFFFFF));
+            } else {
+                setBackground(VeloTheme.rounded(ctx, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1,
+                        dark ? 0x1AFFFFFF : 0x12000000));
+                icon.setBackground(VeloTheme.rounded(ctx, dark ? 0xFF242734 : 0xFFE9EBF3, 10f, 0, 0));
+                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 17, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
+            }
+            setAlpha(enabled || !on ? 1f : 0.7f);
+        }
+    }
+
+    /** Selectable card: icon, label and caption (surround mode, speaker profile). */
+    static final class ModeCard extends LinearLayout {
+        private final boolean dark;
+        private final ImageView icon;
+        private final String iconPath;
+        private final TextView label;
+        private int lastKey = -1;
+
+        ModeCard(Context ctx, boolean dark, String iconPath, String labelText, String caption) {
+            super(ctx);
+            this.dark = dark;
+            this.iconPath = iconPath;
+            setOrientation(VERTICAL);
+            setGravity(Gravity.CENTER_HORIZONTAL);
+            setPadding(dpx(ctx, 6), dpx(ctx, 11), dpx(ctx, 6), dpx(ctx, 10));
+            icon = new ImageView(ctx);
+            icon.setScaleType(ImageView.ScaleType.CENTER);
+            addView(icon, new LayoutParams(dpx(ctx, 30), dpx(ctx, 30)));
+            label = VeloTheme.text(ctx, labelText, 13f, (dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT), true);
+            label.setPadding(0, dpx(ctx, 6), 0, 0);
+            label.setSingleLine(true);
+            label.setGravity(Gravity.CENTER);
+            addView(label);
+            TextView c = VeloTheme.text(ctx, caption, 10.5f, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY), false);
+            c.setSingleLine(true);
+            c.setGravity(Gravity.CENTER);
+            addView(c);
+            setContentDescription(labelText + ", " + caption);
+            VeloMotion.pressFeedback(this);
         }
 
-        void bind(final Runnable onTap) {
-            row.setOnClickListener(new View.OnClickListener() {
+        void setSelectedCard(boolean sel, boolean enabled) {
+            int key = (sel ? 2 : 0) + (enabled ? 1 : 0);
+            if (key == lastKey) {
+                return;
+            }
+            lastKey = key;
+            Context ctx = getContext();
+            if (sel) {
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        dark ? new int[]{0xFF2A2152, 0xFF123842} : new int[]{0xFFEDE7FF, 0xFFDDF8F4});
+                g.setCornerRadius(dpx(ctx, 16));
+                g.setStroke(Math.max(1, dpx(ctx, 1.6f)), enabled ? COL_TEAL : 0x8800D4C8);
+                setBackground(g);
+                GradientDrawable chip = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{COL_VIOLET, COL_TEAL});
+                chip.setShape(GradientDrawable.OVAL);
+                icon.setBackground(chip);
+                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 16, 0xFFFFFFFF));
+                label.setTextColor((dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT));
+            } else {
+                setBackground(VeloTheme.rounded(ctx, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1,
+                        dark ? 0x1AFFFFFF : 0x12000000));
+                GradientDrawable chip = new GradientDrawable();
+                chip.setShape(GradientDrawable.OVAL);
+                chip.setColor(dark ? 0xFF242734 : 0xFFE9EBF3);
+                icon.setBackground(chip);
+                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 16, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
+                label.setTextColor((dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT));
+            }
+            setAlpha(enabled ? 1f : 0.75f);
+        }
+    }
+
+    // ================================================================== glow switch
+
+    /** Pill switch: gradient track (violet → teal) fades in, white knob slides with a soft glow. */
+    static final class GlowSwitch extends View {
+        private final boolean dark;
+        private final boolean big;
+        private final Paint off = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint on = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint knob = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF track = new RectF();
+        private float progress;
+        private boolean checked;
+        private boolean first = true;
+        private ValueAnimator anim;
+
+        GlowSwitch(Context ctx, boolean dark, boolean big) {
+            super(ctx);
+            this.dark = dark;
+            this.big = big;
+            off.setColor(dark ? 0xFF343747 : 0xFFD7DAE4);
+            knob.setColor(0xFFFFFFFF);
+            glow.setColor(0x5500D4C8);
+        }
+
+        void setChecked(boolean c) {
+            if (c == checked && !first) {
+                return;
+            }
+            checked = c;
+            float to = c ? 1f : 0f;
+            if (first || !VeloMotion.enabled(getContext()) || !isAttachedToWindow()) {
+                first = false;
+                progress = to;
+                invalidate();
+                return;
+            }
+            if (anim != null) {
+                anim.cancel();
+            }
+            anim = ValueAnimator.ofFloat(progress, to);
+            anim.setDuration(200L);
+            anim.setInterpolator(VeloMotion.EMPHASIZED);
+            anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
-                public void onClick(View v) {
-                    onTap.run();
+                public void onAnimationUpdate(ValueAnimator a) {
+                    progress = (Float) a.getAnimatedValue();
+                    invalidate();
                 }
             });
+            anim.start();
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            float th = big ? h * 0.82f : h;
+            track.set(0f, (h - th) / 2f, w, (h + th) / 2f);
+            on.setShader(new LinearGradient(0, 0, w, 0, COL_VIOLET, COL_TEAL, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float r = track.height() / 2f;
+            c.drawRoundRect(track, r, r, off);
+            on.setAlpha((int) (255 * progress));
+            c.drawRoundRect(track, r, r, on);
+            float pad = track.height() * 0.14f;
+            float kr = r - pad;
+            float x0 = track.left + r;
+            float x1 = track.right - r;
+            float kx = x0 + (x1 - x0) * progress;
+            float ky = track.centerY();
+            if (progress > 0.01f) {
+                glow.setAlpha((int) (110 * progress));
+                c.drawCircle(kx, ky, kr + pad * 1.6f, glow);
+            }
+            c.drawCircle(kx, ky, kr, knob);
         }
     }
 
-    private static final class SliderItem {
-        final LinearLayout row;
-        final SeekBar seek;
-        final TextView valTv;
+    // ================================================================== segmented tabs
 
-        SliderItem(Context ctx, boolean incognito, String label, int maxSteps) {
-            row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.VERTICAL);
-            row.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8));
-            row.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito),
-                    12f, 1, VeloTheme.divider(ctx, incognito)));
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = dp(ctx, 6);
-            row.setLayoutParams(rlp);
+    /** Segmented tabs with a gradient pill that slides to the chosen tab. */
+    static final class SegmentBar extends View {
+        interface Listener {
+            void onSelect(int index);
+        }
 
-            LinearLayout top = new LinearLayout(ctx);
-            top.setOrientation(LinearLayout.HORIZONTAL);
-            top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(VeloTheme.text(ctx, label, 13f, VeloTheme.textPrimary(ctx, incognito), true),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            valTv = VeloTheme.text(ctx, "", 12.5f, COL_TEAL, true);
-            valTv.setFontFeatureSettings("tnum");
-            top.addView(valTv);
-            row.addView(top);
+        private final String[] labels;
+        private final boolean dark;
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint textOn = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final RectF pillRect = new RectF();
+        private final float density;
+        private int selected;
+        private float pos;
+        private ValueAnimator anim;
+        Listener listener;
 
-            seek = new SeekBar(ctx);
-            seek.setMax(maxSteps);
-            row.addView(seek, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        SegmentBar(Context ctx, boolean dark, String[] labels) {
+            super(ctx);
+            this.labels = labels;
+            this.dark = dark;
+            density = ctx.getResources().getDisplayMetrics().density;
+            bg.setColor(dark ? 0xFF181A24 : 0xFFF0F2F8);
+            float ts = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12.5f, ctx.getResources().getDisplayMetrics());
+            text.setTextSize(ts);
+            text.setTypeface(VeloTheme.medium());
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setColor(dark ? 0xFFA3A8B8 : 0xFF5F6578);
+            textOn.set(text);
+            textOn.setColor(0xFFFFFFFF);
+            setContentDescription("Thẻ chỉnh âm");
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            if (anim != null) {
+                anim.cancel();
+                anim = null;
+            }
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            rect.set(0, 0, w, h);
+            pill.setShader(new LinearGradient(0, 0, w, 0, new int[]{COL_VIOLET, COL_BLUE, COL_TEAL}, null,
+                    Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int n = labels.length;
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0f || n == 0) {
+                return;
+            }
+            c.drawRoundRect(rect, h / 2f, h / 2f, bg);
+            float seg = w / n;
+            float in = 3f * density;
+            pillRect.set(pos * seg + in, in, (pos + 1f) * seg - in, h - in);
+            c.drawRoundRect(pillRect, (h - 2 * in) / 2f, (h - 2 * in) / 2f, pill);
+            float ty = h / 2f - (text.descent() + text.ascent()) / 2f;
+            for (int i = 0; i < n; i++) {
+                float d = Math.abs(pos - i);
+                c.drawText(labels[i], seg * i + seg / 2f, ty, d < 0.5f ? textOn : text);
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                return true;
+            }
+            if (e.getActionMasked() == MotionEvent.ACTION_UP && getWidth() > 0) {
+                int i = Math.max(0, Math.min(labels.length - 1, (int) (e.getX() / (getWidth() / (float) labels.length))));
+                select(i);
+                performClick();
+                return true;
+            }
+            return super.onTouchEvent(e);
+        }
+
+        @Override
+        public boolean performClick() {
+            return super.performClick();
+        }
+
+        void select(int i) {
+            if (i == selected) {
+                return;
+            }
+            selected = i;
+            if (anim != null) {
+                anim.cancel();
+            }
+            if (!VeloMotion.enabled(getContext())) {
+                pos = i;
+                invalidate();
+            } else {
+                anim = ValueAnimator.ofFloat(pos, i);
+                anim.setDuration(260L);
+                anim.setInterpolator(VeloMotion.EMPHASIZED);
+                anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(ValueAnimator a) {
+                        pos = (Float) a.getAnimatedValue();
+                        invalidate();
+                    }
+                });
+                anim.start();
+            }
+            if (listener != null) {
+                listener.onSelect(i);
+            }
         }
     }
+
+    // ================================================================== slider
+
+    /** Gradient slider with a glowing thumb; {@code bipolar} fills from the centre (pre-gain). */
+    static final class Slider extends View {
+        interface Listener {
+            void onValue(int value, boolean finished);
+        }
+
+        private final int max;
+        private final boolean bipolar;
+        private final float density;
+        private final Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint thumb = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tick = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF tr = new RectF();
+        private final RectF fr = new RectF();
+        private int value;
+        boolean dragging;
+        Listener listener;
+
+        Slider(Context ctx, boolean dark, int max, boolean bipolar) {
+            super(ctx);
+            this.max = Math.max(1, max);
+            this.bipolar = bipolar;
+            density = ctx.getResources().getDisplayMetrics().density;
+            track.setColor(dark ? 0xFF2A2D3B : 0xFFDDE0EA);
+            thumb.setColor(0xFFFFFFFF);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(2.6f * density);
+            glow.setColor(dark ? 0x447C5CFF : 0x337C5CFF);
+            tick.setColor(dark ? 0x66FFFFFF : 0x55000000);
+        }
+
+        void setValue(int v) {
+            int nv = Math.max(0, Math.min(max, v));
+            if (nv != value) {
+                value = nv;
+                invalidate();
+            }
+        }
+
+        private float pad() {
+            return 13f * density;
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            float th = 6f * density;
+            tr.set(pad(), h / 2f - th / 2f, w - pad(), h / 2f + th / 2f);
+            fill.setShader(new LinearGradient(pad(), 0, w - pad(), 0, new int[]{COL_VIOLET, COL_BLUE, COL_TEAL}, null,
+                    Shader.TileMode.CLAMP));
+            ring.setShader(new LinearGradient(pad(), 0, w - pad(), 0, COL_VIOLET, COL_TEAL, Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            if (tr.width() <= 0f) {
+                return;
+            }
+            float r = tr.height() / 2f;
+            c.drawRoundRect(tr, r, r, track);
+            float x = tr.left + tr.width() * value / max;
+            if (bipolar) {
+                float mid = tr.centerX();
+                fr.set(Math.min(mid, x), tr.top, Math.max(mid, x), tr.bottom);
+                c.drawRect(mid - 0.75f * density, tr.top - 3f * density, mid + 0.75f * density, tr.bottom + 3f * density, tick);
+            } else {
+                fr.set(tr.left, tr.top, x, tr.bottom);
+            }
+            if (fr.width() > 0.5f) {
+                c.drawRoundRect(fr, r, r, fill);
+            }
+            float cy = tr.centerY();
+            if (dragging) {
+                c.drawCircle(x, cy, 17f * density, glow);
+            }
+            c.drawCircle(x, cy, 9.5f * density, thumb);
+            c.drawCircle(x, cy, 9.5f * density, ring);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            if (tr.width() <= 0f) {
+                return false;
+            }
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    disallowParent(this);
+                    dragging = true;
+                    track(e.getX(), false);
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    track(e.getX(), false);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    track(e.getX(), true);
+                    invalidate();
+                    return true;
+                default:
+                    return super.onTouchEvent(e);
+            }
+        }
+
+        private void track(float x, boolean finished) {
+            int v = Math.round((x - tr.left) / tr.width() * max);
+            v = Math.max(0, Math.min(max, v));
+            boolean changed = v != value;
+            value = v;
+            invalidate();
+            if ((changed || finished) && listener != null) {
+                listener.onValue(v, finished);
+            }
+        }
+    }
+
+    // ================================================================== preset card
+
+    /** Preset card: the curve as a small glowing sparkline, the name and the tag. */
+    static final class PresetCard extends View {
+        private final boolean dark;
+        private final String name;
+        private final String tag;
+        private final float density;
+        private final float[] curve = new float[10];
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint area = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint namePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tagPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Path path = new Path();
+        private final Path fillPath = new Path();
+        private boolean sel;
+        private boolean enabled = true;
+        private final int index;
+
+        PresetCard(Context ctx, boolean dark, String name, String tag, float[] gains, int index) {
+            super(ctx);
+            this.dark = dark;
+            this.name = name;
+            this.tag = tag;
+            this.index = index;
+            density = ctx.getResources().getDisplayMetrics().density;
+            if (gains != null && gains.length == 10) {
+                System.arraycopy(gains, 0, curve, 0, 10);
+            }
+            border.setStyle(Paint.Style.STROKE);
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeWidth(2f * density);
+            line.setStrokeCap(Paint.Cap.ROUND);
+            float sp = ctx.getResources().getDisplayMetrics().scaledDensity;
+            namePaint.setTextSize(12.5f * sp);
+            namePaint.setTypeface(VeloTheme.medium());
+            tagPaint.setTextSize(9f * sp);
+            tagPaint.setTypeface(VeloTheme.medium());
+            tagPaint.setLetterSpacing(0.08f);
+            setContentDescription(name);
+        }
+
+        void setCurve(float[] gains) {
+            if (gains != null && gains.length == 10) {
+                System.arraycopy(gains, 0, curve, 0, 10);
+                rebuild(getWidth(), getHeight());
+                invalidate();
+            }
+        }
+
+        void setSelectedCard(boolean s, boolean en) {
+            if (s != sel || en != enabled) {
+                sel = s;
+                enabled = en;
+                style();
+                invalidate();
+            }
+        }
+
+        private void style() {
+            int w = Math.max(1, getWidth());
+            if (sel) {
+                bg.setShader(new LinearGradient(0, 0, w, getHeight(),
+                        dark ? 0xFF2A2152 : 0xFFEDE7FF, dark ? 0xFF123842 : 0xFFDDF8F4, Shader.TileMode.CLAMP));
+                border.setShader(new LinearGradient(0, 0, w, 0, COL_VIOLET, COL_TEAL, Shader.TileMode.CLAMP));
+                border.setStrokeWidth(1.8f * density);
+                border.setAlpha(enabled ? 255 : 140);
+            } else {
+                bg.setShader(null);
+                bg.setColor(dark ? 0xFF181A24 : 0xFFF5F6FB);
+                border.setShader(null);
+                border.setColor(dark ? 0x1AFFFFFF : 0x14000000);
+                border.setStrokeWidth(1f * density);
+            }
+            namePaint.setColor(dark ? 0xFFECEDF4 : 0xFF17191F);
+            tagPaint.setColor(sel ? (dark ? 0xFF7FF0E6 : 0xFF00897F) : (dark ? 0xFF8C92A6 : 0xFF7A8094));
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            float in = density;
+            rect.set(in, in, w - in, h - in);
+            line.setShader(new LinearGradient(0, 0, w, 0, new int[]{COL_VIOLET, COL_BLUE, COL_TEAL}, null,
+                    Shader.TileMode.CLAMP));
+            area.setShader(new LinearGradient(0, h * 0.12f, 0, h * 0.55f, 0x557C5CFF, 0x0000D4C8, Shader.TileMode.CLAMP));
+            style();
+            rebuild(w, h);
+        }
+
+        private void rebuild(int w, int h) {
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            float left = 10f * density;
+            float right = w - 10f * density;
+            float top = 12f * density;
+            float bottom = h * 0.52f;
+            float mid = (top + bottom) / 2f;
+            float half = (bottom - top) / 2f;
+            path.reset();
+            fillPath.reset();
+            float px = left;
+            float py = mid - curve[0] / 15f * half;
+            path.moveTo(px, py);
+            fillPath.moveTo(px, bottom);
+            fillPath.lineTo(px, py);
+            for (int i = 1; i < 10; i++) {
+                float x = left + (right - left) * i / 9f;
+                float y = mid - curve[i] / 15f * half;
+                float mx = (px + x) / 2f;
+                path.cubicTo(mx, py, mx, y, x, y);
+                fillPath.cubicTo(mx, py, mx, y, x, y);
+                px = x;
+                py = y;
+            }
+            fillPath.lineTo(right, bottom);
+            fillPath.close();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float r = 16f * density;
+            c.drawRoundRect(rect, r, r, bg);
+            c.drawRoundRect(rect, r, r, border);
+            int a = enabled || !sel ? 255 : 150;
+            area.setAlpha(sel ? a : 120);
+            line.setAlpha(sel ? a : 170);
+            c.drawPath(fillPath, area);
+            c.drawPath(path, line);
+            float x = 10f * density;
+            c.save();
+            c.clipRect(rect.left, rect.top, rect.right - 6f * density, rect.bottom);
+            c.drawText(name, x, getHeight() - 24f * density, namePaint);
+            c.drawText(tag, x, getHeight() - 10f * density, tagPaint);
+            c.restore();
+        }
+    }
+
+    // ================================================================== Aurora EQ
 
     /**
-     * Hardware-accelerated combined Cubic-Bezier Frequency Response Curve + 10-Band Vertical Touch Faders.
-     * Zero object allocations inside {@link #onDraw(Canvas)}.
+     * The 10-band EQ as one glowing curve with a light point per band: drag a point up or down. While dragging,
+     * a beam drops from the point and a bubble shows the exact value. A preset change morphs the curve.
+     * The dashed line is the real response after the bass/space engines.
      */
-    static final class EqStudioView extends View {
-
+    static final class AuroraEq extends View {
         interface Listener {
             void onBandChanged(int band, float gainDb, boolean finished);
         }
 
+        private final boolean dark;
         private final float density;
-        private final float[] baseGains = new float[10];
-        private final float[] finalGains = new float[10];
+        private final float[] base = new float[10];
+        private final float[] fin = new float[10];
+        private final float[] fromBase = new float[10];
+        private final float[] toBase = new float[10];
+        private final float[] shown = new float[10];
         private final float[] ptX = new float[10];
         private final float[] ptY = new float[10];
-        private boolean dspEnabled = true;
-        private int draggingBand = -1;
+        private final float[] finY = new float[10];
+        private float morph = 1f;
+        private ValueAnimator morphAnim;
+        private boolean enabledDsp = true;
+        private int drag = -1;
         Listener listener;
 
-        private final RectF cardRect = new RectF();
-        private final Path curvePath = new Path();
+        private final RectF card = new RectF();
+        private final RectF bubble = new RectF();
+        private final Path curve = new Path();
         private final Path areaPath = new Path();
-
-        private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint gridPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint zeroPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint curvePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint areaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint activeTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint thumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint thumbRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path finPath = new Path();
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint zero = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mainLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint area = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint finLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint beam = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nodeGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nodeFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nodeRing = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint valPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint freqPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bubbleBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bubbleText = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint scalePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private LinearGradient beamShader;
+        private final android.graphics.Matrix beamMatrix = new android.graphics.Matrix();
 
-        private float curveTop;
-        private float curveBottom;
-        private float sliderTop;
-        private float sliderBottom;
         private float padX;
-        private float cornerR;
+        private float top;
+        private float bottom;
+        private float zeroY;
+        private float half;
 
-        EqStudioView(Context ctx, boolean dark) {
+        AuroraEq(Context ctx, boolean dark) {
             super(ctx);
+            this.dark = dark;
             density = ctx.getResources().getDisplayMetrics().density;
-            cornerR = 14f * density;
-
-            bgPaint.setStyle(Paint.Style.FILL);
-            bgPaint.setColor(dark ? 0xFF0C101C : 0xFFF3F5FA);
-
-            borderPaint.setStyle(Paint.Style.STROKE);
-            borderPaint.setStrokeWidth(1f * density);
-            borderPaint.setColor(dark ? 0x26FFFFFF : 0x1F000000);
-
-            gridPaint.setStyle(Paint.Style.STROKE);
-            gridPaint.setStrokeWidth(1f * density);
-            gridPaint.setColor(dark ? 0x14FFFFFF : 0x12000000);
-
-            zeroPaint.setStyle(Paint.Style.STROKE);
-            zeroPaint.setStrokeWidth(1f * density);
-            zeroPaint.setColor(dark ? 0x38FFFFFF : 0x30000000);
-            zeroPaint.setPathEffect(new DashPathEffect(new float[]{4f * density, 4f * density}, 0f));
-
-            curvePaint.setStyle(Paint.Style.STROKE);
-            curvePaint.setStrokeWidth(2.4f * density);
-            curvePaint.setStrokeCap(Paint.Cap.ROUND);
-
-            areaPaint.setStyle(Paint.Style.FILL);
-
-            trackPaint.setStyle(Paint.Style.STROKE);
-            trackPaint.setStrokeWidth(3.5f * density);
-            trackPaint.setStrokeCap(Paint.Cap.ROUND);
-            trackPaint.setColor(dark ? 0x28FFFFFF : 0x22000000);
-
-            activeTrackPaint.setStyle(Paint.Style.STROKE);
-            activeTrackPaint.setStrokeWidth(3.5f * density);
-            activeTrackPaint.setStrokeCap(Paint.Cap.ROUND);
-            activeTrackPaint.setColor(COL_VIOLET);
-
-            thumbPaint.setStyle(Paint.Style.FILL);
-            thumbPaint.setColor(0xFFFFFFFF);
-
-            thumbRingPaint.setStyle(Paint.Style.STROKE);
-            thumbRingPaint.setStrokeWidth(2.6f * density);
-            thumbRingPaint.setColor(COL_VIOLET);
-
+            border.setStyle(Paint.Style.STROKE);
+            border.setStrokeWidth(density);
+            border.setColor(dark ? 0x1FFFFFFF : 0x14000000);
+            grid.setStyle(Paint.Style.STROKE);
+            grid.setStrokeWidth(density);
+            grid.setColor(dark ? 0x10FFFFFF : 0x0F000000);
+            zero.setStyle(Paint.Style.STROKE);
+            zero.setStrokeWidth(density);
+            zero.setColor(dark ? 0x33FFFFFF : 0x2A000000);
+            zero.setPathEffect(new DashPathEffect(new float[]{4f * density, 4f * density}, 0f));
+            glowLine.setStyle(Paint.Style.STROKE);
+            glowLine.setStrokeWidth(9f * density);
+            glowLine.setStrokeCap(Paint.Cap.ROUND);
+            mainLine.setStyle(Paint.Style.STROKE);
+            mainLine.setStrokeWidth(2.8f * density);
+            mainLine.setStrokeCap(Paint.Cap.ROUND);
+            finLine.setStyle(Paint.Style.STROKE);
+            finLine.setStrokeWidth(1.5f * density);
+            finLine.setColor(dark ? 0xAA5FF0D8 : 0xAA00A89E);
+            finLine.setPathEffect(new DashPathEffect(new float[]{5f * density, 4f * density}, 0f));
+            nodeFill.setColor(0xFFFFFFFF);
+            nodeRing.setStyle(Paint.Style.STROKE);
+            nodeRing.setStrokeWidth(2.4f * density);
+            nodeGlow.setColor(0x557C5CFF);
+            float sp = ctx.getResources().getDisplayMetrics().scaledDensity;
             valPaint.setTextAlign(Paint.Align.CENTER);
-            valPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9.2f,
-                    ctx.getResources().getDisplayMetrics()));
+            valPaint.setTextSize(9.5f * sp);
             valPaint.setTypeface(VeloTheme.medium());
-
             freqPaint.setTextAlign(Paint.Align.CENTER);
-            freqPaint.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 9.2f,
-                    ctx.getResources().getDisplayMetrics()));
-            freqPaint.setColor(dark ? 0xFFA2ABC6 : 0xFF5F6880);
+            freqPaint.setTextSize(9.5f * sp);
+            freqPaint.setColor(dark ? 0xFF9AA2BC : 0xFF5F6880);
+            scalePaint.setTextAlign(Paint.Align.LEFT);
+            scalePaint.setTextSize(8.5f * sp);
+            scalePaint.setColor(dark ? 0x66FFFFFF : 0x66000000);
+            bubbleBg.setColor(dark ? 0xFFF4F2FF : 0xFF1C1B2E);
+            bubbleText.setTextAlign(Paint.Align.CENTER);
+            bubbleText.setTextSize(11.5f * sp);
+            bubbleText.setTypeface(VeloTheme.medium());
+            bubbleText.setColor(dark ? 0xFF1C1B2E : 0xFFFFFFFF);
+            setContentDescription("Bộ cân bằng 10 dải: kéo các điểm lên xuống");
         }
 
-        void setCurves(float[] base, float[] combined, boolean enabled) {
-            if (base != null && base.length == 10) {
-                System.arraycopy(base, 0, baseGains, 0, 10);
+        void setCurves(float[] b, float[] f, boolean enabled) {
+            boolean changed = false;
+            if (b != null && b.length == 10) {
+                for (int i = 0; i < 10; i++) {
+                    if (Math.abs(b[i] - toBase[i]) > 0.001f) {
+                        changed = true;
+                        break;
+                    }
+                }
+                if (changed && drag < 0 && VeloMotion.enabled(getContext()) && isAttachedToWindow()) {
+                    System.arraycopy(shown, 0, fromBase, 0, 10);
+                    System.arraycopy(b, 0, toBase, 0, 10);
+                    startMorph();
+                } else {
+                    System.arraycopy(b, 0, toBase, 0, 10);
+                    System.arraycopy(b, 0, fromBase, 0, 10);
+                    System.arraycopy(b, 0, shown, 0, 10);
+                    morph = 1f;
+                }
+                System.arraycopy(b, 0, base, 0, 10);
             }
-            if (combined != null && combined.length == 10) {
-                System.arraycopy(combined, 0, finalGains, 0, 10);
+            if (f != null && f.length == 10) {
+                System.arraycopy(f, 0, fin, 0, 10);
             }
-            dspEnabled = enabled;
-            rebuildGeometry(getWidth(), getHeight());
+            enabledDsp = enabled;
             invalidate();
         }
 
-        @Override
-        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-            super.onSizeChanged(w, h, oldw, oldh);
-            padX = 18f * density;
-            curveTop = 10f * density;
-            curveBottom = h * 0.37f;
-            sliderTop = curveBottom + 20f * density;
-            sliderBottom = h - 22f * density;
-            cardRect.set(0.5f * density, 0.5f * density, w - 0.5f * density, h - 0.5f * density);
-
-            if (w > 0 && h > 0) {
-                curvePaint.setShader(new LinearGradient(padX, 0f, w - padX, 0f,
-                        new int[]{COL_VIOLET, 0xFF3AA0FF, COL_TEAL},
-                        new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-                areaPaint.setShader(new LinearGradient(0f, curveTop, 0f, curveBottom,
-                        0x4D7C5CFF, 0x0500D4C8, Shader.TileMode.CLAMP));
+        private void startMorph() {
+            if (morphAnim != null) {
+                morphAnim.cancel();
             }
-            rebuildGeometry(w, h);
+            morph = 0f;
+            morphAnim = ValueAnimator.ofFloat(0f, 1f);
+            morphAnim.setDuration(320L);
+            morphAnim.setInterpolator(VeloMotion.EMPHASIZED);
+            morphAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    morph = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            morphAnim.start();
         }
 
-        private void rebuildGeometry(int w, int h) {
-            if (w <= 0 || h <= 0) {
-                return;
+        @Override
+        protected void onDetachedFromWindow() {
+            if (morphAnim != null) {
+                morphAnim.cancel();
+                morphAnim = null;
             }
-            float usableW = Math.max(1f, w - 2f * padX);
-            float zeroY = (curveTop + curveBottom) * 0.5f;
-            float halfH = Math.max(4f, (curveBottom - curveTop) * 0.5f - 4f * density);
-            for (int i = 0; i < 10; i++) {
-                ptX[i] = padX + (usableW * i) / 9f;
-                ptY[i] = zeroY - (finalGains[i] / 15f) * halfH;
-            }
-            curvePath.reset();
-            areaPath.reset();
-            curvePath.moveTo(ptX[0], ptY[0]);
-            areaPath.moveTo(ptX[0], zeroY);
-            areaPath.lineTo(ptX[0], ptY[0]);
-            for (int i = 1; i < 10; i++) {
-                float mx = (ptX[i - 1] + ptX[i]) * 0.5f;
-                curvePath.cubicTo(mx, ptY[i - 1], mx, ptY[i], ptX[i], ptY[i]);
-                areaPath.cubicTo(mx, ptY[i - 1], mx, ptY[i], ptX[i], ptY[i]);
-            }
-            areaPath.lineTo(ptX[9], zeroY);
-            areaPath.close();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            padX = 22f * density;
+            top = 34f * density;
+            bottom = h - 30f * density;
+            zeroY = (top + bottom) / 2f;
+            half = Math.max(4f, (bottom - top) / 2f);
+            card.set(0.5f * density, 0.5f * density, w - 0.5f * density, h - 0.5f * density);
+            bg.setShader(new LinearGradient(0, 0, 0, h, dark ? 0xFF121528 : 0xFFF7F7FE, dark ? 0xFF0B0D17 : 0xFFEEF1FA,
+                    Shader.TileMode.CLAMP));
+            int[] grad = {COL_VIOLET, COL_BLUE, COL_TEAL};
+            mainLine.setShader(new LinearGradient(padX, 0, w - padX, 0, grad, null, Shader.TileMode.CLAMP));
+            glowLine.setShader(new LinearGradient(padX, 0, w - padX, 0,
+                    new int[]{0x447C5CFF, 0x443D8BFF, 0x4400D4C8}, null, Shader.TileMode.CLAMP));
+            nodeRing.setShader(new LinearGradient(padX, 0, w - padX, 0, grad, null, Shader.TileMode.CLAMP));
+            area.setShader(new LinearGradient(0, top, 0, bottom, dark ? 0x667C5CFF : 0x447C5CFF, 0x0000D4C8,
+                    Shader.TileMode.CLAMP));
+            beamShader = new LinearGradient(0, 0, 0, h, 0x997C5CFF, 0x0000D4C8, Shader.TileMode.CLAMP);
+            beam.setShader(beamShader);
         }
 
         @Override
@@ -890,103 +1594,167 @@ public final class VeloAudioDspSheet {
             if (w <= 0 || h <= 0) {
                 return;
             }
-            c.drawRoundRect(cardRect, cornerR, cornerR, bgPaint);
-            c.drawRoundRect(cardRect, cornerR, cornerR, borderPaint);
+            float r = 18f * density;
+            c.drawRoundRect(card, r, r, bg);
+            c.drawRoundRect(card, r, r, border);
 
-            int alpha = dspEnabled ? 255 : 95;
-            curvePaint.setAlpha(alpha);
-            areaPaint.setAlpha(alpha);
-
-            float zeroCurveY = (curveTop + curveBottom) * 0.5f;
-            c.drawLine(8f * density, zeroCurveY, w - 8f * density, zeroCurveY, zeroPaint);
-            c.drawLine(8f * density, curveBottom + 4f * density, w - 8f * density, curveBottom + 4f * density, gridPaint);
-
-            c.drawPath(areaPath, areaPaint);
-            c.drawPath(curvePath, curvePaint);
-
-            float slMidY = (sliderTop + sliderBottom) * 0.5f;
-            float slHalf = Math.max(4f, (sliderBottom - sliderTop) * 0.5f);
-            float thumbR = 6.2f * density;
-            float valY = sliderTop - 5.5f * density;
-            float freqY = h - 6.5f * density;
-
-            activeTrackPaint.setColor(dspEnabled ? COL_VIOLET : 0xFF687191);
-            thumbRingPaint.setColor(dspEnabled ? COL_VIOLET : 0xFF687191);
-
+            float usable = w - 2f * padX;
             for (int i = 0; i < 10; i++) {
-                float cx = ptX[i];
-                c.drawLine(cx, sliderTop, cx, sliderBottom, trackPaint);
-
-                float baseG = baseGains[i];
-                float ty = slMidY - (baseG / 15f) * slHalf;
-                c.drawLine(cx, slMidY, cx, ty, activeTrackPaint);
-
-                c.drawCircle(cx, ty, thumbR, thumbPaint);
-                c.drawCircle(cx, ty, thumbR, thumbRingPaint);
-
-                float fg = finalGains[i];
-                int stepIdx = Math.max(0, Math.min(60, Math.round(fg * 2f) + 30));
-                valPaint.setColor(Math.abs(fg) >= 13f ? COL_AMBER : COL_TEAL);
-                if (!dspEnabled) {
-                    valPaint.setAlpha(110);
+                shown[i] = fromBase[i] + (toBase[i] - fromBase[i]) * morph;
+                if (drag >= 0) {
+                    shown[i] = base[i];
                 }
-                c.drawText(DB_STEP_LABELS[stepIdx], cx, valY, valPaint);
-                c.drawText(VeloAudioDsp.FREQ_LABELS[i], cx, freqY, freqPaint);
+                ptX[i] = padX + usable * i / 9f;
+                ptY[i] = zeroY - shown[i] / 15f * half;
+                finY[i] = zeroY - Math.max(-15f, Math.min(15f, fin[i])) / 15f * half;
+            }
+            // grid: ±12 / ±6 dB and band columns
+            for (int k = -2; k <= 2; k++) {
+                if (k == 0) {
+                    continue;
+                }
+                float y = zeroY - (k * 6f) / 15f * half;
+                c.drawLine(padX - 10f * density, y, w - padX + 10f * density, y, grid);
+            }
+            c.drawLine(padX - 10f * density, zeroY, w - padX + 10f * density, zeroY, zero);
+            c.drawText("+12", 6f * density, zeroY - 12f / 15f * half - 3f * density, scalePaint);
+            c.drawText("-12", 6f * density, zeroY + 12f / 15f * half - 3f * density, scalePaint);
+            for (int i = 0; i < 10; i++) {
+                c.drawLine(ptX[i], top - 6f * density, ptX[i], bottom + 6f * density, grid);
+            }
+
+            // curves
+            curve.reset();
+            areaPath.reset();
+            finPath.reset();
+            curve.moveTo(ptX[0], ptY[0]);
+            areaPath.moveTo(ptX[0], zeroY);
+            areaPath.lineTo(ptX[0], ptY[0]);
+            finPath.moveTo(ptX[0], finY[0]);
+            for (int i = 1; i < 10; i++) {
+                float mx = (ptX[i - 1] + ptX[i]) * 0.5f;
+                curve.cubicTo(mx, ptY[i - 1], mx, ptY[i], ptX[i], ptY[i]);
+                areaPath.cubicTo(mx, ptY[i - 1], mx, ptY[i], ptX[i], ptY[i]);
+                finPath.cubicTo(mx, finY[i - 1], mx, finY[i], ptX[i], finY[i]);
+            }
+            areaPath.lineTo(ptX[9], zeroY);
+            areaPath.close();
+            int alpha = enabledDsp ? 255 : 90;
+            area.setAlpha(alpha);
+            glowLine.setAlpha(alpha);
+            mainLine.setAlpha(alpha);
+            finLine.setAlpha(enabledDsp ? 170 : 50);
+            c.drawPath(areaPath, area);
+            c.drawPath(finPath, finLine);
+            c.drawPath(curve, glowLine);
+            c.drawPath(curve, mainLine);
+
+            // beam under the dragged point
+            if (drag >= 0 && beamShader != null) {
+                beamMatrix.setTranslate(0f, ptY[drag]);
+                beamShader.setLocalMatrix(beamMatrix);
+                c.drawRect(ptX[drag] - 9f * density, ptY[drag], ptX[drag] + 9f * density, bottom + 6f * density, beam);
+            }
+
+            // nodes, values, frequencies
+            float nodeR = 5.6f * density;
+            valPaint.setColor(enabledDsp ? (dark ? 0xFF8FF0E6 : 0xFF00897F) : (dark ? 0x66FFFFFF : 0x66000000));
+            for (int i = 0; i < 10; i++) {
+                boolean active = i == drag;
+                if (active) {
+                    c.drawCircle(ptX[i], ptY[i], 15f * density, nodeGlow);
+                }
+                float nr = active ? nodeR * 1.35f : nodeR;
+                nodeRing.setAlpha(alpha);
+                c.drawCircle(ptX[i], ptY[i], nr, nodeFill);
+                c.drawCircle(ptX[i], ptY[i], nr, nodeRing);
+                int idx = stepIndex(shown[i]);
+                if (!active) {
+                    valPaint.setColor(Math.abs(shown[i]) >= 13f ? COL_AMBER
+                            : enabledDsp ? (dark ? 0xFF8FF0E6 : 0xFF00897F) : (dark ? 0x66FFFFFF : 0x66000000));
+                    c.drawText(DB_STEP_LABELS[idx], ptX[i], 16f * density, valPaint);
+                }
+                c.drawText(VeloAudioDsp.FREQ_LABELS[i], ptX[i], h - 10f * density, freqPaint);
+            }
+
+            // value bubble
+            if (drag >= 0) {
+                String label = DB_STEP_BUBBLES[stepIndex(base[drag])];
+                float tw = bubbleText.measureText(label);
+                float bw = tw + 16f * density;
+                float bh = 22f * density;
+                float bx = Math.max(4f * density, Math.min(w - bw - 4f * density, ptX[drag] - bw / 2f));
+                float by = Math.max(4f * density, ptY[drag] - nodeR * 2f - bh - 6f * density);
+                bubble.set(bx, by, bx + bw, by + bh);
+                c.drawRoundRect(bubble, bh / 2f, bh / 2f, bubbleBg);
+                c.drawText(label, bubble.centerX(), bubble.centerY() - (bubbleText.descent() + bubbleText.ascent()) / 2f,
+                        bubbleText);
             }
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
             int w = getWidth();
-            int h = getHeight();
-            if (w <= 0 || h <= 0) {
+            if (w <= 0) {
                 return false;
             }
-            int act = ev.getActionMasked();
-            if (act == MotionEvent.ACTION_DOWN) {
-                ViewParent p = getParent();
-                if (p != null) {
-                    p.requestDisallowInterceptTouchEvent(true);
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    disallowParent(this);
+                    if (morphAnim != null) {
+                        morphAnim.cancel();
+                    }
+                    morph = 1f;
+                    System.arraycopy(base, 0, fromBase, 0, 10);
+                    System.arraycopy(base, 0, toBase, 0, 10);
+                    drag = nearest(ev.getX());
+                    apply(ev.getY(), false);
+                    return true;
                 }
-                draggingBand = nearestBand(ev.getX());
-                applyTouchGain(ev.getY(), false);
-                return true;
-            } else if (act == MotionEvent.ACTION_MOVE && draggingBand >= 0) {
-                applyTouchGain(ev.getY(), false);
-                return true;
-            } else if ((act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) && draggingBand >= 0) {
-                applyTouchGain(ev.getY(), true);
-                draggingBand = -1;
-                return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (drag >= 0) {
+                        apply(ev.getY(), false);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (drag >= 0) {
+                        apply(ev.getY(), true);
+                        drag = -1;
+                        invalidate();
+                    }
+                    return true;
+                default:
+                    return super.onTouchEvent(ev);
             }
-            return super.onTouchEvent(ev);
         }
 
-        private int nearestBand(float x) {
+        private int nearest(float x) {
             int best = 0;
-            float bestD = Float.MAX_VALUE;
+            float bd = Float.MAX_VALUE;
             for (int i = 0; i < 10; i++) {
                 float d = Math.abs(ptX[i] - x);
-                if (d < bestD) {
-                    bestD = d;
+                if (d < bd) {
+                    bd = d;
                     best = i;
                 }
             }
             return best;
         }
 
-        private void applyTouchGain(float y, boolean finished) {
-            if (draggingBand < 0 || draggingBand >= 10) {
+        private void apply(float y, boolean finished) {
+            if (drag < 0 || drag >= 10) {
                 return;
             }
-            float slMidY = (sliderTop + sliderBottom) * 0.5f;
-            float slHalf = Math.max(4f, (sliderBottom - sliderTop) * 0.5f);
-            float norm = (slMidY - y) / slHalf;
-            float db = VeloAudioDsp.clampGain(norm * 15f);
-            if (Math.abs(baseGains[draggingBand] - db) > 0.01f || finished) {
-                baseGains[draggingBand] = db;
+            float db = VeloAudioDsp.clampGain((zeroY - y) / half * 15f);
+            db = Math.round(db * 2f) / 2f;
+            if (Math.abs(base[drag] - db) > 0.01f || finished) {
+                base[drag] = db;
+                toBase[drag] = db;
+                fromBase[drag] = db;
+                invalidate();
                 if (listener != null) {
-                    listener.onBandChanged(draggingBand, db, finished);
+                    listener.onBandChanged(drag, db, finished);
                 }
             }
         }

@@ -409,7 +409,7 @@ public final class VeloConfig {
     public static final int SPEECH_VOICE_MALE = 1;
     public static final int SPEECH_VOICE_SYSTEM = 2;
     public static final String[] SPEECH_VOICE_LABELS = {
-            "Gemini: Nữ miền Bắc", "Gemini: Nam miền Bắc", "Google TTS (miễn phí)"
+            "Giọng nữ", "Giọng nam", "Giọng Google"
     };
 
     public static int getSpeechVoice(Context ctx) {
