@@ -6740,6 +6740,29 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         return pageDownloads;
     }
 
+    /**
+     * 1.2.6: "Tải hình ảnh xuống" from the long-press menu. Images go through the regular file downloader
+     * (http/https), the data: saver or the blob: page reader, never through the video downloader, so the
+     * file keeps its real format (.jpg/.png/.webp/.gif/.avif…), checked again from the response.
+     */
+    void downloadImageFromPage(String imageUrl) {
+        if (TextUtils.isEmpty(imageUrl)) {
+            return;
+        }
+        BrowserTab tab = activeTab();
+        WebView wv = tab != null ? tab.webView : null;
+        String ua = null;
+        if (wv != null) {
+            try {
+                ua = wv.getSettings().getUserAgentString();
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "image ua", e);
+            }
+        }
+        String referer = tab != null ? tab.url : null;
+        pageDownloads().start(wv, imageUrl, ua, null, null, -1L, referer);
+    }
+
     /** Saves a data: URL download (kept for callers outside the browser screen). */
     public static void saveDataUriDownload(Context ctx, String dataUri, String suggestedName, boolean incognito) {
         PageDownloads.saveDataUri(ctx, dataUri, suggestedName, incognito);

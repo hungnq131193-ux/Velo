@@ -145,15 +145,16 @@ final class PageDownloads {
         String base = (suggestedName != null && !suggestedName.trim().isEmpty())
                 ? suggestedName.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "_")
                 : ("velo_download_" + (System.currentTimeMillis() % 100000));
-        if (!base.toLowerCase(java.util.Locale.ROOT).endsWith(decoded.extension)) {
-            base = base + decoded.extension;
-        }
+        // 1.2.6: the bytes and the declared type decide the extension (blobs are often typed
+        // application/octet-stream, and a "file.bin" guess must not stay .bin or become "file.bin.png")
+        base = dataFileName(base, decoded.mimeType, decoded.bytes);
+        String mime = VeloFileType.mimeOr(base, decoded.mimeType);
         try {
             String savedUriStr;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.Downloads.DISPLAY_NAME, base);
-                cv.put(MediaStore.Downloads.MIME_TYPE, decoded.mimeType);
+                cv.put(MediaStore.Downloads.MIME_TYPE, mime);
                 cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                 Uri outUri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                 if (outUri != null) {
@@ -171,7 +172,7 @@ final class PageDownloads {
             }
             long ts = System.currentTimeMillis();
             new BrowserStorage(ctx.getFilesDir()).recordDownload(
-                    new BrowserStorage.DownloadItem(base, "data:" + decoded.mimeType,
+                    new BrowserStorage.DownloadItem(base, "data:" + mime,
                             ts, -1L, decoded.bytes.length, savedUriStr),
                     incognito);
             VeloDownloadNotifier.notifyCompleted(ctx, VeloDownloadNotifier.notifIdForTask(ts),
@@ -181,6 +182,18 @@ final class PageDownloads {
             VeloLog.e(TAG, "Failed saving data/blob download", e);
             toast(ctx, "Không thể lưu tệp xuống", false);
         }
+    }
+
+    /** Final name of a data:/blob: save: type from the first bytes, then the declared MIME type. */
+    static String dataFileName(String base, String declaredMime, byte[] bytes) {
+        String declared = "text/plain".equals(declaredMime) ? null : declaredMime;
+        String name = VeloFileType.fixName(base, declared,
+                VeloFileType.sniff(bytes, bytes != null ? bytes.length : 0));
+        if (VeloFileType.extOf(name) == null) {
+            String ext = VeloFileType.extForMime(declaredMime);
+            name = name + (ext != null ? ext : ".bin");
+        }
+        return name;
     }
 
     private static File writeAppDownloadFile(Context ctx, String fileName, byte[] bytes) throws IOException {

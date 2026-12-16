@@ -293,7 +293,9 @@ public final class VeloVideoSniffer {
         if (mediaUrl != null) {
             String lower = mediaUrl.toLowerCase(Locale.ROOT);
             String path = stripQueryAndFragment(lower);
-            for (String candidate : new String[]{".m3u8", ".mp4", ".webm", ".mkv", ".m4v", ".mov", ".mpd"}) {
+            for (String candidate : new String[]{".m3u8", ".mp4", ".webm", ".mkv", ".m4v", ".mov", ".mpd",
+                    ".m4a", ".mp3", ".aac", ".ogg", ".opus", ".flac", ".wav", ".3gp", ".ts", ".flv", ".avi",
+                    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"}) {
                 if (path.endsWith(candidate)) {
                     ext = candidate;
                     break;

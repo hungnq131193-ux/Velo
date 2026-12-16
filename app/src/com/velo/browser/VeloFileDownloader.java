@@ -82,10 +82,10 @@ public final class VeloFileDownloader {
                     status.completedSegments = 100;
                     status.localUri = r.uri;
                     status.running = false;
-                    storage.updateDownloadCompletion(ts, guessedName, r.bytes, r.uri, incognito);
-                    VeloDownloadNotifier.notifyCompleted(appCtx, notifId, guessedName, r.bytes, incognito);
-                    VeloLog.i(TAG, "done " + r.bytes + " bytes -> " + r.uri);
-                    final String name = guessedName;
+                    storage.updateDownloadCompletion(ts, guessedName, r.name, r.bytes, r.uri, incognito);
+                    VeloDownloadNotifier.notifyCompleted(appCtx, notifId, r.name, r.bytes, incognito);
+                    VeloLog.i(TAG, "done " + r.bytes + " bytes -> " + r.uri + " as " + r.name);
+                    final String name = r.name;
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
@@ -120,11 +120,51 @@ public final class VeloFileDownloader {
     static final class Result {
         final long bytes;
         final String uri;
+        String name;
 
         Result(long bytes, String uri) {
             this.bytes = bytes;
             this.uri = uri;
         }
+    }
+
+    /** First bytes of the body without consuming them (the stream must support mark). */
+    static byte[] peek(InputStream in, int want) throws IOException {
+        in.mark(want + 1);
+        byte[] buf = new byte[want];
+        int n = 0;
+        try {
+            while (n < want) {
+                int r = in.read(buf, n, want - n);
+                if (r < 0) break;
+                n += r;
+            }
+        } finally {
+            in.reset();
+        }
+        if (n == want) return buf;
+        byte[] out = new byte[n];
+        System.arraycopy(buf, 0, out, 0, n);
+        return out;
+    }
+
+    /**
+     * 1.2.6: the saved name follows what the server really sent: the response's own Content-Disposition
+     * (after redirects), then the type proven by the first bytes, then the Content-Type header.
+     */
+    static String finalName(String guessed, String finalUrl, String headerDisposition, String headerType,
+                            byte[] head) {
+        String name = guessed;
+        if (headerDisposition != null && headerDisposition.toLowerCase(Locale.ROOT).contains("filename")) {
+            try {
+                name = sanitizeName(URLUtil.guessFileName(finalUrl, headerDisposition,
+                        VeloFileType.cleanMime(headerType)));
+            } catch (RuntimeException e) {
+                name = guessed;
+            }
+        }
+        return sanitizeName(VeloFileType.fixName(name, headerType,
+                VeloFileType.sniff(head, head != null ? head.length : 0)));
     }
 
     static final class HttpError extends IOException {
@@ -146,7 +186,12 @@ public final class VeloFileDownloader {
             if (total <= 0L) {
                 total = lengthHint;
             }
-            String mime = pickMime(conn.getContentType(), mimeHint, fileName);
+            InputStream body = new BufferedInputStream(conn.getInputStream(), 65536);
+            String finalUrl = conn.getURL() != null ? conn.getURL().toString() : url;
+            String headerType = conn.getContentType();
+            fileName = finalName(fileName, finalUrl, conn.getHeaderField("Content-Disposition"),
+                    headerType != null ? headerType : mimeHint, peek(body, 1024));
+            String mime = pickMime(headerType, mimeHint, fileName);
             int parts = exactTotal > 0L ? VeloParallelFetch.planParts(exactTotal,
                     conn.getHeaderField("Accept-Ranges"), conn.getHeaderField("Content-Encoding")) : 1;
             OutputStream out;
@@ -161,8 +206,10 @@ public final class VeloFileDownloader {
                 pendingUri = appCtx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
             }
             if (parts > 1) {
-                return downloadParallel(appCtx, conn, url, ua, referer, cookie, fileName, exactTotal, parts,
-                        pendingUri, notifId, status, incognito);
+                Result pr = downloadParallel(appCtx, conn, body, url, ua, referer, cookie, fileName, exactTotal,
+                        parts, pendingUri, notifId, status, incognito);
+                pr.name = fileName;
+                return pr;
             }
             if (pendingUri != null) {
                 out = appCtx.getContentResolver().openOutputStream(pendingUri);
@@ -184,7 +231,7 @@ public final class VeloFileDownloader {
             long written = 0L;
             boolean ok = false;
             try {
-                InputStream in = new BufferedInputStream(conn.getInputStream(), 65536);
+                InputStream in = body;
                 try {
                     byte[] buf = new byte[65536];
                     long lastEmit = 0L;
@@ -234,16 +281,21 @@ public final class VeloFileDownloader {
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(0));
                 appCtx.getContentResolver().update(pendingUri, done, null, null);
-                return new Result(written, pendingUri.toString());
+                Result r = new Result(written, pendingUri.toString());
+                r.name = fileName;
+                return r;
             }
-            return new Result(written, plainFile.getAbsolutePath());
+            Result r = new Result(written, plainFile.getAbsolutePath());
+            r.name = plainFile.getName();
+            return r;
         } finally {
             conn.disconnect();
         }
     }
 
     /** Several connections writing at their own offsets (see {@link VeloParallelFetch}). */
-    private static Result downloadParallel(final Context appCtx, final HttpURLConnection conn, String url,
+    private static Result downloadParallel(final Context appCtx, final HttpURLConnection conn,
+                                           final InputStream body, String url,
                                            final String ua, final String referer, String cookie,
                                            final String fileName, final long total, int parts, Uri pendingUri,
                                            final int notifId, final VeloHlsDownloader.TaskStatus status,
@@ -281,7 +333,7 @@ public final class VeloFileDownloader {
         long written;
         try {
             VeloLog.i(TAG, "parallel " + parts + " parts, " + total + " bytes");
-            written = VeloParallelFetch.run(ch, new BufferedInputStream(conn.getInputStream(), 65536), total, parts,
+            written = VeloParallelFetch.run(ch, body, total, parts,
                     new VeloParallelFetch.RangeOpener() {
                         @Override
                         public InputStream openRange(long start, long end) throws IOException {
@@ -339,7 +391,9 @@ public final class VeloFileDownloader {
             appCtx.getContentResolver().update(pendingUri, done, null, null);
             return new Result(written, pendingUri.toString());
         }
-        return new Result(written, plainFile.getAbsolutePath());
+        Result r = new Result(written, plainFile.getAbsolutePath());
+        r.name = plainFile.getName();
+        return r;
     }
 
     /** A stalled part reconnects after this long (it resumes from its last byte). */
@@ -430,6 +484,10 @@ public final class VeloFileDownloader {
     }
 
     static String pickMime(String header, String hint, String fileName) {
+        String byName = VeloFileType.mimeForName(fileName);
+        if (byName != null) {
+            return byName;
+        }
         String m = header;
         if (m != null) {
             int semi = m.indexOf(';');

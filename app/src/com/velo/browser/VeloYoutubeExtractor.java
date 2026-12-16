@@ -1486,20 +1486,20 @@ public final class VeloYoutubeExtractor {
                             progressBytes, -1L, appCtx, notifId, fileName, status,
                             "Đang tải video", incognito, MAX_PARALLEL_CONNECTIONS);
                     long finalBytes = tmp.length();
-                    String lower = fileName.toLowerCase(Locale.ROOT);
-                    String mime = lower.endsWith(".webm") ? "video/webm"
-                            : (lower.endsWith(".mkv") ? "video/x-matroska" : "video/mp4");
-                    String savedUri = saveFileToDownloads(appCtx, tmp, fileName, mime);
+                    // 1.2.6: the bytes decide the extension (an image / audio / webm link is not saved as .mp4)
+                    final String savedName = VeloFileType.fixNameForFile(fileName, tmp);
+                    String mime = VeloFileType.mimeOr(savedName, "video/mp4");
+                    String savedUri = saveFileToDownloads(appCtx, tmp, savedName, mime);
                     status.downloadedBytes = finalBytes;
                     status.completedSegments = 100;
                     status.localUri = savedUri;
                     status.running = false;
-                    storage.updateDownloadCompletion(ts, fileName, finalBytes, savedUri, incognito);
-                    VeloDownloadNotifier.notifyCompleted(appCtx, notifId, fileName, finalBytes, incognito);
+                    storage.updateDownloadCompletion(ts, fileName, savedName, finalBytes, savedUri, incognito);
+                    VeloDownloadNotifier.notifyCompleted(appCtx, notifId, savedName, finalBytes, incognito);
                     ui.post(new Runnable() {
                         @Override
                         public void run() {
-                            Toast.makeText(appCtx, "Đã tải xong: " + fileName, Toast.LENGTH_SHORT).show();
+                            Toast.makeText(appCtx, "Đã tải xong: " + savedName, Toast.LENGTH_SHORT).show();
                         }
                     });
                 } catch (DisguisedHlsException hls) {
@@ -1626,18 +1626,23 @@ public final class VeloYoutubeExtractor {
             }
 
             long finalBytes = readyFile.length();
-            String mime = opt.audioOnly ? "audio/mp4" : "video/mp4";
-            String savedUri = saveFileToDownloads(appCtx, readyFile, fileName, mime);
+            // 1.2.6: an audio-only WebM/Opus stream is saved as .webm/.opus, not as .m4a
+            final String savedName = VeloFileType.fixNameForFile(fileName, readyFile);
+            String mime = VeloFileType.mimeOr(savedName, opt.audioOnly ? "audio/mp4" : "video/mp4");
+            if (opt.audioOnly && "video/webm".equals(mime)) {
+                mime = "audio/webm";
+            }
+            String savedUri = saveFileToDownloads(appCtx, readyFile, savedName, mime);
             status.downloadedBytes = finalBytes;
             status.completedSegments = 100;
             status.localUri = savedUri;
             status.running = false;
-            storage.updateDownloadCompletion(ts, fileName, finalBytes, savedUri, incognito);
-            VeloDownloadNotifier.notifyCompleted(appCtx, notifId, fileName, finalBytes, incognito);
+            storage.updateDownloadCompletion(ts, fileName, savedName, finalBytes, savedUri, incognito);
+            VeloDownloadNotifier.notifyCompleted(appCtx, notifId, savedName, finalBytes, incognito);
             ui.post(new Runnable() {
                 @Override
                 public void run() {
-                    Toast.makeText(appCtx, "Đã tải xong: " + fileName, Toast.LENGTH_SHORT).show();
+                    Toast.makeText(appCtx, "Đã tải xong: " + savedName, Toast.LENGTH_SHORT).show();
                 }
             });
         } catch (IOException | RuntimeException e) {

@@ -392,7 +392,7 @@ public final class VeloSheets {
                 @Override
                 public void onClick(View v) {
                     d.dismiss();
-                    VeloCinemaPlayerActivity.triggerDownload(act, extra, targetUrl, null, "velo_image", incognito);
+                    downloadImage(act, extra, incognito);
                 }
             }));
         }
@@ -406,6 +406,29 @@ public final class VeloSheets {
         }));
 
         showSheet(d, sheet);
+    }
+
+    /** 1.2.6: an image is saved as an image (its own format), never through the video downloader. */
+    static void downloadImage(Activity act, String imageUrl, boolean incognito) {
+        if (act instanceof VeloBrowserActivity) {
+            ((VeloBrowserActivity) act).downloadImageFromPage(imageUrl);
+            return;
+        }
+        if (imageUrl.regionMatches(true, 0, "data:", 0, 5)) {
+            PageDownloads.saveDataUri(act, imageUrl, "velo_image", incognito);
+            return;
+        }
+        if (imageUrl.startsWith("https://") || imageUrl.startsWith("http://")) {
+            String cookie = null;
+            if (!incognito) {
+                try {
+                    cookie = CookieManager.getInstance().getCookie(imageUrl);
+                } catch (RuntimeException e) {
+                    cookie = null;
+                }
+            }
+            VeloFileDownloader.start(act, imageUrl, null, null, cookie, null, null, -1L, incognito);
+        }
     }
 
     public static void resolveLinkHrefThenShowMenu(final Activity act, final WebView wv,
