@@ -2254,6 +2254,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
 
                 @Override
+                public boolean keepTopBar() {
+                    return VeloConfig.getToolbarLayout(VeloBrowserActivity.this) == VeloConfig.LAYOUT_SPLIT
+                            && bottomNavToolbar != null && bottomNavToolbar.getParent() == mainBarsColumn
+                            && bottomNavToolbar.getVisibility() == View.VISIBLE;
+                }
+
+                @Override
                 public LinearLayout topBar() {
                     return topToolbar;
                 }
@@ -3613,7 +3620,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 readingIsland.setAlpha(0f);
                 readingIsland.setScaleX(0.7f);
                 readingIsland.setScaleY(0.7f);
-                VeloMotion.animate(readingIsland, d, VeloMotion.EMPHASIZED, false).alpha(1f).scaleX(1f).scaleY(1f).start();
+                // 1.2.5: comes up while the bars slide away; a short head start for the bars keeps the two apart
+                VeloMotion.animate(readingIsland, d, VeloMotion.EMPHASIZED, false)
+                        .setStartDelay(barsAutoHiddenForIsland ? d / 3 : 0L)
+                        .alpha(1f).scaleX(1f).scaleY(1f).start();
             }
         }
     }
@@ -3820,6 +3830,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     && !isTouchOnView(mediaIslandDeck, ev) && !isTouchOnView(readingIsland, ev)) {
                 dropMediaIslandDeck();
             }
+        }
+        if (ev != null) {
+            barsHider().onTouch(ev.getActionMasked()); // 1.2.5: the page box never shrinks under a finger
         }
         if (ev != null && toolbarSwipe().onTouch(ev)) {
             return true;
@@ -5599,6 +5612,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             public void onPageFinished(WebView view, String url) {
                 tab.loading = false;
                 endCacheFirst(tab);
+                if (tab == activeTab()) {
+                    barsHider().pageSettled(); // 1.2.5: page box sized while the page is still
+                }
                 if (tab.isNtp()) {
                     if (tab == activeTab()) {
                         VeloMotion.progressHideNow(loadProgressBar);

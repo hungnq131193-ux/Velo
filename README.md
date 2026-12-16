@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XDPER DSP — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.4-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.5-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~2.35_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,7 +11,7 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **2,35 MB**, được viết b
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.2.4` (`versionCode = 10204`) |
+| **Phiên bản hiện tại** | `1.2.5` (`versionCode = 10205`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
 | **Dung lượng APK** | ~2,35 MB (128 module Java thuần + bộ lọc ~104.400 quy tắc chặn quảng cáo nén sẵn) |
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.2.4](#điểm-mới-nổi-bật-trên-bản-v124)
+1. [Điểm mới nổi bật trên bản v1.2.5](#điểm-mới-nổi-bật-trên-bản-v125)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,7 +42,12 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.2.4
+## Điểm mới nổi bật trên bản v1.2.5
+
+- **Ẩn/hiện thanh khi cuộn mượt, không giật:** trang không còn bị đổi kích thước giữa lúc cuộn; thanh chỉ trượt đi và Magic Capsule hiện lên cùng lúc.
+- **Bố cục tách đôi:** thanh địa chỉ ở trên đứng yên, chỉ thanh công cụ dưới ẩn khi cuộn.
+
+### Từ bản v1.2.4
 
 - **Đăng nhập bằng cửa sổ bật lên hoạt động:** cửa sổ do trang mở là một tab thật, trang gốc vẫn nhận kết quả đăng nhập / thanh toán; `window.close()` đóng tab và quay về trang gốc.
 - **Camera, micro, vị trí theo từng trang** (họp video, quét QR, eKYC, bản đồ) và **hộp đăng nhập HTTP** cho router / trang nội bộ.
@@ -113,7 +118,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.4-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.5-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -137,7 +142,7 @@ python3 -B build_velo_apk.py
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.2.4-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.2.5-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).
