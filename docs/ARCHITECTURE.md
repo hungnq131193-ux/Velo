@@ -126,6 +126,22 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - Khung con báo `claim` khi chính nó đang tua (`onFrameMedia` kind `claim` → `jsSeekClaimed`) để Velo không tua thêm bằng phím mũi tên.
 - Test: `Velo119FeaturesTest`.
 
+## Tương thích trang web và an toàn trợ lý (1.2.4)
+
+| Module | Vai trò |
+|---|---|
+| `VeloBrowserActivity.onCreateWindow` / `resolvePendingPopup` | Cửa sổ `window.open()` nhận WebView của một `BrowserTab` chưa vào danh sách tab (`popupPending`), nhờ đó giữ `window.opener`. Địa chỉ thật đầu tiên đi qua `shouldAllowPopupWindow` như cũ: bị chặn thì `dropPendingPopup`, được phép thì tab vào danh sách và lên trước (`popupFresh` chặn lần tải lại thừa). Không điều hướng trong 20 giây thì giải phóng. `onCloseWindow` đóng tab do script mở. |
+| `withAndroidPermissions` | Hỏi quyền Android (camera, micro, vị trí) rồi mới trả lời trang; một yêu cầu tại một thời điểm. Trang được hỏi riêng (`grantedMediaSites`, chỉ giữ trong bộ nhớ). |
+| `showHttpAuthDialog` | HTTP Basic/Digest: tài khoản chỉ đưa cho WebView, không lưu; mọi lối thoát đều trả lời `HttpAuthHandler`. |
+| `VeloDesktopMode.desktopUaFor` | UA máy tính theo phiên bản thật của WebView, khớp client hints. |
+| `VeloXhrRelay.SHIM_JS` | Chỉ chuyển tiếp XHR khi trang không tự đặt `X-Requested-With` (WebView giữ nguyên giá trị trang đặt, chỉ thêm tên gói khi thiếu header). |
+| `VeloAssistantActivity.confirmCall(…, auto)` | `auto` chỉ đúng khi người dùng đọc số hoặc tên khớp đúng (`VeloAssistantPhone.isSureMatch`); hành động `[[velo:call|…]]` của Gemini luôn `auto = false`. |
+| `VeloAssistantPhone.sendSms(…, token)` | Mỗi phần tin nhắn có `PendingIntent` kết quả; `smsSentReceiver` (không xuất ra ngoài) gom đủ rồi mới báo đã gửi. |
+| `VeloAssistantHands.matches` | So tên chính xác (bỏ dấu), không so tiền tố. |
+| `VeloBookmarkBackup` | Xuất / đọc tệp dấu trang Netscape, hàm thuần; khi nhập chỉ nhận http(s), giới hạn 8 MB / 10.000 mục. |
+
+- Test: `Velo124FeaturesTest`.
+
 ## Quy tắc khi thêm tính năng
 
 1. Tính năng mới là một lớp riêng với `Host` nhỏ; `VeloBrowserActivity` chỉ tạo và gọi nó.

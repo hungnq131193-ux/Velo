@@ -44,7 +44,7 @@ public final class ShieldsMatcher {
             "fbclid", "gclid", "dclid", "msclkid", "twclid", "yclid", "mc_eid", "igshid",
             "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id",
             "_hsenc", "_hsmi", "mkt_tok", "vero_id", "oly_anon_id", "oly_enc_id", "rb_clickid",
-            "s_kwcid", "spm", "scm", "_gl", "yclid", "ttclid"
+            "s_kwcid", "_gl", "ttclid"
     ));
 
     private static final Set<String> TWO_PART_TLDS = new HashSet<String>(Arrays.asList(

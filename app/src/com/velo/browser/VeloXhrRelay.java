@@ -40,8 +40,9 @@ import javax.net.ssl.X509TrustManager;
 /**
  * Keeps the page's own {@code X-Requested-With} value on same-origin XHRs.
  *
- * <p>Android WebView stamps the app package name ({@code X-Requested-With: com.velo.browser}) on
- * requests, replacing the value a page sets on its XHR ({@code XMLHttpRequest}). The opt-out
+ * <p>Android WebView stamps the app package name ({@code X-Requested-With: com.velo.browser}) on every
+ * request that does not carry the header already (a value the page sets on its XHR is kept; since 1.2.4
+ * such XHRs are no longer relayed). The opt-out
  * ({@code setRequestedWithHeaderOriginAllowList}) became a no-op when Chromium ended the removal trial, so
  * sites that check the header (anti-bot readers, Laravel/Rails "is ajax" checks) reject Velo, e.g. a novel
  * reader answering "Lỗi không xác định ... mã báo lỗi:4005".
@@ -101,7 +102,9 @@ public final class VeloXhrRelay {
             + "else if(typeof URLSearchParams!=='undefined'&&b instanceof URLSearchParams){body=b.toString();"
             + "ct='application/x-www-form-urlencoded;charset=UTF-8';}"
             + "else{ok=false;}"
-            + "if(ok&&(body===null||body.length<=" + MAX_BODY_CHARS + ")){"
+            // 1.2.4: a value the page set itself is kept by WebView (it only adds the package name when the
+            // header is absent), so those XHRs stay on the fast WebView path; only header-less ones relay.
+            + "if(ok&&st.x===null&&(body===null||body.length<=" + MAX_BODY_CHARS + ")){"
             + "var id=B.put(st.m,u.href.split('#')[0],body===null?'':body,body!==null,st.x===null?'':st.x,ct,location.href);"
             + "if(id)S.call(this,'" + ID_HEADER + "',id);}}}}catch(e){}"
             + "return D.apply(this,arguments);};"

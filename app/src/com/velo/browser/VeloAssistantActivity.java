@@ -228,6 +228,7 @@ public final class VeloAssistantActivity extends Activity {
         buildUi();
         setContentView(root);
         ear = new VeloAssistantEar(this, earCallback);
+        registerSmsReceiver();
         invoked = in != null && (Intent.ACTION_ASSIST.equals(in.getAction()) || ACTION_VOICE.equals(in.getAction())
                 || Intent.ACTION_VOICE_COMMAND.equals(in.getAction()));
         if (page == null && invoked && saved == null) {
@@ -339,6 +340,14 @@ public final class VeloAssistantActivity extends Activity {
             speech = null;
         }
         main.removeCallbacksAndMessages(null);
+        if (smsReceiverOn) {
+            smsReceiverOn = false;
+            try {
+                unregisterReceiver(smsSentReceiver);
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "sms receiver off", e);
+            }
+        }
         super.onDestroy();
     }
 
@@ -1720,7 +1729,7 @@ public final class VeloAssistantActivity extends Activity {
             }
             case VeloAssistantCommands.CALL:
                 if (cmd_number(c) != null) {
-                    confirmCall(c.arg, cmd_number(c));
+                    confirmCall(c.arg, cmd_number(c), true); // the user said the number
                 } else {
                     resolveContact(c.arg, false, null);
                 }
@@ -1968,6 +1977,65 @@ public final class VeloAssistantActivity extends Activity {
 
     // ------------------------------------------------------------------ calls, messages, questions back
 
+    // ---- 1.2.4: result of an SMS the assistant sent (the phone reports each part)
+
+    private interface SmsDone {
+        void onDone(int outcome, int errorCode);
+    }
+
+    private static final class SmsWait {
+        int left;
+        int error;
+        boolean failed;
+        final SmsDone done;
+
+        SmsWait(int parts, SmsDone done) {
+            this.left = parts;
+            this.done = done;
+        }
+    }
+
+    private int smsToken = (int) (android.os.SystemClock.elapsedRealtime() & 0x3FFF);
+    private final java.util.Map<Integer, SmsWait> smsWaits = new java.util.HashMap<Integer, SmsWait>();
+    private boolean smsReceiverOn;
+    private final android.content.BroadcastReceiver smsSentReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) {
+                return;
+            }
+            int token = intent.getIntExtra(VeloAssistantPhone.EXTRA_SMS_TOKEN, -1);
+            SmsWait w = smsWaits.get(token);
+            if (w == null) {
+                return;
+            }
+            int code = getResultCode();
+            if (code != RESULT_OK) {
+                w.failed = true;
+                w.error = code;
+            }
+            w.left--;
+            if (w.left <= 0) {
+                smsWaits.remove(token);
+                w.done.onDone(w.failed ? VeloAssistantPhone.SMS_FAILED : VeloAssistantPhone.SMS_OK, w.error);
+            }
+        }
+    };
+
+    private void registerSmsReceiver() {
+        android.content.IntentFilter f = new android.content.IntentFilter(VeloAssistantPhone.ACTION_SMS_SENT);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(smsSentReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(smsSentReceiver, f);
+            }
+            smsReceiverOn = true;
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "sms receiver", e);
+        }
+    }
+
     /** An open question ("Gửi nhé?", "Gọi ai?", "Nhắn gì?"); the next thing said or typed answers it. */
     private final class Pending {
         static final int OTHER = -100;
@@ -2066,6 +2134,11 @@ public final class VeloAssistantActivity extends Activity {
 
     /** Finds {@code name} in the contacts, then calls / drafts the message (asks which one when several match). */
     private void resolveContact(final String name, final boolean sms, final String body) {
+        resolveContact(name, sms, body, true);
+    }
+
+    /** {@code autoDial} false: the request did not come from the user's own words (a Gemini action line). */
+    private void resolveContact(final String name, final boolean sms, final String body, final boolean autoDial) {
         if (name == null || name.trim().isEmpty()) {
             answerLocal(sms ? "Bạn muốn nhắn tin cho ai?" : "Bạn muốn gọi cho ai?");
             return;
@@ -2073,7 +2146,7 @@ public final class VeloAssistantActivity extends Activity {
         if (needPermissions(new Runnable() {
             @Override
             public void run() {
-                resolveContact(name, sms, body);
+                resolveContact(name, sms, body, autoDial);
             }
         }, sms ? new String[]{Manifest.permission.READ_CONTACTS, Manifest.permission.SEND_SMS}
                 : new String[]{Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE})) {
@@ -2110,7 +2183,8 @@ public final class VeloAssistantActivity extends Activity {
                             if (sms) {
                                 smsDraft(c.name, c.number, body);
                             } else {
-                                confirmCall(c.name, c.number);
+                                // 1.2.4: only a name that matches the contact exactly starts the countdown
+                                confirmCall(c.name, c.number, autoDial && VeloAssistantPhone.isSureMatch(c.score));
                             }
                         } else {
                             chooseContact(found, sms, body);
@@ -2161,7 +2235,7 @@ public final class VeloAssistantActivity extends Activity {
                 if (sms) {
                     smsDraft(c.name, c.number, body);
                 } else {
-                    confirmCall(c.name, c.number);
+                    confirmCall(c.name, c.number, true); // picked by the user from the list
                 }
             }
         };
@@ -2178,12 +2252,16 @@ public final class VeloAssistantActivity extends Activity {
         askBack(say.toString());
     }
 
-    /** Call card: name, number, a 3-second light bar, "Gọi ngay" / "Hủy"; the call starts when the bar ends. */
-    private void confirmCall(final String name, final String number) {
+    /**
+     * Call card: name, number, "Gọi ngay" / "Hủy". {@code auto}: a 3-second light bar, then the call starts
+     * (the user said this number or exactly this contact). Otherwise (1.2.4: the name only resembles a
+     * contact, or Gemini asked for the call) nothing is dialled until the user taps or says "gọi đi".
+     */
+    private void confirmCall(final String name, final String number, final boolean auto) {
         if (needPermissions(new Runnable() {
             @Override
             public void run() {
-                confirmCall(name, number);
+                confirmCall(name, number, auto);
             }
         }, Manifest.permission.CALL_PHONE)) {
             return;
@@ -2262,6 +2340,12 @@ public final class VeloAssistantActivity extends Activity {
         p.no = cancelCall;
         p.onDismiss = cancelCall;
         pending = p;
+        if (!auto) {
+            bar.setVisibility(View.GONE);
+            m.card("Gọi " + who + "? Bấm Gọi ngay (hoặc nói \"gọi đi\").", card);
+            askBack("Gọi " + who + " nhé?");
+            return;
+        }
         m.card("Gọi " + who + " sau 3 giây…", card);
         bar.setPivotX(0f);
         bar.animate().scaleX(0f).setDuration(CALL_COUNTDOWN_MS).setInterpolator(new android.view.animation.LinearInterpolator()).start();
@@ -2330,13 +2414,46 @@ public final class VeloAssistantActivity extends Activity {
                     pending = null;
                 }
                 setChildrenEnabled(card, false);
-                if (VeloAssistantPhone.sendSms(VeloAssistantActivity.this, number, msgText)) {
-                    m.text.setText("Đã gửi tin nhắn cho " + (name != null ? name : number) + ".");
+                final int token = ++smsToken;
+                int parts = VeloAssistantPhone.sendSms(VeloAssistantActivity.this, number, msgText, token);
+                if (parts > 0) {
+                    // 1.2.4: "Đã gửi" only once the phone reports every part as sent
+                    final String to = name != null ? name : number;
+                    m.text.setText("Đang gửi tin nhắn cho " + to + "…");
                     card.setAlpha(0.7f);
                     setIdle(null);
-                    if (lastVoice && VeloAssistant.isAutoSpeak(VeloAssistantActivity.this)) {
-                        speak("Đã gửi.");
-                    }
+                    final SmsWait wait = new SmsWait(parts, new SmsDone() {
+                        @Override
+                        public void onDone(int outcome, int errorCode) {
+                            if (isFinishing()) {
+                                return;
+                            }
+                            if (outcome == VeloAssistantPhone.SMS_OK) {
+                                m.text.setText("Đã gửi tin nhắn cho " + to + ".");
+                                if (lastVoice && VeloAssistant.isAutoSpeak(VeloAssistantActivity.this)) {
+                                    speak("Đã gửi.");
+                                }
+                            } else if (outcome == VeloAssistantPhone.SMS_FAILED) {
+                                m.text.setText("Tin nhắn cho " + to + " chưa gửi được: "
+                                        + VeloAssistantPhone.smsErrorLabel(errorCode) + ".");
+                                if (lastVoice && VeloAssistant.isAutoSpeak(VeloAssistantActivity.this)) {
+                                    speak("Tin nhắn chưa gửi được.");
+                                }
+                            } else {
+                                m.text.setText("Máy chưa xác nhận tin nhắn cho " + to
+                                        + " đã gửi. Bạn kiểm tra lại trong ứng dụng Tin nhắn nhé.");
+                            }
+                        }
+                    });
+                    smsWaits.put(token, wait);
+                    main.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (smsWaits.remove(token) != null) {
+                                wait.done.onDone(VeloAssistantPhone.SMS_UNKNOWN, 0);
+                            }
+                        }
+                    }, VeloAssistantPhone.SMS_RESULT_TIMEOUT_MS);
                 } else if (VeloAssistantPhone.composeSms(VeloAssistantActivity.this, number, msgText)) {
                     m.text.setText("Mình đã mở Tin nhắn với nội dung soạn sẵn, bạn bấm Gửi nhé.");
                     closeSoon();
@@ -2643,10 +2760,12 @@ public final class VeloAssistantActivity extends Activity {
         String extra = a[2];
         if ("call".equals(type)) {
             String num = VeloAssistantCommands.phoneNumber(VeloAssistantCommands.fold(arg));
+            // 1.2.4: a call Gemini asks for (its answer may be built from web pages) never dials by
+            // itself: the card waits for "Gọi ngay" / "gọi đi".
             if (num != null) {
-                confirmCall(arg, num);
+                confirmCall(arg, num, false);
             } else {
-                resolveContact(arg, false, null);
+                resolveContact(arg, false, null, false);
             }
         } else if ("sms".equals(type)) {
             String num = VeloAssistantCommands.phoneNumber(VeloAssistantCommands.fold(arg));

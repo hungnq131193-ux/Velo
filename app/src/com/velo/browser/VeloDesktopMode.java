@@ -15,6 +15,15 @@ public final class VeloDesktopMode {
     public static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
 
+    /**
+     * 1.2.4: the desktop UA carries the installed WebView's real major version. A fixed "Chrome/134" next
+     * to client hints of the real engine is a mismatch that bot checks treat as a forged browser.
+     */
+    public static String desktopUaFor(String mobileUa) {
+        return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"
+                + UrlClassifier.chromeMajor(mobileUa) + ".0.0.0 Safari/537.36";
+    }
+
     /** Desktop layout width. */
     public static final int DESKTOP_VIEWPORT_WIDTH = 1024;
 
@@ -28,7 +37,7 @@ public final class VeloDesktopMode {
 
     public static void applyUserAgent(WebView wv, String mobileUa, boolean desktop, int screenWidthPx) {
         WebSettings s = wv.getSettings();
-        s.setUserAgentString(desktop ? DESKTOP_UA : mobileUa);
+        s.setUserAgentString(desktop ? desktopUaFor(mobileUa) : mobileUa);
         VeloWebViewCompat.applyBrowserIdentity(wv, mobileUa, desktop);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);

@@ -270,12 +270,18 @@ public final class VeloAssistantHands extends AccessibilityService {
         return d == null ? "" : d.toString();
     }
 
-    /** Word-boundary prefix match on the accent-free name, with and without "nhóm". */
+    /**
+     * The row shows exactly the name asked for (accent-free, with and without "nhóm").
+     * 1.2.4: no prefix matching any more ("Lan" must not pick "Lan Anh" and send there): a row counts only
+     * when its whole name equals the request; a description such as "Honor Việt Nam, 3 tin mới" is cut at
+     * its first separator. When no row is exact Velo leaves the choice to the user.
+     */
     static boolean matches(String who, String shown) {
         if (who == null || shown == null) {
             return false;
         }
-        String s = VeloAssistantCommands.fold(shown).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        String head = shown.split("[,\\n•·|]", 2)[0];
+        String s = VeloAssistantCommands.fold(head).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
         if (s.isEmpty()) {
             return false;
         }
@@ -285,7 +291,7 @@ public final class VeloAssistantHands extends AccessibilityService {
             if (q.length() < 2) {
                 continue;
             }
-            if (s.equals(q) || s.startsWith(q + " ")) {
+            if (s.equals(q)) {
                 return true;
             }
         }

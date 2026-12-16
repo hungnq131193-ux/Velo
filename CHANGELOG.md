@@ -1,5 +1,26 @@
 # Changelog
 
+## v1.2.4 (2026-12-16)
+
+**Vào được nhiều trang hơn**
+- **Đăng nhập bằng cửa sổ bật lên hoạt động:** cửa sổ do trang mở (Đăng nhập bằng Google / Facebook, cổng thanh toán) giờ là một tab thật nên trang gốc vẫn nhận được kết quả (`window.opener`); trang gọi `window.close()` thì tab đó tự đóng và quay về trang gốc. Bộ lọc cửa sổ quảng cáo giữ nguyên.
+- **Camera, micro, vị trí cho trang web:** họp video, quét QR, xác thực eKYC, bản đồ định vị. Velo hỏi bạn theo từng trang (nhớ tới khi đóng Velo), rồi Android hỏi quyền ở lần đầu cần tới.
+- **Trang yêu cầu tên đăng nhập / mật khẩu kiểu HTTP** (router, trang nội bộ): hiện hộp đăng nhập thay vì báo lỗi 401. Velo không lưu tài khoản này và cảnh báo khi kết nối không mã hóa.
+- **Chế độ máy tính** khai đúng phiên bản thật của bộ máy WebView (trước ghi cứng một phiên bản cũ, lệch với client hints nên dễ bị coi là trình duyệt giả).
+- **Làm sạch liên kết** không còn bỏ `spm` / `scm` (tham số của chính Lazada, AliExpress).
+
+**Nhanh hơn**
+- Yêu cầu XHR mà trang đã tự đặt `X-Requested-With` đi thẳng qua WebView (HTTP/2, bộ nhớ đệm) thay vì qua luồng chuyển tiếp riêng; chỉ các yêu cầu không có header mới được chuyển tiếp như trước.
+
+**Trợ lý Velo an toàn hơn**
+- **Không tự gọi khi chưa chắc:** chỉ đếm ngược 3 giây khi bạn đọc số hoặc tên khớp đúng một liên hệ. Tên chỉ gần giống, hoặc cuộc gọi do Gemini đề xuất (câu trả lời có thể dựa trên nội dung web), thì Velo chờ bạn bấm **Gọi ngay** hoặc nói "gọi đi".
+- **Tin nhắn SMS báo đúng kết quả:** hiện "Đang gửi…", chỉ báo "Đã gửi" khi máy xác nhận mọi phần của tin đã đi; mất sóng, chế độ máy bay hay nhà mạng từ chối đều được báo rõ.
+- **"Velo tự bấm gửi" chỉ gửi khi tên khớp hoàn toàn:** "Lan" không còn chọn nhầm "Lan Anh"; không thấy đúng tên thì Velo để bạn tự chọn người nhận.
+- **Không gọi trợ lý từ màn hình khóa:** trợ lý gọi điện và nhắn tin được nên máy phải mở khóa trước.
+
+**Dấu trang**
+- **Xuất / Nhập dấu trang** (Cài đặt › Tải xuống & ứng dụng): tệp HTML chuẩn mà các trình duyệt khác đều đọc được, dùng để sao lưu hoặc chuyển trình duyệt. Khi nhập chỉ nhận địa chỉ http/https, bỏ địa chỉ trùng, không ghi đè dấu trang đang có.
+
 ## v1.2.3 (2026-12-15)
 
 **Trợ lý Velo: trình duyệt kiêm trợ lý ảo cá nhân**

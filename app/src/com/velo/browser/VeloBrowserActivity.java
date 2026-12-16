@@ -194,6 +194,20 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         /** Site icon from the page (small, at most 64 px) and the host it belongs to. */
         Bitmap favicon;
         String faviconHost;
+        /**
+         * 1.2.4: this tab's WebView was handed to a page as its window.open() window and has not shown a
+         * real address yet. It joins the tab list once the first address passed the pop-up checks.
+         */
+        boolean popupPending;
+        /** 1.2.4: skip the "empty WebView → load tab.url" step once (the pop-up is already navigating). */
+        boolean popupFresh;
+        /** 1.2.4: opened by a page script: {@code window.close()} may close it and return to its opener. */
+        boolean openedByScript;
+        String popupOpenerId;
+        String popupOpenerUrl;
+        boolean popupGesture;
+        boolean popupTouch;
+        boolean popupBlockOn;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -2149,7 +2163,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
             wv.onResume();
             wv.setVisibility(View.VISIBLE);
-            if (TextUtils.isEmpty(wv.getUrl())) {
+            boolean freshPopup = cur.popupFresh;
+            cur.popupFresh = false;
+            if (!freshPopup && TextUtils.isEmpty(wv.getUrl())) {
                 restoreTabContent(cur, wv);
             }
             uncoverViewportAfterFrame(wv);
@@ -5380,7 +5396,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 VeloVideoBridge.onResourceRequest(view, request, pageUrl);
                 return VeloXhrRelay.maybeRelay(request, pageUrl,
-                        tab.desktopMode ? VeloDesktopMode.DESKTOP_UA : tab.defaultMobileUa);
+                        tab.desktopMode ? VeloDesktopMode.desktopUaFor(tab.defaultMobileUa) : tab.defaultMobileUa);
             }
 
             @Override
@@ -5389,6 +5405,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return false;
                 }
                 String target = request.getUrl().toString();
+                if (tab.popupPending && request.isForMainFrame() && resolvePendingPopup(tab, target)) {
+                    return true;
+                }
                 if (target.startsWith("velo://")) {
                     openUrlInCurrentTab(target);
                     return true;
@@ -5469,6 +5488,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (tab.popupPending) {
+                    if (TextUtils.isEmpty(url) || url.startsWith("about:")) {
+                        return; // the empty document every new window starts with
+                    }
+                    if (resolvePendingPopup(tab, url)) {
+                        return;
+                    }
+                }
                 if (tab.isNtp() && (TextUtils.isEmpty(url) || url.startsWith("about:"))) {
                     // The NTP parks its WebView on about:blank; that must not turn the tab into "about:blank".
                     return;
@@ -5647,6 +5674,20 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             }
 
+            /** 1.2.4: sites behind HTTP Basic / Digest sign-in (routers, intranet pages) ask for the account. */
+            @Override
+            public void onReceivedHttpAuthRequest(WebView view, final android.webkit.HttpAuthHandler handler,
+                                                  String host, String realm) {
+                if (handler == null) {
+                    return;
+                }
+                if (isFinishing() || tab != activeTab()) {
+                    handler.cancel();
+                    return;
+                }
+                showHttpAuthDialog(handler, host, realm, tab.url != null && tab.url.startsWith("http://"));
+            }
+
             @Override
             public void onReceivedSslError(final WebView view, final SslErrorHandler handler, final SslError error) {
                 String failing = (error != null && !TextUtils.isEmpty(error.getUrl())) ? error.getUrl() : tab.url;
@@ -5811,53 +5852,65 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     tab.blockedThisPage.incrementAndGet();
                     return false;
                 }
-                final WebView transportWv = new WebView(VeloBrowserActivity.this);
-                final java.util.concurrent.atomic.AtomicBoolean handled = new java.util.concurrent.atomic.AtomicBoolean(false);
-                transportWv.setWebViewClient(new WebViewClient() {
-                    private void routePopupUrl(String u) {
-                        if (!handled.compareAndSet(false, true)) {
-                            return;
-                        }
-                        transportWv.stopLoading();
-                        transportWv.destroy();
-                        if (TextUtils.isEmpty(u) || "about:blank".equals(u)) {
-                            return;
-                        }
-                        String pageHost = UrlClassifier.extractHost(tab.url);
-                        String destHost = UrlClassifier.extractHost(u);
-                        boolean sameSite = !pageHost.isEmpty() && !destHost.isEmpty()
-                                && ShieldsMatcher.isSameSite(pageHost, destHost);
-                        boolean adPopup = !sameSite && ShieldsEngine.shouldBlockPopup(u, tab.url);
-                        if (!shouldAllowPopupWindow(blockPopupsOn, isUserGesture, hasRecentTouch, sameSite, adPopup, u)) {
-                            ShieldsEngine.recordExternalBlock(tab.url);
-                            tab.blockedThisPage.incrementAndGet();
-                            return;
-                        }
-                        if (!((isUserGesture || hasRecentTouch) && maybeOpenInApp(tab, u, true, false))) {
-                            createNewTab(u, true);
-                        }
-                    }
-
+                // 1.2.4: the new window is a real tab WebView, so the page keeps window.opener / postMessage
+                // ("Đăng nhập bằng Google / Facebook", payment pop-ups). It joins the tab list only when
+                // its first address passed the pop-up checks (see resolvePendingPopup).
+                final BrowserTab pop = new BrowserTab(null, "about:blank", "", tab.desktopMode);
+                pop.popupPending = true;
+                pop.openedByScript = true;
+                pop.popupOpenerId = tab.id;
+                pop.popupOpenerUrl = tab.url;
+                pop.popupGesture = isUserGesture;
+                pop.popupTouch = hasRecentTouch;
+                pop.popupBlockOn = blockPopupsOn;
+                final WebView popWv;
+                try {
+                    popWv = ensureWebView(pop);
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "popup window unavailable", e);
+                    return false;
+                }
+                popWv.postDelayed(new Runnable() {
                     @Override
-                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                        String u = (req != null && req.getUrl() != null) ? req.getUrl().toString() : null;
-                        if (!TextUtils.isEmpty(u) && !"about:blank".equals(u)) {
-                            routePopupUrl(u);
-                        }
-                        return true;
-                    }
-
-                    @Override
-                    public void onPageStarted(WebView v, String url, Bitmap favicon) {
-                        if (!TextUtils.isEmpty(url) && !"about:blank".equals(url)) {
-                            routePopupUrl(url);
+                    public void run() {
+                        if (pop.popupPending) {
+                            dropPendingPopup(pop); // never navigated: do not keep a hidden page alive
                         }
                     }
-                });
+                }, POPUP_PENDING_TIMEOUT_MS);
                 WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
-                transport.setWebView(transportWv);
+                transport.setWebView(popWv);
                 resultMsg.sendToTarget();
                 return true;
+            }
+
+            /** 1.2.4: window.close() of a window the page opened itself (sign-in / payment pop-up). */
+            @Override
+            public void onCloseWindow(WebView window) {
+                if (tab.popupPending) {
+                    dropPendingPopup(tab);
+                    return;
+                }
+                if (!tab.openedByScript || tab.webView != window) {
+                    return;
+                }
+                int idx = tabs.indexOf(tab);
+                if (idx < 0 || tabs.size() <= 1) {
+                    return;
+                }
+                boolean wasActive = tab == activeTab();
+                String openerId = tab.popupOpenerId;
+                closeTabAt(idx);
+                if (wasActive && openerId != null) {
+                    for (int i = 0; i < tabs.size(); i++) {
+                        if (openerId.equals(tabs.get(i).id)) {
+                            if (i != activeTabIndex) {
+                                switchToTab(i);
+                            }
+                            break;
+                        }
+                    }
+                }
             }
 
             @Override
@@ -5960,15 +6013,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             }
 
+            /** 1.2.4: asks the user for this site, then Android for the location permission when missing. */
             @Override
             public void onGeolocationPermissionsShowPrompt(final String origin,
                                                            final GeolocationPermissions.Callback callback) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                        && checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") != PackageManager.PERMISSION_GRANTED
-                        && checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") != PackageManager.PERMISSION_GRANTED) {
-                    if (callback != null) {
-                        callback.invoke(origin, false, false);
-                    }
+                if (callback == null) {
+                    return;
+                }
+                if (isFinishing() || tab != activeTab()) {
+                    callback.invoke(origin, false, false);
                     return;
                 }
                 new AlertDialog.Builder(VeloBrowserActivity.this)
@@ -5977,7 +6030,20 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         .setPositiveButton("Cho phép", new DialogInterface.OnClickListener() {
                             @Override
                             public void onClick(DialogInterface d, int w) {
-                                callback.invoke(origin, true, false);
+                                withAndroidPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION",
+                                        "android.permission.ACCESS_COARSE_LOCATION"}, true, new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        callback.invoke(origin, true, false);
+                                    }
+                                }, new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        callback.invoke(origin, false, false);
+                                        Toast.makeText(VeloBrowserActivity.this,
+                                                "Velo chưa được cấp quyền Vị trí", Toast.LENGTH_SHORT).show();
+                                    }
+                                });
                             }
                         })
                         .setNegativeButton("Từ chối", new DialogInterface.OnClickListener() {
@@ -5986,9 +6052,20 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                                 callback.invoke(origin, false, false);
                             }
                         })
+                        .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                            @Override
+                            public void onCancel(DialogInterface d) {
+                                callback.invoke(origin, false, false);
+                            }
+                        })
                         .show();
             }
 
+            /**
+             * 1.2.4: camera and microphone for a site (video calls, QR / eKYC pages). The user is asked per
+             * site (remembered until Velo is closed), then Android is asked for the permission when
+             * missing. Protected-media ids (DRM) are granted as before; anything else is refused.
+             */
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 if (request == null) {
@@ -6000,54 +6077,254 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 final List<String> drmOnly = new ArrayList<String>(1);
-                boolean needsMic = false;
+                final List<String> media = new ArrayList<String>(2);
+                final List<String> androidPerms = new ArrayList<String>(2);
+                boolean mic = false;
+                boolean cam = false;
                 for (String r : res) {
                     if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(r)) {
                         drmOnly.add(r);
-                    } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) {
-                        needsMic = true;
+                    } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && !mic) {
+                        mic = true;
+                        media.add(r);
+                        androidPerms.add("android.permission.RECORD_AUDIO");
+                    } else if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && !cam) {
+                        cam = true;
+                        media.add(r);
+                        androidPerms.add("android.permission.CAMERA");
                     }
                 }
-                if (!needsMic && !drmOnly.isEmpty() && drmOnly.size() == res.length) {
-                    request.grant(drmOnly.toArray(new String[0]));
+                final Runnable refuse = new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            if (!drmOnly.isEmpty()) {
+                                request.grant(drmOnly.toArray(new String[0]));
+                            } else {
+                                request.deny();
+                            }
+                        } catch (RuntimeException e) {
+                            VeloLog.w(TAG, "permission answer", e); // the page withdrew the request
+                        }
+                    }
+                };
+                if (media.isEmpty() || isFinishing() || tab != activeTab()) {
+                    refuse.run();
                     return;
                 }
-                if (needsMic && (Build.VERSION.SDK_INT < Build.VERSION_CODES.M
-                        || checkSelfPermission("android.permission.RECORD_AUDIO") == PackageManager.PERMISSION_GRANTED)) {
-                    String host = request.getOrigin() != null ? UrlClassifier.formatDisplayHost(request.getOrigin().toString()) : "";
-                    new AlertDialog.Builder(VeloBrowserActivity.this)
-                            .setTitle("Quyền sử dụng micro")
-                            .setMessage("Cho phép " + host + " sử dụng micro?")
-                            .setPositiveButton("Cho phép", new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface d, int w) {
-                                    List<String> granted = new ArrayList<String>(drmOnly);
-                                    granted.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+                final String originKey = sitePermissionKey(request.getOrigin() != null
+                        ? request.getOrigin().toString() : "", mic, cam);
+                final Runnable allow = new Runnable() {
+                    @Override
+                    public void run() {
+                        withAndroidPermissions(androidPerms.toArray(new String[0]), false, new Runnable() {
+                            @Override
+                            public void run() {
+                                grantedMediaSites.add(originKey);
+                                List<String> granted = new ArrayList<String>(drmOnly);
+                                granted.addAll(media);
+                                try {
                                     request.grant(granted.toArray(new String[0]));
+                                } catch (RuntimeException e) {
+                                    VeloLog.w(TAG, "permission grant", e);
                                 }
-                            })
-                            .setNegativeButton("Từ chối", new DialogInterface.OnClickListener() {
-                                @Override
-                                public void onClick(DialogInterface d, int w) {
-                                    if (!drmOnly.isEmpty()) {
-                                        request.grant(drmOnly.toArray(new String[0]));
-                                    } else {
-                                        request.deny();
-                                    }
-                                }
-                            })
-                            .show();
+                            }
+                        }, new Runnable() {
+                            @Override
+                            public void run() {
+                                refuse.run();
+                                Toast.makeText(VeloBrowserActivity.this,
+                                        "Velo chưa được cấp quyền Camera / Micro", Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                    }
+                };
+                if (grantedMediaSites.contains(originKey)) {
+                    allow.run();
                     return;
                 }
-                if (!drmOnly.isEmpty()) {
-                    request.grant(drmOnly.toArray(new String[0]));
-                } else {
-                    request.deny();
-                }
+                String host = request.getOrigin() != null ? UrlClassifier.formatDisplayHost(request.getOrigin().toString()) : "";
+                String what = sitePermissionLabel(mic, cam);
+                new AlertDialog.Builder(VeloBrowserActivity.this)
+                        .setTitle("Quyền sử dụng " + what)
+                        .setMessage("Cho phép " + host + " sử dụng " + what + "?")
+                        .setPositiveButton("Cho phép", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int w) {
+                                allow.run();
+                            }
+                        })
+                        .setNegativeButton("Từ chối", new DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(DialogInterface d, int w) {
+                                refuse.run();
+                            }
+                        })
+                        .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                            @Override
+                            public void onCancel(DialogInterface d) {
+                                refuse.run();
+                            }
+                        })
+                        .show();
             }
         });
 
         return wv;
+    }
+
+    // ------------------------------------------------------------------ HTTP sign-in (1.2.4)
+
+    /** Message of the HTTP sign-in dialog; warns when the password would travel unencrypted. */
+    static String httpAuthMessage(String host, String realm, boolean cleartext) {
+        StringBuilder b = new StringBuilder();
+        b.append(host == null || host.isEmpty() ? "Trang này" : host).append(" yêu cầu tên đăng nhập và mật khẩu.");
+        if (realm != null && !realm.trim().isEmpty()) {
+            String r = realm.trim();
+            b.append("\nTrang cho biết: ").append(r.length() > 80 ? r.substring(0, 80) + "…" : r);
+        }
+        if (cleartext) {
+            b.append("\n\nKết nối không mã hóa (HTTP): mật khẩu có thể bị xem trộm trên đường truyền.");
+        }
+        return b.toString();
+    }
+
+    /** The account is handed to the WebView only; Velo does not store it. */
+    private void showHttpAuthDialog(final android.webkit.HttpAuthHandler handler, String host, String realm,
+                                    boolean cleartext) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(20);
+        box.setPadding(pad, dp(8), pad, 0);
+        final EditText user = new EditText(this);
+        user.setHint("Tên đăng nhập");
+        user.setSingleLine(true);
+        user.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final EditText pass = new EditText(this);
+        pass.setHint("Mật khẩu");
+        pass.setSingleLine(true);
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(user, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(pass, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final boolean[] answered = {false};
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle("Đăng nhập")
+                .setMessage(httpAuthMessage(host, realm, cleartext))
+                .setView(box)
+                .setPositiveButton("Đăng nhập", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        answered[0] = true;
+                        handler.proceed(user.getText().toString(), pass.getText().toString());
+                    }
+                })
+                .setNegativeButton("Hủy", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        answered[0] = true;
+                        handler.cancel();
+                    }
+                })
+                .create();
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface d) {
+                if (!answered[0]) {
+                    answered[0] = true;
+                    handler.cancel();
+                }
+            }
+        });
+        dlg.show();
+    }
+
+    // ------------------------------------------------------------------ site permissions (1.2.4)
+
+    private static final int REQ_SITE_PERMISSION = 4103;
+    /** origin|kinds the user allowed camera / microphone for; kept only while this screen lives. */
+    private final java.util.Set<String> grantedMediaSites = new java.util.HashSet<String>();
+    private String[] sitePermNeeded;
+    private boolean sitePermAnyOf;
+    private Runnable sitePermGranted;
+    private Runnable sitePermDenied;
+
+    static String sitePermissionKey(String origin, boolean mic, boolean cam) {
+        String o = origin == null ? "" : origin.trim().toLowerCase(java.util.Locale.ROOT);
+        while (o.endsWith("/")) {
+            o = o.substring(0, o.length() - 1);
+        }
+        return o + "|" + (mic ? "m" : "") + (cam ? "c" : "");
+    }
+
+    static String sitePermissionLabel(boolean mic, boolean cam) {
+        return mic && cam ? "camera và micro" : cam ? "camera" : "micro";
+    }
+
+    /** True when the Android permissions suffice: all of them, or any one of them with {@code anyOf}. */
+    static boolean permissionsSatisfied(boolean[] granted, boolean anyOf) {
+        if (granted == null || granted.length == 0) {
+            return true;
+        }
+        boolean any = false;
+        boolean all = true;
+        for (boolean g : granted) {
+            any |= g;
+            all &= g;
+        }
+        return anyOf ? any : all;
+    }
+
+    private boolean androidPermissionsHeld(String[] perms, boolean anyOf) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true;
+        }
+        boolean[] g = new boolean[perms.length];
+        for (int i = 0; i < perms.length; i++) {
+            g[i] = checkSelfPermission(perms[i]) == PackageManager.PERMISSION_GRANTED;
+        }
+        return permissionsSatisfied(g, anyOf);
+    }
+
+    /** Runs {@code granted} once Android granted {@code perms} (asking the user when needed), else {@code denied}. */
+    private void withAndroidPermissions(String[] perms, boolean anyOf, Runnable granted, Runnable denied) {
+        if (androidPermissionsHeld(perms, anyOf)) {
+            granted.run();
+            return;
+        }
+        if (sitePermNeeded != null || isFinishing()) {
+            denied.run(); // one system question at a time
+            return;
+        }
+        sitePermNeeded = perms;
+        sitePermAnyOf = anyOf;
+        sitePermGranted = granted;
+        sitePermDenied = denied;
+        try {
+            requestPermissions(perms, REQ_SITE_PERMISSION);
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "permission request", e);
+            finishSitePermission(false);
+        }
+    }
+
+    private void finishSitePermission(boolean ok) {
+        Runnable g = sitePermGranted;
+        Runnable d = sitePermDenied;
+        sitePermNeeded = null;
+        sitePermGranted = null;
+        sitePermDenied = null;
+        Runnable r = ok ? g : d;
+        if (r != null) {
+            r.run();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_SITE_PERMISSION && sitePermNeeded != null) {
+            finishSitePermission(androidPermissionsHeld(sitePermNeeded, sitePermAnyOf));
+        }
     }
 
     // ------------------------------------------------------------------ desktop site (VeloDesktopMode)
@@ -6477,6 +6754,72 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private void enqueueStandardDownload(WebView wv, String url, String ua, String contentDisposition,
                                          String mimeType, long contentLength, String referer) {
         pageDownloads().start(wv, url, ua, contentDisposition, mimeType, contentLength, referer);
+    }
+
+    static final long POPUP_PENDING_TIMEOUT_MS = 20_000L;
+
+    /** 1.2.4: a script-opened window that was refused or never navigated: free its WebView. */
+    private void dropPendingPopup(BrowserTab pop) {
+        if (pop == null || !pop.popupPending) {
+            return;
+        }
+        pop.popupPending = false;
+        WebView wv = pop.webView;
+        pop.webView = null;
+        if (wv != null) {
+            VeloMediaService.clearFor(wv);
+            try {
+                wv.stopLoading();
+                wv.destroy();
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "drop popup", e);
+            }
+        }
+    }
+
+    /**
+     * 1.2.4: first real address of a script-opened window. Runs the same pop-up checks as before (ad
+     * pop-ups, "Chặn cửa sổ bật lên", open-in-app); when allowed the window becomes a normal tab in front.
+     * Returns true when the window was refused and destroyed (the navigation must be cancelled).
+     */
+    private boolean resolvePendingPopup(BrowserTab pop, String u) {
+        if (pop == null || !pop.popupPending || TextUtils.isEmpty(u) || u.startsWith("about:")) {
+            return false;
+        }
+        if (isFinishing()) {
+            dropPendingPopup(pop);
+            return true;
+        }
+        String pageHost = UrlClassifier.extractHost(pop.popupOpenerUrl);
+        String destHost = UrlClassifier.extractHost(u);
+        boolean sameSite = !pageHost.isEmpty() && !destHost.isEmpty() && ShieldsMatcher.isSameSite(pageHost, destHost);
+        boolean adPopup = !sameSite && ShieldsEngine.shouldBlockPopup(u, pop.popupOpenerUrl);
+        BrowserTab opener = null;
+        for (BrowserTab t : tabs) {
+            if (t.id.equals(pop.popupOpenerId)) {
+                opener = t;
+                break;
+            }
+        }
+        if (!shouldAllowPopupWindow(pop.popupBlockOn, pop.popupGesture, pop.popupTouch, sameSite, adPopup, u)) {
+            ShieldsEngine.recordExternalBlock(pop.popupOpenerUrl);
+            if (opener != null) {
+                opener.blockedThisPage.incrementAndGet();
+            }
+            dropPendingPopup(pop);
+            return true;
+        }
+        if (opener != null && (pop.popupGesture || pop.popupTouch) && maybeOpenInApp(opener, u, true, false)) {
+            dropPendingPopup(pop);
+            return true;
+        }
+        pop.popupPending = false;
+        pop.popupFresh = true;
+        pop.url = u;
+        tabs.add(pop);
+        persistNormalTabs();
+        switchToTab(tabs.size() - 1);
+        return false;
     }
 
     public static boolean isTrustedOAuthPopupUrl(String url) {

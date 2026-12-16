@@ -153,28 +153,71 @@ final class VeloAssistantPhone {
     }
 
     /** Sends the text directly (SEND_SMS granted). False when it could not be handed to the radio. */
+    // ---- 1.2.4: SMS with a delivery-to-network result
+
+    static final String ACTION_SMS_SENT = "com.velo.browser.SMS_SENT";
+    static final String EXTRA_SMS_TOKEN = "velo_sms_token";
+    static final int SMS_OK = 1;
+    static final int SMS_FAILED = 2;
+    static final int SMS_UNKNOWN = 3;
+    static final long SMS_RESULT_TIMEOUT_MS = 45_000L;
+    /** Contacts scoring at least this are the name the user said (whole name, spaces aside). */
+    static final int SURE_MATCH_SCORE = 95;
+
+    static boolean isSureMatch(int score) {
+        return score >= SURE_MATCH_SCORE;
+    }
+
+    /** Why the phone could not send (result code of the sent-intent). */
+    static String smsErrorLabel(int resultCode) {
+        switch (resultCode) {
+            case SmsManager.RESULT_ERROR_NO_SERVICE:
+                return "máy đang không có sóng";
+            case SmsManager.RESULT_ERROR_RADIO_OFF:
+                return "máy đang tắt sóng (chế độ máy bay)";
+            case SmsManager.RESULT_ERROR_NULL_PDU:
+                return "tin nhắn không hợp lệ";
+            default:
+                return "nhà mạng từ chối hoặc SIM không gửi được";
+        }
+    }
+
     static boolean sendSms(Context ctx, String number, String body) {
+        return sendSms(ctx, number, body, 0) > 0;
+    }
+
+    /**
+     * Hands the message to the phone. Returns the number of parts (0 = not sent); every part reports its
+     * result as an {@link #ACTION_SMS_SENT} broadcast carrying {@code token} (only Velo can receive it).
+     */
+    static int sendSms(Context ctx, String number, String body, int token) {
         if (!has(ctx, Manifest.permission.SEND_SMS)) {
-            return false;
+            return 0;
         }
         try {
             SmsManager sm = Build.VERSION.SDK_INT >= 31 ? ctx.getSystemService(SmsManager.class) : SmsManager.getDefault();
             if (sm == null) {
-                return false;
+                return 0;
             }
             ArrayList<String> parts = sm.divideMessage(body);
-            if (parts.size() > 1) {
-                sm.sendMultipartTextMessage(number, null, parts, null, null);
-            } else {
-                Intent sent = new Intent("com.velo.browser.SMS_SENT").setPackage(ctx.getPackageName());
-                PendingIntent pi = PendingIntent.getBroadcast(ctx, 0, sent,
-                        PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0));
-                sm.sendTextMessage(number, null, body, pi, null);
+            if (parts == null || parts.isEmpty()) {
+                return 0;
             }
-            return true;
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            ArrayList<PendingIntent> sent = new ArrayList<PendingIntent>(parts.size());
+            for (int i = 0; i < parts.size(); i++) {
+                Intent in = new Intent(ACTION_SMS_SENT).setPackage(ctx.getPackageName()).putExtra(EXTRA_SMS_TOKEN, token);
+                sent.add(PendingIntent.getBroadcast(ctx, (token & 0xFFFF) * 64 + i, in, flags));
+            }
+            if (parts.size() > 1) {
+                sm.sendMultipartTextMessage(number, null, parts, sent, null);
+            } else {
+                sm.sendTextMessage(number, null, body, sent.get(0), null);
+            }
+            return parts.size();
         } catch (RuntimeException e) {
             VeloLog.w(TAG, "sms", e);
-            return false;
+            return 0;
         }
     }
 

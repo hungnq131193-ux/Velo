@@ -84,7 +84,7 @@ public class Velo121FeaturesTest {
         String ov = between(act, "public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request)",
                 "VeloSiteRules.isDesktopSite(VeloBrowserActivity.this, target)");
         assert ov.contains("maybeOpenInApp(tab, target, request.hasGesture(),") : "main-frame links checked";
-        assert act.contains("maybeOpenInApp(tab, extra, true, false)") && act.contains("maybeOpenInApp(tab, u, true, false)")
+        assert act.contains("maybeOpenInApp(tab, extra, true, false)") && act.contains("maybeOpenInApp(opener, u, true, false)")
                 : "target=_blank links checked before a new tab is made";
         String links = src("VeloAppLinks.java");
         assert links.contains("FLAG_ACTIVITY_REQUIRE_NON_BROWSER") : "Android 11+: only real app owners";

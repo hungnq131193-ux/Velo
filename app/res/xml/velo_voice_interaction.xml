@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 1.2.4: not from the lock screen: the assistant can call and send messages, so the phone is unlocked first. -->
 <voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:sessionService="com.velo.browser.VeloVoiceSessionService"
     android:recognitionService="com.velo.browser.VeloStubRecognitionService"
     android:settingsActivity="com.velo.browser.VeloAssistantActivity"
     android:supportsAssist="true"
-    android:supportsLaunchVoiceAssistFromKeyguard="true"/>
+    android:supportsLaunchVoiceAssistFromKeyguard="false"/>

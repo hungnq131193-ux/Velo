@@ -15,6 +15,15 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- 1.2.4: a site may use the camera / location only after the user allowed that site (video calls,
+         QR and eKYC pages, maps); Android asks for the permission the first time it is needed. -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
+    <uses-feature android:name="android.hardware.location" android:required="false"/>
+    <uses-feature android:name="android.hardware.location.gps" android:required="false"/>
     <!-- 1.2.3 Trợ lý Velo: "đặt báo thức 6 giờ", "hẹn giờ 5 phút" through the clock app -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
     <!-- 1.2.3 Trợ lý Velo: "gọi điện cho mẹ", "nhắn tin cho Lan là …" (asked the first time, each call/send confirmed) -->

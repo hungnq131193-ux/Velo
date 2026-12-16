@@ -131,9 +131,126 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        if (requestCode == REQ_BOOKMARKS_EXPORT || requestCode == REQ_BOOKMARKS_IMPORT) {
+            android.net.Uri uri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            if (uri != null) {
+                if (requestCode == REQ_BOOKMARKS_EXPORT) {
+                    exportBookmarksTo(uri);
+                } else {
+                    importBookmarksFrom(uri);
+                }
+            }
+            return;
+        }
         if (!VeloDefaultBrowser.onActivityResult(this, requestCode)) {
             super.onActivityResult(requestCode, resultCode, data);
         }
+    }
+
+    // ---- 1.2.4: bookmarks to / from a standard bookmark file (VeloBookmarkBackup)
+
+    private static final int REQ_BOOKMARKS_EXPORT = 4201;
+    private static final int REQ_BOOKMARKS_IMPORT = 4202;
+
+    private void pickBookmarkFile(boolean export) {
+        Intent i = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("text/html");
+        if (export) {
+            i.putExtra(Intent.EXTRA_TITLE, VeloBookmarkBackup.fileName(System.currentTimeMillis()));
+        }
+        try {
+            startActivityForResult(i, export ? REQ_BOOKMARKS_EXPORT : REQ_BOOKMARKS_IMPORT);
+        } catch (RuntimeException e) {
+            VeloLog.w("VeloSettings", "bookmark file picker", e);
+            Toast.makeText(this, "Máy không có trình chọn tệp", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void exportBookmarksTo(final android.net.Uri uri) {
+        final Context app = getApplicationContext();
+        VeloExecutors.io(new Runnable() {
+            @Override
+            public void run() {
+                int count = -1;
+                try {
+                    List<BrowserStorage.BookmarkItem> list = new BrowserStorage(app.getFilesDir()).loadBookmarks();
+                    byte[] bytes = VeloBookmarkBackup.toHtml(list).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    java.io.OutputStream os = app.getContentResolver().openOutputStream(uri, "wt");
+                    if (os != null) {
+                        try {
+                            os.write(bytes);
+                        } finally {
+                            os.close();
+                        }
+                        count = list.size();
+                    }
+                } catch (java.io.IOException | RuntimeException e) {
+                    VeloLog.w("VeloSettings", "bookmark export", e);
+                }
+                final int n = count;
+                VeloExecutors.main(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(app, n >= 0 ? "Đã xuất " + n + " dấu trang" : "Không ghi được tệp dấu trang",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void importBookmarksFrom(final android.net.Uri uri) {
+        final Context app = getApplicationContext();
+        VeloExecutors.io(new Runnable() {
+            @Override
+            public void run() {
+                int added = -1;
+                int found = 0;
+                try {
+                    java.io.InputStream in = app.getContentResolver().openInputStream(uri);
+                    if (in != null) {
+                        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                        try {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0 && bo.size() <= VeloBookmarkBackup.MAX_IMPORT_BYTES) {
+                                bo.write(buf, 0, n);
+                            }
+                        } finally {
+                            in.close();
+                        }
+                        if (bo.size() <= VeloBookmarkBackup.MAX_IMPORT_BYTES) {
+                            List<BrowserStorage.BookmarkItem> imported = VeloBookmarkBackup.parseHtml(
+                                    new String(bo.toByteArray(), java.nio.charset.StandardCharsets.UTF_8));
+                            found = imported.size();
+                            BrowserStorage st = new BrowserStorage(app.getFilesDir());
+                            int[] cnt = new int[1];
+                            List<BrowserStorage.BookmarkItem> merged = VeloBookmarkBackup.merge(st.loadBookmarks(),
+                                    imported, System.currentTimeMillis(), cnt);
+                            if (cnt[0] > 0) {
+                                st.saveBookmarks(merged);
+                            }
+                            added = cnt[0];
+                        }
+                    }
+                } catch (java.io.IOException | RuntimeException e) {
+                    VeloLog.w("VeloSettings", "bookmark import", e);
+                }
+                final int a = added;
+                final int f = found;
+                VeloExecutors.main(new Runnable() {
+                    @Override
+                    public void run() {
+                        String msg = a < 0 ? "Không đọc được tệp dấu trang"
+                                : f == 0 ? "Tệp không có dấu trang nào"
+                                : a == 0 ? "Các dấu trang trong tệp đã có sẵn"
+                                : "Đã thêm " + a + " dấu trang";
+                        Toast.makeText(app, msg, Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
     }
 
     /** (1.1.8) A Gemini connect sheet just closed: show the new status at once. */
@@ -980,6 +1097,23 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         });
         if (!incognito) {
             buildStorageRows(gApp);
+        }
+        if (!incognito) {
+            // 1.2.4: bookmarks as a standard bookmark file (backup, or moving to / from another browser)
+            link(gApp, VeloIcons.BOOKMARK, "Xuất dấu trang", "Lưu thành tệp HTML để sao lưu hoặc chuyển sang trình duyệt khác",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            pickBookmarkFile(true);
+                        }
+                    });
+            link(gApp, VeloIcons.BOOKMARK, "Nhập dấu trang", "Thêm dấu trang từ tệp HTML xuất ra từ trình duyệt khác",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            pickBookmarkFile(false);
+                        }
+                    });
         }
         if (!incognito) {
             final TextView defSub = link(gApp, VeloIcons.GLOBE, "Trình duyệt mặc định", VeloDefaultBrowser.subtitle(this),

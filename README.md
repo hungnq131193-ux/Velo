@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XDPER DSP — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.3-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.4-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~2.35_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,7 +11,7 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **2,35 MB**, được viết b
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.2.3` (`versionCode = 10203`) |
+| **Phiên bản hiện tại** | `1.2.4` (`versionCode = 10204`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
 | **Dung lượng APK** | ~2,35 MB (128 module Java thuần + bộ lọc ~104.400 quy tắc chặn quảng cáo nén sẵn) |
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.2.3](#điểm-mới-nổi-bật-trên-bản-v123)
+1. [Điểm mới nổi bật trên bản v1.2.4](#điểm-mới-nổi-bật-trên-bản-v124)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,13 +42,21 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.2.3
+## Điểm mới nổi bật trên bản v1.2.4
+
+- **Đăng nhập bằng cửa sổ bật lên hoạt động:** cửa sổ do trang mở là một tab thật, trang gốc vẫn nhận kết quả đăng nhập / thanh toán; `window.close()` đóng tab và quay về trang gốc.
+- **Camera, micro, vị trí theo từng trang** (họp video, quét QR, eKYC, bản đồ) và **hộp đăng nhập HTTP** cho router / trang nội bộ.
+- **Chế độ máy tính khai đúng phiên bản bộ máy**, XHR có sẵn `X-Requested-With` đi thẳng qua WebView nên nhanh hơn.
+- **Trợ lý an toàn hơn:** chỉ tự gọi khi tên khớp đúng (cuộc gọi do Gemini đề xuất luôn chờ bạn xác nhận), SMS báo "Đã gửi" khi máy xác nhận, "Velo tự bấm gửi" chỉ gửi khi tên khớp hoàn toàn, không gọi trợ lý từ màn hình khóa.
+- **Xuất / Nhập dấu trang** bằng tệp HTML chuẩn của các trình duyệt.
+
+### Từ bản v1.2.3
 
 - **Trợ lý ảo cá nhân Velo AI toàn diện (gọi đè lên mọi ứng dụng):** đặt Velo làm *Trợ lý kỹ thuật số mặc định* của Android (`VoiceInteractionService` gốc — giữ nút Nguồn/Home hoặc vuốt góc màn hình mở thẳng thẻ cực quang kèm ánh sáng viền màn hình thở theo giọng nói, **bỏ hẳn vòng sáng trắng tròn của hệ thống**).
 - **Ưu tiên Gemini 4 Hydrogen (`gemini-4-hydrogen`) phản hồi tức thì:** tự động quét đa trang `models.list`, kích hoạt suy luận tốc độ cao `thinkingLevel: low` cho dòng Gemini 4, chạy trên luồng mạng độc lập, tự ngắt socket tức thì khi hủy và tự động chuyển dự phòng sang dòng Flash-Lite/Flash khi hạn mức miễn phí bận.
 - **4 chế độ cá tính đặc sắc & Tự động khớp giọng Nam/Nữ:** **Chuẩn mực** *(Giọng nữ thanh lịch)*, **Dễ thương** *(Giọng nữ em gái ngọt ngào)*, **Giang hồ** *(Giọng nam trầm bụi đời, đối đáp sắc gắt)* và **Cà khịa** *(Giọng nam lầy lội hài hước)* — giữ 100% độ chính xác của số liệu và thao tác điều khiển máy ở mọi chế độ.
 - **Chống trả lời bừa & Tìm kiếm Web đa nguồn + Dữ liệu trực tuyến Việt Nam:** đọc trực tiếp thông số thật của điện thoại lúc hỏi (pin, nhiệt độ, sạc, bộ nhớ, RAM, mạng, âm lượng, độ sáng); tra cứu kết hợp DuckDuckGo Việt Nam + đọc sâu toàn văn bài viết + Wikipedia Tiếng Việt + nguồn trực tuyến (thời tiết 3 ngày Open-Meteo, giá vàng SJC/DOJI/PNJ/thế giới, giá xăng Petrolimex vùng 1 & 2, tỷ giá ngoại tệ, VNINDEX & cổ phiếu Việt Nam, Bitcoin/tiền số).
-- **Làm việc trên điện thoại thay bạn:** gọi điện (đếm ngược 3 giây có nút Hủy), soạn & gửi SMS, nhắn tin qua Zalo / Telegram / Messenger / WhatsApp / Viber (hỗ trợ dịch vụ Trợ năng tự tìm người/nhóm và bấm Gửi), mở đúng ứng dụng cài trên máy, chỉ đường, bật/tắt đèn pin, chỉnh âm lượng, báo thức, hẹn giờ.
+- **Làm việc trên điện thoại thay bạn:** gọi điện (đếm ngược 3 giây có nút Hủy khi tên khớp đúng, còn lại chờ bạn xác nhận), soạn & gửi SMS, nhắn tin qua Zalo / Telegram / Messenger / WhatsApp / Viber (hỗ trợ dịch vụ Trợ năng tự tìm người/nhóm và bấm Gửi), mở đúng ứng dụng cài trên máy, chỉ đường, bật/tắt đèn pin, chỉnh âm lượng, báo thức, hẹn giờ.
 - **Phòng chỉnh âm Âm thanh Velo (XDPER DSP) giao diện mới & Dừng video 1 chạm:** bộ cân bằng cực quang kéo trực tiếp điểm sáng trên đường cong 10 dải kèm đường đáp tuyến thực tế sau Engine; khắc phục triệt để kẹt cờ PiP giúp dừng/phát video nhạy ngay lần chạm đầu tiên.
 
 ---
@@ -105,7 +113,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.3-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.4-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -129,7 +137,7 @@ python3 -B build_velo_apk.py
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.2.3-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.2.4-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).
