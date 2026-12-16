@@ -208,6 +208,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean popupGesture;
         boolean popupTouch;
         boolean popupBlockOn;
+        /** 1.2.7: the link under the tap that opened this window (null: the tap was not on a link). */
+        String popupTappedLink;
+        /** 1.2.7: WebView hit-test type of that tap (EDIT_TEXT_TYPE: typing in a field). */
+        int popupHitType;
+        /** 1.2.7: that tap was made on the opener's current document (see isTapHijack). */
+        boolean popupTapOnPage;
+        /** 1.2.7: uptime when the current document started loading (taps before it were on another page). */
+        long docStartUptime;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -5450,6 +5458,20 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         tab.blockedThisPage.incrementAndGet();
                         return true;
                     }
+                    if (blockJumpOn && !request.isRedirect()
+                            && isTapHijack(tapOnCurrentPage(tab, view), hitType(view), tappedLinkUrl(view),
+                            tab.url, target)) {
+                        // 1.2.7: a tap on the page was caught by a script that opens an app (shopee://...)
+                        ShieldsEngine.recordExternalBlock(tab.url);
+                        tab.blockedThisPage.incrementAndGet();
+                        offerBlockedJump(tab, "Đã chặn trang tự mở ứng dụng", "Vẫn mở", new Runnable() {
+                            @Override
+                            public void run() {
+                                confirmExternalSchemeJump(view, target);
+                            }
+                        });
+                        return true;
+                    }
                     if (blockJumpOn) {
                         confirmExternalSchemeJump(view, target);
                     } else {
@@ -5471,6 +5493,26 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                                 tab.loading, hasTouch, false, adPopup)) {
                             ShieldsEngine.recordExternalBlock(tab.url);
                             tab.blockedThisPage.incrementAndGet();
+                            return true;
+                        }
+                        if (!request.isRedirect()
+                                && VeloConfig.isBlockAutoRedirectsEnabled(VeloBrowserActivity.this)
+                                && isTapHijack(tapOnCurrentPage(tab, view), hitType(view), tappedLinkUrl(view),
+                                tab.url, target)) {
+                            // 1.2.7: the tap was not on a link to that site: an ad script turned it into a jump
+                            ShieldsEngine.recordExternalBlock(tab.url);
+                            tab.blockedThisPage.incrementAndGet();
+                            final String jumpTo = target;
+                            offerBlockedJump(tab, "Đã chặn chuyển sang " + UrlClassifier.formatDisplayHost(target),
+                                    "Vẫn mở", new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (tab.webView == view && tabs.contains(tab)) {
+                                                tab.appTapAt = 0L;
+                                                view.loadUrl(jumpTo);
+                                            }
+                                        }
+                                    });
                             return true;
                         }
                     }
@@ -5514,6 +5556,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 tab.loading = true;
+                tab.docStartUptime = android.os.SystemClock.uptimeMillis();
                 checkPageReaderSoon();
                 if (tab.readPermille >= 0 && url != null && !url.equals(tab.readUrl)) {
                     rememberReadingPosition(tab); // leaving that page: keep how far it was read
@@ -5847,7 +5890,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 int hitType = hit != null ? hit.getType() : WebView.HitTestResult.UNKNOWN_TYPE;
                 String extra = (hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE
                         || hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) ? hit.getExtra() : null;
-                if (!TextUtils.isEmpty(extra)) {
+                // 1.2.7: with "Chặn cửa sổ bật lên" on, a tap on a link no longer opens that link here: an ad
+                // script may have caught the tap and opened its own window. The window below shows its real
+                // address first, and resolvePendingPopup checks it against the tapped link.
+                if (!TextUtils.isEmpty(extra) && !blockPopupsOn) {
                     String pageHost = UrlClassifier.extractHost(tab.url);
                     String destHost = UrlClassifier.extractHost(extra);
                     boolean sameSite = !pageHost.isEmpty() && !destHost.isEmpty()
@@ -5879,6 +5925,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 pop.popupGesture = isUserGesture;
                 pop.popupTouch = hasRecentTouch;
                 pop.popupBlockOn = blockPopupsOn;
+                pop.popupTappedLink = tappedLinkUrl(view);
+                pop.popupHitType = hitType;
+                pop.popupTapOnPage = tapOnCurrentPage(tab, view);
                 final WebView popWv;
                 try {
                     popWv = ensureWebView(pop);
@@ -6848,6 +6897,24 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             dropPendingPopup(pop);
             return true;
         }
+        if (pop.popupBlockOn && isTapHijack(pop.popupTapOnPage, pop.popupHitType, pop.popupTappedLink,
+                pop.popupOpenerUrl, u)) {
+            // 1.2.7: the tap was not on a link to this site: an ad script opened its own window (and no app)
+            ShieldsEngine.recordExternalBlock(pop.popupOpenerUrl);
+            dropPendingPopup(pop);
+            if (opener != null) {
+                opener.blockedThisPage.incrementAndGet();
+                final String blockedUrl = u;
+                offerBlockedJump(opener, "Đã chặn cửa sổ tới " + UrlClassifier.formatDisplayHost(u), "Mở",
+                        new Runnable() {
+                            @Override
+                            public void run() {
+                                createNewTab(blockedUrl, true);
+                            }
+                        });
+            }
+            return true;
+        }
         if (opener != null && (pop.popupGesture || pop.popupTouch) && maybeOpenInApp(opener, u, true, false)) {
             dropPendingPopup(pop);
             return true;
@@ -6859,6 +6926,86 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         persistNormalTabs();
         switchToTab(tabs.size() - 1);
         return false;
+    }
+
+    /**
+     * 1.2.7: click-hijacking ads catch any tap on the page and use it to open a window or jump to an ad /
+     * shopping page (or its app). Such a move started by a tap on this page is refused when it leaves the site
+     * and the tap was not on a link to the destination's site. Never refused: same-site moves, Google / Apple /
+     * Microsoft / Facebook / GitHub sign-in, typing in a field, a tap on a link to that site, and anything not
+     * started by a tap on the current page (redirect chains are judged by shouldBlockAutoRedirectOrJump).
+     * For app links (intent:, shopeevn:...) the tapped link must be an app link of the same kind.
+     */
+    public static boolean isTapHijack(boolean tapOnThisPage, int hitType, String tappedLinkUrl,
+                                      String pageUrl, String targetUrl) {
+        if (!tapOnThisPage || targetUrl == null || hitType == WebView.HitTestResult.EDIT_TEXT_TYPE) {
+            return false;
+        }
+        String target = targetUrl.trim();
+        String link = tappedLinkUrl != null ? tappedLinkUrl.trim() : "";
+        String pageHost = UrlClassifier.extractHost(pageUrl);
+        if (target.isEmpty() || pageHost.isEmpty()) {
+            return false;
+        }
+        boolean web = target.regionMatches(true, 0, "https://", 0, 8) || target.regionMatches(true, 0, "http://", 0, 7);
+        if (!web) {
+            int colon = target.indexOf(':');
+            return colon <= 0 || !link.regionMatches(true, 0, target, 0, colon + 1);
+        }
+        if (isTrustedOAuthPopupUrl(target)) {
+            return false;
+        }
+        String destHost = UrlClassifier.extractHost(target);
+        if (destHost.isEmpty() || ShieldsMatcher.isSameSite(pageHost, destHost)) {
+            return false;
+        }
+        boolean webLink = link.regionMatches(true, 0, "https://", 0, 8) || link.regionMatches(true, 0, "http://", 0, 7);
+        String linkHost = webLink ? UrlClassifier.extractHost(link) : "";
+        return linkHost.isEmpty() || !ShieldsMatcher.isSameSite(linkHost, destHost);
+    }
+
+    /** 1.2.7: the last tap on {@code view} was made on the tab's current document, a moment ago. */
+    private static boolean tapOnCurrentPage(BrowserTab tab, WebView view) {
+        return VeloVideoBridge.hasRecentRealTouch(view, 2200L)
+                && VeloVideoBridge.lastTouchUptime(view) >= tab.docStartUptime;
+    }
+
+    private static int hitType(WebView view) {
+        WebView.HitTestResult hit = view != null ? view.getHitTestResult() : null;
+        return hit != null ? hit.getType() : WebView.HitTestResult.UNKNOWN_TYPE;
+    }
+
+    /**
+     * 1.2.7: address of the link under the last tap, or null when the tap was not on a link. For an image
+     * link WebView's hit test gives the image, so the link itself is read with requestFocusNodeHref (it fills
+     * the message right away from the same hit test).
+     */
+    private static String tappedLinkUrl(WebView view) {
+        WebView.HitTestResult hit = view != null ? view.getHitTestResult() : null;
+        int type = hit != null ? hit.getType() : WebView.HitTestResult.UNKNOWN_TYPE;
+        if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+            return null;
+        }
+        String href = null;
+        try {
+            Message msg = Message.obtain(new android.os.Handler(android.os.Looper.getMainLooper()));
+            view.requestFocusNodeHref(msg);
+            href = msg.getData().getString("url");
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "tapped link", e);
+        }
+        if (TextUtils.isEmpty(href) && type == WebView.HitTestResult.SRC_ANCHOR_TYPE) {
+            href = hit.getExtra();
+        }
+        return TextUtils.isEmpty(href) ? null : href;
+    }
+
+    /** 1.2.7: tells about a refused jump / window in the front tab, with a button to go there anyway. */
+    private void offerBlockedJump(BrowserTab tab, String message, String actionLabel, Runnable action) {
+        if (isFinishing() || tab != activeTab() || rootStack == null) {
+            return;
+        }
+        showUndoBar(message, actionLabel, action);
     }
 
     public static boolean isTrustedOAuthPopupUrl(String url) {

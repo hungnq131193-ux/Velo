@@ -42,6 +42,19 @@ public final class ShieldsEngine {
     private static final String LEGACY_LIVE_RULES_FILE = "adguard_shields_live.txt";
     private static final String CUSTOM_RULES_FILE = "custom_rules.txt";
 
+    /**
+     * 1.2.7: ad networks seen hijacking taps on Vietnamese video sites (new tabs, jumps to shopping pages)
+     * that the public lists do not block yet.
+     */
+    static final String VELO_EXTRA_RULES = "! Velo extra rules\n"
+            + "||xceotlsa.in^$third-party\n";
+
+    /** 1.2.7: {@code list} followed by {@link #VELO_EXTRA_RULES} (one parse, no second index copy). */
+    static InputStream withVeloExtraRules(InputStream list) {
+        byte[] extra = ("\n" + VELO_EXTRA_RULES).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return new java.io.SequenceInputStream(list, new java.io.ByteArrayInputStream(extra));
+    }
+
     /** Live-updated filter lists, (Vietnamese standard + custom lists, EasyList family, ABPVN, NoCoin). */
     public static final String[] FILTER_UPDATE_URLS = {
             "https://coccoc.com/adblock/coccoc_standard.txt",
@@ -296,12 +309,14 @@ public final class ShieldsEngine {
                 }
             }
             if (!fromCache) {
+                // 1.2.7: Velo's own rules follow whichever list is serving (the live lists replace the
+                // bundled one, so rules added only to the asset would vanish after the first update)
                 if (useLive) {
-                    try (InputStream liveIn = new FileInputStream(liveFile)) {
+                    try (InputStream liveIn = withVeloExtraRules(new FileInputStream(liveFile))) {
                         MATCHER.loadRulesFromStream(liveIn, true);
                     }
                 } else {
-                    try (InputStream assetIn = ctx.getAssets().open(ASSET_RULES)) {
+                    try (InputStream assetIn = withVeloExtraRules(ctx.getAssets().open(ASSET_RULES))) {
                         MATCHER.loadRulesFromStream(assetIn, true);
                     }
                 }
