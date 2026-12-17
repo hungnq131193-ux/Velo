@@ -33,6 +33,10 @@ public final class NewTabPageView extends ScrollView {
         default void onOpenAssistant() {
         }
         void onOpenUrl(String url);
+
+        /** 1.2.9: the incognito page's "Về tab thường" chip. */
+        default void onSwitchToNormal() {
+        }
         void onOpenShields();
         void onOpenDns();
         /** True while an overlay (search, tab grid) covers the page: warp layers wait and breathing pauses. */
@@ -535,6 +539,39 @@ public final class NewTabPageView extends ScrollView {
         container.addView(desc);
 
         container.addView(buildSearchCapsule(ctx, dark));
+        container.addView(buildBackToNormalChip(ctx, dark));
+    }
+
+    /** 1.2.9: a clear way from incognito back to the normal tabs (the incognito tabs are kept). */
+    private View buildBackToNormalChip(Context ctx, boolean dark) {
+        LinearLayout chip = new LinearLayout(ctx);
+        chip.setTag("ntp_back_to_normal");
+        chip.setOrientation(LinearLayout.HORIZONTAL);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setPadding(VeloTheme.dp(ctx, 14), VeloTheme.dp(ctx, 9), VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 9));
+        chip.setBackground(VeloTheme.ripple(ctx, VeloTheme.INCOGNITO_OMNIBOX, 20f, true));
+        ImageView ic = new ImageView(ctx);
+        ic.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.TABS, 18, VeloTheme.DARK_TEXT));
+        chip.addView(ic, new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 18), VeloTheme.dp(ctx, 18)));
+        TextView tv = VeloTheme.text(ctx, "Về tab thường", 13.5f, VeloTheme.DARK_TEXT, true);
+        tv.setPadding(VeloTheme.dp(ctx, 8), 0, 0, 0);
+        chip.addView(tv);
+        chip.setContentDescription("Về tab thường");
+        chip.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (listener != null) {
+                    listener.onSwitchToNormal();
+                }
+            }
+        });
+        VeloMotion.pressFeedback(chip);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        lp.topMargin = VeloTheme.dp(ctx, 18);
+        chip.setLayoutParams(lp);
+        return chip;
     }
 
     private View buildSearchCapsule(Context ctx, boolean dark) {

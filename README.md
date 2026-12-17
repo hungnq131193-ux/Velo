@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XDPER DSP — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.8-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.9-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~2.35_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,7 +11,7 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **2,35 MB**, được viết b
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.2.8` (`versionCode = 10208`) |
+| **Phiên bản hiện tại** | `1.2.9` (`versionCode = 10209`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
 | **Dung lượng APK** | ~2,35 MB (140 module Java thuần + bộ lọc ~104.400 quy tắc chặn quảng cáo nén sẵn) |
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.2.8](#điểm-mới-nổi-bật-trên-bản-v128)
+1. [Điểm mới nổi bật trên bản v1.2.9](#điểm-mới-nổi-bật-trên-bản-v129)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,7 +42,13 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.2.8
+## Điểm mới nổi bật trên bản v1.2.9
+
+- **Nút “+” mở tab mới ngay:** không còn tự bật ô nhập địa chỉ và bàn phím.
+- **Từ ẩn danh về tab thường dễ dàng:** nút “Về tab thường” trên trang ẩn danh, trong menu nhấn giữ nút “+”/nút tab và menu ⋮; nút Back ở trang đầu cũng về tab thường. Tab ẩn danh vẫn được giữ đến khi bạn đóng chúng.
+- **Bấm play video không bị nhảy trang:** lớp chặn chạy trước mọi script của trang; 10 giây sau khi chạm trình phát, trang không mở được tab/cửa sổ nào (kể cả “tab-under” cùng trang), không chuyển tab gốc sang trang khác, không gửi form ra ngoài; script quảng cáo không nuốt được cú chạm play. Có “Nhật ký chuyển trang” trong Lá chắn để gửi khi trang vẫn nhảy.
+
+### Từ bản v1.2.8
 
 - **Vuốt để đóng tab:** vuốt từ thanh công cụ để hiện dải tab, rồi vuốt thẻ tab lên (hoặc xuống, với thanh ở trên) để đóng đúng tab đó; đang rê ngón chọn tab thì đẩy tiếp qua hàng thẻ và thả tay cũng đóng tab. Dải tab vẫn mở để đóng tiếp, có nút “Hoàn tác”.
 - **Vượt chặn nhà mạng:** nhà mạng vừa trả địa chỉ giả qua DNS vừa đọc tên trang trong gói chào TLS; Velo cho riêng các trang bị chặn đi qua proxy nội bộ, dùng địa chỉ thật từ DNS-over-HTTPS và chia gói chào TLS cắt ngang tên trang. Không cần VPN, HTTPS vẫn mã hóa đầu-cuối.
@@ -134,7 +140,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.8-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.9-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -158,7 +164,7 @@ python3 -B build_velo_apk.py
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.2.8-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.2.9-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).

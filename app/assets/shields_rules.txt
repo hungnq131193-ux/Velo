@@ -101760,3 +101760,8 @@ motchillu.fm###popup-overlay
 www.youtube.com#$#override-property-read yt.config_.EXPERIMENT_FLAGS.ab_det_pp_ov false;
 www.youtube.com,youtube-nocookie.com#$#race start; skip-video '.video-stream' './/ytd-player/div[@id]//div[contains(@class,"ad-interrupting")]' '-stop-on-video-end:true'; skip-video 'video.html5-main-video' './/div[@id="player"]/div[@id]//div[contains(@class,"ad-interrupting")]' '-stop-on-video-end:true'; skip-video 'video.html5-main-video' './/div[@id="player"]//div[contains(@class,"ad-interrupting")]' '-stop-on-video-end:true'; race stop;
 rphang.ph##.samVideoOverlay
+! Velo: pop-under SDK paths served from rotating domains
+/sdk/v1/engine.js$script,third-party
+/sdk/v1/p.js$script,third-party
+/sdk/v1/ms.js$script,third-party
+/pop?url=$popup

@@ -78,6 +78,8 @@ public final class VeloVideoBridge {
         volatile String originKey = "";
         volatile String normPageKey = "";
         volatile long lastTouchUptimeMs = 0L;
+        /** 1.2.9: last tap on the video / player (or the tap that started playback). */
+        volatile long lastVideoTapUptimeMs = 0L;
         volatile boolean playing = false;
         /** 1.2.0: last time the video was seen playing, and whether the user paused it from PiP. */
         volatile long lastPlayingAt = 0L;
@@ -173,6 +175,11 @@ public final class VeloVideoBridge {
                 int a = event.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP) {
                     state.lastTouchUptimeMs = SystemClock.uptimeMillis();
+                    // 1.2.9: also on DOWN: pop-under scripts open their window at touchstart, before the finger lifts
+                    if (isOnPlayer(state, event.getRawX(), event.getRawY(),
+                            VeloTheme.dp(v.getContext(), 24))) {
+                        state.lastVideoTapUptimeMs = state.lastTouchUptimeMs;
+                    }
                 }
                 Context ctx = v.getContext();
                 int slopX = VeloTheme.dp(ctx, 22);
@@ -580,6 +587,55 @@ public final class VeloVideoBridge {
         return VeloYoutubeExtractor.isYoutubeUrl(u);
     }
 
+    /** 1.2.9: playback starting this soon after a tap means the tap pressed play. */
+    static final long PLAY_AFTER_TAP_MS = 1500L;
+
+    /** 1.2.9: the point (screen px) is on the last reported video or player frame, with {@code slop} around. */
+    static boolean isOnPlayer(TabMediaState st, float x, float y, int slop) {
+        return inRect(st.lastScreenRect, x, y, slop) || inRect(st.lastIframeScreenRect, x, y, slop);
+    }
+
+    static boolean inRect(Rect r, float x, float y, int slop) {
+        return r != null && r.width() > 0 && r.height() > 0
+                && x >= r.left - slop && x <= r.right + slop && y >= r.top - slop && y <= r.bottom + slop;
+    }
+
+    /** 1.2.9: the page's document-start guard saw a touch on the player. */
+    static void notePlayerTap(WebView webView) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st != null) {
+            st.lastVideoTapUptimeMs = SystemClock.uptimeMillis();
+        }
+    }
+
+    /** 1.2.9: the latest touch on this page was the one on the player (not a later tap somewhere else). */
+    public static boolean lastTapWasOnPlayer(WebView webView) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        return st != null && st.lastVideoTapUptimeMs > 0L
+                && st.lastTouchUptimeMs - st.lastVideoTapUptimeMs <= LAST_TAP_SLACK_MS;
+    }
+
+    /** 1.2.9: touch down / up and the page's report of the same tap arrive within this. */
+    static final long LAST_TAP_SLACK_MS = 800L;
+
+    /** 1.2.9: the user chose to go on ("Vẫn mở") or typed an address: the jump guard ends. */
+    public static void clearVideoTap(WebView webView) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st != null) {
+            st.lastVideoTapUptimeMs = 0L;
+        }
+    }
+
+    /** 1.2.9: the user tapped the video / pressed play on this page within {@code maxAgeMs}. */
+    public static boolean recentVideoTap(WebView webView, long maxAgeMs) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st == null || st.lastVideoTapUptimeMs <= 0L) {
+            return false;
+        }
+        long elapsed = SystemClock.uptimeMillis() - st.lastVideoTapUptimeMs;
+        return elapsed >= 0L && elapsed <= maxAgeMs;
+    }
+
     public static boolean hasRecentRealTouch(WebView webView, long maxAgeMs) {
         TabMediaState st = webView != null ? STATES.get(webView) : null;
         if (st == null || st.lastTouchUptimeMs <= 0L) {
@@ -636,8 +692,12 @@ public final class VeloVideoBridge {
     static void setPlaying(WebView webView, TabMediaState st, boolean playing) {
         boolean was = st.playing;
         st.playing = playing;
+        long now = android.os.SystemClock.uptimeMillis();
         if (playing || was) {
-            st.lastPlayingAt = android.os.SystemClock.uptimeMillis();
+            st.lastPlayingAt = now;
+        }
+        if (playing && !was && st.lastTouchUptimeMs > 0L && now - st.lastTouchUptimeMs <= PLAY_AFTER_TAP_MS) {
+            st.lastVideoTapUptimeMs = st.lastTouchUptimeMs; // 1.2.9: this tap pressed play
         }
         if (was != playing && st.callback != null) {
             st.callback.onVideoPlayingChanged(webView, playing);
@@ -1567,6 +1627,12 @@ public final class VeloVideoBridge {
         @JavascriptInterface
         public void onFrameMedia(final String token, final String kind, final String src, final String arg,
                                  final String pageUrl, final String frameUrl, final String title) {
+            if ("ptap".equals(kind)) {
+                if (state.bridgeToken.equals(token)) {
+                    state.lastVideoTapUptimeMs = SystemClock.uptimeMillis(); // 1.2.9: touch on an embedded player
+                }
+                return;
+            }
             if ("claim".equals(kind)) {
                 if (state.bridgeToken.equals(token)) {
                     state.jsSeekClaimed = "1".equals(arg);
@@ -1741,6 +1807,23 @@ public final class VeloVideoBridge {
                     state.lastIframeScreenRect = r != null ? new Rect(r[0], r[1], r[2], r[3]) : null;
                 }
             });
+        }
+
+        /** 1.2.9: the user touched the player (top document): pressing play arms the jump guard. */
+        @JavascriptInterface
+        public void onPlayerTap(final String token, final String pageUrl) {
+            if (state.bridgeToken.equals(token)) {
+                state.lastVideoTapUptimeMs = SystemClock.uptimeMillis();
+            }
+        }
+
+        /** 1.2.9: an ad catcher lying over the player was switched off under the user's finger. */
+        @JavascriptInterface
+        public void onAdLayer(final String token, final String pageUrl, final String href) {
+            if (state.bridgeToken.equals(token)) {
+                state.lastVideoTapUptimeMs = SystemClock.uptimeMillis();
+                ShieldsEngine.recordExternalBlock(pageUrl);
+            }
         }
 
         @JavascriptInterface

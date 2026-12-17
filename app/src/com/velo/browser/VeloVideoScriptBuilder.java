@@ -56,10 +56,12 @@ public final class VeloVideoScriptBuilder {
                 + "onAudioState:function(t,u,p){_rp('audio',[p?'1':'0']);},"
                 + "setOrientation:function(t,u,m){_rp('orient',[String(m)]);},"
                 // 1.1.9: the app's own swipe-seek stays off while this frame's script seeks its video
-                + "onJsSeekClaimed:function(t,c){_rp('claim',[c?'1':'0']);}};}"
+                + "onJsSeekClaimed:function(t,c){_rp('claim',[c?'1':'0']);}};"
+                + VeloPlayerGuard.FRAME_JS + "}"
                 + "else{window.addEventListener('message',function(e){var d=e.data;if(!d||d.__veloRelay!==1||e.source===window)return;"
                 + "var B=window.__veloBridge;if(!B||!B.onFrameMedia)return;var a=d.a||[];"
                 + "try{B.onFrameMedia(TOKEN,String(d.m||''),String(a[1]!==undefined?a[1]:(a[0]||'')),String(a[0]||''),location.href,String(d.f||''),document.title||'');}catch(err){}},false);}"
+                + VeloPlayerGuard.TOP_JS // 1.2.9: ad catchers over the player
                 + "var BAR_ON=" + (barEnabled ? "true" : "false") + ";"
                 + "var BG_ON=" + (bgEnabled ? "true" : "false") + ";"
                 + "var NS='http://www.w3.org/2000/svg';"

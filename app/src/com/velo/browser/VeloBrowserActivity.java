@@ -203,6 +203,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         int popupHitType;
         /** 1.2.7: that tap was made on the opener's current document (see isTapHijack). */
         boolean popupTapOnPage;
+        /** 1.2.9: the opener's video / play was tapped just before this window opened. */
+        boolean popupVideoTap;
+        /** 1.2.9: that tap was the latest one (a link under it is an ad lying over the player). */
+        boolean popupOnPlayer;
         /** 1.2.7: uptime when the current document started loading (taps before it were on another page). */
         long docStartUptime;
 
@@ -732,7 +736,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         newTabBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                openNewTabTyping();
+                openNewTab();
             }
         });
         newTabBtn.setOnLongClickListener(new View.OnLongClickListener() {
@@ -871,6 +875,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             @Override
             public void onOpenDns() {
                 VeloSecureDnsActivity.launch(VeloBrowserActivity.this);
+            }
+
+            @Override
+            public void onSwitchToNormal() {
+                switchToNormalTabs();
             }
 
             @Override
@@ -1052,9 +1061,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 if (targetIncognito && !isIncognitoMode()) {
                     openIncognitoWithEclipse();
                 } else if (!targetIncognito && isIncognitoMode()) {
-                    Intent i = new Intent(VeloBrowserActivity.this, VeloBrowserActivity.class);
-                    i.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-                    startActivity(i);
+                    switchToNormalTabs();
                 }
             }
 
@@ -3033,18 +3040,27 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     // ------------------------------------------------------------------ 1.1.4 "+" button
 
-    /** "+": a new tab with the address editor and keyboard already open. */
-    private void openNewTabTyping() {
+    /** "+": just a new tab (1.2.9: no longer opens the address editor and keyboard on top of it). */
+    private void openNewTab() {
         createNewTab(UrlClassifier.NTP_URL, true);
-        if (omniboxOverlay != null) {
-            omniboxOverlay.post(new Runnable() {
-                @Override
-                public void run() {
-                    if (!isFinishing()) {
-                        openOmniboxEditor();
-                    }
-                }
-            });
+    }
+
+    /**
+     * 1.2.9: from incognito back to the normal tabs. The incognito tabs stay (kept encrypted) until the user
+     * closes them, so they come back the next time incognito opens.
+     */
+    protected void switchToNormalTabs() {
+        if (!isIncognitoMode()) {
+            return;
+        }
+        persistNormalTabs();
+        Intent norm = new Intent(this, VeloBrowserActivity.class);
+        norm.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        try {
+            startActivity(norm, android.app.ActivityOptions.makeCustomAnimation(
+                    this, android.R.anim.fade_in, android.R.anim.fade_out).toBundle());
+        } catch (RuntimeException e) {
+            startActivity(norm);
         }
     }
 
@@ -3143,9 +3159,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         items.add(new PlusMenu.Item(VeloIcons.PLUS, inc ? "Tab ẩn danh mới" : "Tab mới", null, new Runnable() {
             @Override
             public void run() {
-                openNewTabTyping();
+                openNewTab();
             }
         }));
+        if (inc) {
+            items.add(new PlusMenu.Item(VeloIcons.TABS, "Về tab thường", null, new Runnable() {
+                @Override
+                public void run() {
+                    switchToNormalTabs();
+                }
+            }));
+        }
         if (!inc) {
             items.add(new PlusMenu.Item(VeloIcons.INCOGNITO, "Tab ẩn danh", null, new Runnable() {
                 @Override
@@ -4309,6 +4333,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     createNewTab(UrlClassifier.NTP_URL, true);
                 }
             });
+            sheet.row(VeloIcons.TABS, "Về tab thường", new Runnable() {
+                @Override
+                public void run() {
+                    switchToNormalTabs();
+                }
+            });
             sheet.row(VeloIcons.CLOSE, "Đóng tab hiện tại", new Runnable() {
                 @Override
                 public void run() {
@@ -4625,9 +4655,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 break;
             case OverflowMenu.ACTION_NEW_TAB:
                 if (isIncognitoMode()) {
-                    Intent norm = new Intent(this, VeloBrowserActivity.class);
-                    norm.putExtra(EXTRA_INITIAL_URL, UrlClassifier.NTP_URL);
-                    startActivity(norm);
+                    switchToNormalTabs(); // 1.2.9: "Tab thường" goes back to the normal tabs as they were
                 } else {
                     createNewTab(UrlClassifier.NTP_URL, true);
                 }
@@ -5180,6 +5208,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return;
         }
         cur.appTapAt = 0L; // typed / programmatic loads are not part of a tapped-link chain
+        VeloVideoBridge.clearVideoTap(cur.webView); // 1.2.9: nor guarded as a jump after pressing play
         String url = TextUtils.isEmpty(rawUrl) ? UrlClassifier.NTP_URL : rawUrl;
         if (url.startsWith("velo://shields")) {
             VeloShieldsActivity.launch(this, !isIncognitoMode() && !cur.isNtp() ? cur.url : null);
@@ -5353,6 +5382,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 new String[]{"https://accounts.google.com"});
 
         VeloVideoBridge.attachToWebView(wv, this);
+        // 1.2.9: before any page script: ad catchers over the player, window.open / form / link traps after
+        // a touch on the player (ad code copies window.open on load, so a later script is too late)
+        wv.addJavascriptInterface(new VeloPlayerGuard.JumpBridge(wv), VeloPlayerGuard.JS_NAME);
+        VeloWebViewCompat.addDocumentStartScript(wv, VeloPageGuard.guard(VeloPlayerGuard.DOC_START_JS), new String[]{"*"});
         // Embedded players live in (often cross-origin) iframes that evaluateJavascript never reaches.
         VeloWebViewCompat.addDocumentStartScript(wv, VeloPageGuard.guard(VeloVideoBridge.buildFrameScript(this)),
                 new String[]{"*"});
@@ -5455,6 +5488,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return null;
                 }
                 String pageUrl = tab.url;
+                if (request.isForMainFrame() && isPostJumpAfterPlay(view, pageUrl, request)) {
+                    // 1.2.9: a form posted into this tab right after a touch on the player (WebView never asks
+                    // shouldOverrideUrlLoading about POST): 204 keeps the page where it is
+                    VeloJumpLog.add("post", "chặn", request.getUrl().toString());
+                    tab.blockedThisPage.incrementAndGet();
+                    return new WebResourceResponse("text/plain", "UTF-8", 204, "No Content", null,
+                            new java.io.ByteArrayInputStream(new byte[0]));
+                }
                 if (request.isForMainFrame()) {
                     // a new document (link, reload, back/forward): its ad count starts from zero
                     tab.blockedThisPage.set(0);
@@ -5546,20 +5587,46 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     }
                     return true;
                 }
+                if (request.isForMainFrame() && VeloVideoBridge.recentVideoTap(view, VIDEO_TAP_GUARD_MS + 5000L)) {
+                    VeloJumpLog.add("nav", "g=" + request.hasGesture() + " r=" + request.isRedirect() + " player="
+                            + VeloVideoBridge.lastTapWasOnPlayer(view), target);
+                }
                 if (request.isForMainFrame()) {
                     String pageHost = UrlClassifier.extractHost(tab.url);
                     String destHost = UrlClassifier.extractHost(target);
                     boolean sameSite = pageHost.isEmpty() || destHost.isEmpty()
                             || ShieldsMatcher.isSameSite(pageHost, destHost);
+                    boolean blockOn = VeloConfig.isBlockAutoRedirectsEnabled(VeloBrowserActivity.this);
                     if (!sameSite && !isTrustedOAuthPopupUrl(target)) {
                         boolean hasTouch = VeloVideoBridge.hasRecentRealTouch(view, 2200L);
                         boolean adPopup = ShieldsEngine.shouldBlockPopup(target, tab.url);
-                        if (shouldBlockAutoRedirectOrJump(
-                                VeloConfig.isBlockAutoRedirectsEnabled(VeloBrowserActivity.this),
+                        if (shouldBlockAutoRedirectOrJump(blockOn,
                                 false, request.hasGesture(), request.isRedirect(),
                                 tab.loading, hasTouch, false, adPopup)) {
                             ShieldsEngine.recordExternalBlock(tab.url);
                             tab.blockedThisPage.incrementAndGet();
+                            return true;
+                        }
+                        if (blockOn && VeloVideoBridge.recentVideoTap(view, VIDEO_TAP_GUARD_MS)
+                                && isVideoTapJump(request.isRedirect(), VeloVideoBridge.lastTapWasOnPlayer(view),
+                                tappedLinkLeadsTo(tab, view, target))) {
+                            // 1.2.9: after a tap on the video / play, the page does not move to another site:
+                            // ad scripts fire seconds later, ad links lie over the player, "/go/" pages redirect
+                            VeloJumpLog.add("nav", "chặn", target);
+                            ShieldsEngine.recordExternalBlock(tab.url);
+                            tab.blockedThisPage.incrementAndGet();
+                            final String jumpTo = target;
+                            offerBlockedJump(tab, "Đã chặn chuyển sang " + UrlClassifier.formatDisplayHost(target),
+                                    "Vẫn mở", new Runnable() {
+                                        @Override
+                                        public void run() {
+                                            if (tab.webView == view && tabs.contains(tab)) {
+                                                tab.appTapAt = 0L;
+                                                VeloVideoBridge.clearVideoTap(view);
+                                                view.loadUrl(jumpTo);
+                                            }
+                                        }
+                                    });
                             return true;
                         }
                         if (!request.isRedirect()
@@ -5610,6 +5677,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                if (VeloVideoBridge.recentVideoTap(view, VIDEO_TAP_GUARD_MS + 5000L)) {
+                    VeloJumpLog.add("page", "bắt đầu tải", url); // 1.2.9: also moves that never asked us
+                }
                 if (tab.popupPending) {
                     if (TextUtils.isEmpty(url) || url.startsWith("about:")) {
                         return; // the empty document every new window starts with
@@ -5624,6 +5694,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 tab.loading = true;
                 tab.docStartUptime = android.os.SystemClock.uptimeMillis();
+
                 checkPageReaderSoon();
                 if (tab.readPermille >= 0 && url != null && !url.equals(tab.readUrl)) {
                     rememberReadingPosition(tab); // leaving that page: keep how far it was read
@@ -5965,6 +6036,18 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 final boolean hasRecentTouch = VeloVideoBridge.hasRecentRealTouch(view, 2200L);
                 final boolean blockPopupsOn = VeloConfig.isBlockPopupsEnabled(VeloBrowserActivity.this);
+                if (VeloVideoBridge.recentVideoTap(view, VIDEO_TAP_GUARD_MS)) {
+                    VeloJumpLog.add("popup", "mở cửa sổ g=" + isUserGesture + " player="
+                            + VeloVideoBridge.lastTapWasOnPlayer(view), tappedLinkUrl(view));
+                }
+                if (blockPopupsOn && VeloVideoBridge.recentVideoTap(view, VIDEO_TAP_GUARD_MS)
+                        && VeloVideoBridge.lastTapWasOnPlayer(view)) {
+                    // 1.2.9: the tap was on the video: no window of any site (same-site "tab-under" copies too)
+                    VeloJumpLog.add("popup", "chặn", "");
+                    ShieldsEngine.recordExternalBlock(tab.url);
+                    tab.blockedThisPage.incrementAndGet();
+                    return false;
+                }
                 WebView.HitTestResult hit = view.getHitTestResult();
                 int hitType = hit != null ? hit.getType() : WebView.HitTestResult.UNKNOWN_TYPE;
                 String extra = (hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE
@@ -6005,6 +6088,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 pop.popupTouch = hasRecentTouch;
                 pop.popupBlockOn = blockPopupsOn;
                 pop.popupTappedLink = tappedLinkUrl(view);
+                pop.popupVideoTap = VeloVideoBridge.recentVideoTap(view, VIDEO_TAP_GUARD_MS);
+                pop.popupOnPlayer = VeloVideoBridge.lastTapWasOnPlayer(view);
                 pop.popupHitType = hitType;
                 pop.popupTapOnPage = tapOnCurrentPage(tab, view);
                 final WebView popWv;
@@ -6976,7 +7061,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         String pageHost = UrlClassifier.extractHost(pop.popupOpenerUrl);
         String destHost = UrlClassifier.extractHost(u);
         boolean sameSite = !pageHost.isEmpty() && !destHost.isEmpty() && ShieldsMatcher.isSameSite(pageHost, destHost);
-        boolean adPopup = !sameSite && ShieldsEngine.shouldBlockPopup(u, pop.popupOpenerUrl);
+        // 1.2.9: filter rules may name a site's own pop-up path ("/pop?url="), so same-site windows are asked too
+        boolean adPopup = ShieldsEngine.shouldBlockPopup(u, pop.popupOpenerUrl);
         BrowserTab opener = null;
         for (BrowserTab t : tabs) {
             if (t.id.equals(pop.popupOpenerId)) {
@@ -6992,8 +7078,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             dropPendingPopup(pop);
             return true;
         }
-        if (pop.popupBlockOn && isTapHijack(pop.popupTapOnPage, pop.popupHitType, pop.popupTappedLink,
-                pop.popupOpenerUrl, u)) {
+        if (pop.popupVideoTap) {
+            VeloJumpLog.add("popup", "địa chỉ cửa sổ", u);
+        }
+        if (pop.popupBlockOn && (isTapHijack(pop.popupTapOnPage, pop.popupHitType, pop.popupTappedLink,
+                pop.popupOpenerUrl, u) || isVideoTapPopup(pop.popupVideoTap,
+                pop.popupOnPlayer ? null : pop.popupTappedLink, pop.popupOpenerUrl, u))) {
             // 1.2.7: the tap was not on a link to this site: an ad script opened its own window (and no app)
             ShieldsEngine.recordExternalBlock(pop.popupOpenerUrl);
             dropPendingPopup(pop);
@@ -7230,6 +7320,66 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return true;
         }
         return isUserGesture && hasRecentTouch;
+    }
+
+    /** 1.2.9: how long after a tap on the video / play the page may not move to another site or open one. */
+    static final long VIDEO_TAP_GUARD_MS = 10000L;
+
+    /** 1.2.9: the user just tapped (on this document) a link whose site is the target's site. */
+    private static boolean tappedLinkLeadsTo(BrowserTab tab, WebView view, String target) {
+        if (!tapOnCurrentPage(tab, view)) {
+            return false;
+        }
+        String link = tappedLinkUrl(view);
+        if (link == null || !(link.regionMatches(true, 0, "https://", 0, 8)
+                || link.regionMatches(true, 0, "http://", 0, 7))) {
+            return false;
+        }
+        String a = UrlClassifier.extractHost(link);
+        String b = UrlClassifier.extractHost(target);
+        return !a.isEmpty() && !b.isEmpty() && ShieldsMatcher.isSameSite(a, b);
+    }
+
+    /**
+     * 1.2.9: within the guard after a tap on the video / play, a main-frame move to another site is a jump
+     * unless the user tapped a real link to that site afterwards. When the latest tap was the one on the player,
+     * a "link" under it is an ad lying over the video, and server redirects belong to the ad too.
+     */
+    public static boolean isVideoTapJump(boolean isRedirect, boolean lastTapOnPlayer, boolean tappedLinkToDest) {
+        if (lastTapOnPlayer) {
+            return true;
+        }
+        return !isRedirect && !tappedLinkToDest;
+    }
+
+    /** 1.2.9: a POST into this tab to another site right after a touch on the player. */
+    private boolean isPostJumpAfterPlay(WebView view, String pageUrl, WebResourceRequest request) {
+        if (!"POST".equalsIgnoreCase(request.getMethod())
+                || !VeloConfig.isBlockAutoRedirectsEnabled(this)
+                || !VeloVideoBridge.recentVideoTap(view, VIDEO_TAP_GUARD_MS)
+                || !VeloVideoBridge.lastTapWasOnPlayer(view)) {
+            return false;
+        }
+        String target = request.getUrl().toString();
+        String a = UrlClassifier.extractHost(pageUrl);
+        String b = UrlClassifier.extractHost(target);
+        return !a.isEmpty() && !b.isEmpty() && !ShieldsMatcher.isSameSite(a, b) && !isTrustedOAuthPopupUrl(target);
+    }
+
+    /** 1.2.9: a window to another site opened after a tap on the video / play, not by a link to that site. */
+    public static boolean isVideoTapPopup(boolean videoTap, String tappedLink, String openerUrl, String targetUrl) {
+        if (!videoTap || targetUrl == null || isTrustedOAuthPopupUrl(targetUrl)) {
+            return false;
+        }
+        String pageHost = UrlClassifier.extractHost(openerUrl);
+        String destHost = UrlClassifier.extractHost(targetUrl);
+        if (pageHost.isEmpty() || destHost.isEmpty() || ShieldsMatcher.isSameSite(pageHost, destHost)) {
+            return false;
+        }
+        String link = tappedLink != null ? tappedLink.trim() : "";
+        boolean webLink = link.regionMatches(true, 0, "https://", 0, 8) || link.regionMatches(true, 0, "http://", 0, 7);
+        String linkHost = webLink ? UrlClassifier.extractHost(link) : "";
+        return linkHost.isEmpty() || !ShieldsMatcher.isSameSite(linkHost, destHost);
     }
 
     public static boolean shouldBlockAutoRedirectOrJump(boolean blockAutoRedirectsSetting,
@@ -8084,9 +8234,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return;
         }
         if (isIncognitoMode()) {
-            // 1.2.8: Back leaves the app but keeps the incognito tabs; they end only when closed
-            persistNormalTabs();
-            moveTaskToBack(true);
+            // 1.2.9: Back goes to the normal tabs; the incognito tabs are kept until the user closes them
+            switchToNormalTabs();
             return;
         }
         super.onBackPressed();

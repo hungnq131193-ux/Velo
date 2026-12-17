@@ -104,7 +104,8 @@ final class VeloPageGuard {
             + "Object.defineProperty(window,K,{configurable:true,enumerable:true,"
             + "get:function(){return undefined;},"
             + "set:function(v){g.off=true;try{delete window[K];}catch(e){}window[K]=v;"
-            + "var u=g.u;g.u=[];for(var i=u.length-1;i>=0;i--){try{u[i]();}catch(e){}}}});"
+            + "var u=g.u;g.u=[];for(var i=u.length-1;i>=0;i--){try{u[i]();}catch(e){}}"
+            + "try{var J=window.__veloJumpGuard;if(J)J.blocked('cf-off',location.href);}catch(e){}}});"
             + "}catch(e){}})();";
 
     /** Wraps a page script so it does nothing on check pages / frames. */

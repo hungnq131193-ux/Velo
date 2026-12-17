@@ -43,7 +43,9 @@ final class IncognitoSessionStore {
     private static final java.util.concurrent.atomic.AtomicLong SEQ = new java.util.concurrent.atomic.AtomicLong();
     /** Bumped by {@link #wipe}: saves queued before it are dropped. */
     private static final java.util.concurrent.atomic.AtomicInteger GEN = new java.util.concurrent.atomic.AtomicInteger();
-    private static long written;
+    private static volatile long written;
+    /** 1.2.9: whether the newest queued save keeps a session (the file may not be written yet). */
+    private static volatile boolean queuedWorth;
 
     static final class Session {
         final List<BrowserStorage.TabState> tabs;
@@ -63,7 +65,13 @@ final class IncognitoSessionStore {
     }
 
     static boolean hasSession(Context ctx) {
-        return ctx != null && file(ctx).isFile();
+        if (ctx == null) {
+            return false;
+        }
+        if (SEQ.get() > written) {
+            return queuedWorth; // a save is still on its way: judge by what it will write
+        }
+        return file(ctx).isFile();
     }
 
     /** Worth keeping: at least one tab that is not a blank New Tab page. */
@@ -107,8 +115,9 @@ final class IncognitoSessionStore {
             return;
         }
         final Context app = ctx.getApplicationContext();
-        final long seq = SEQ.incrementAndGet();
         final int gen = GEN.get();
+        queuedWorth = worthKeeping(tabs);
+        final long seq = SEQ.incrementAndGet();
         VeloExecutors.io(new Runnable() {
             @Override
             public void run() {
@@ -184,6 +193,8 @@ final class IncognitoSessionStore {
         }
         GEN.incrementAndGet();
         synchronized (LOCK) {
+            queuedWorth = false;
+            written = SEQ.get(); // saves queued before the wipe are dropped
             deleteFile(ctx);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 try {

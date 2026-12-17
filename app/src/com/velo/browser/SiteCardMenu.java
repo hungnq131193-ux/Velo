@@ -853,7 +853,8 @@ public final class SiteCardMenu {
             if (!st.incognito) {
                 g.add(VeloIcons.ASSISTANT, "Trợ lý Velo", OverflowMenu.ACTION_ASSISTANT, false, null);
             }
-            g.add(VeloIcons.PLUS, "Tab mới", OverflowMenu.ACTION_NEW_TAB, false, null);
+            g.add(st.incognito ? VeloIcons.TABS : VeloIcons.PLUS, st.incognito ? "Tab thường" : "Tab mới",
+                    OverflowMenu.ACTION_NEW_TAB, false, null);
             g.add(VeloIcons.INCOGNITO, st.incognito ? "Tab ẩn danh mới" : "Tab ẩn danh",
                     OverflowMenu.ACTION_NEW_INCOGNITO_TAB, false, null);
             g.add(VeloIcons.CLOCK, "Lịch sử", OverflowMenu.ACTION_HISTORY, false, null);

@@ -289,7 +289,7 @@ public class Velo128Test {
         String persist = Velo113FeaturesTest.body(act, act.indexOf("private void persistNormalTabs()"));
         assert persist.contains("IncognitoSessionStore.saveAsync(this, list,");
         String back = Velo113FeaturesTest.body(act, act.indexOf("public void onBackPressed()"));
-        assert back.contains("moveTaskToBack(true);");
+        assert back.contains("switchToNormalTabs();") : "1.2.9: Back goes to the normal tabs, keeping incognito";
         java.util.List<BrowserStorage.TabState> tabs = new java.util.ArrayList<BrowserStorage.TabState>();
         tabs.add(new BrowserStorage.TabState("a", "New", UrlClassifier.NTP_URL));
         assert !IncognitoSessionStore.worthKeeping(tabs) : "a blank incognito is not kept";

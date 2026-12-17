@@ -182,6 +182,35 @@ public class VeloShieldsActivity extends Activity {
                     }
                 }));
 
+        // 1.2.9: what a page did when it still jumped, to send to the developer
+        LinearLayout logCard = makeCardBox();
+        logCard.setOrientation(LinearLayout.VERTICAL);
+        logCard.addView(VeloTheme.text(this, "Nhật ký chuyển trang", 15f, VeloTheme.textPrimary(this, false), true));
+        TextView logSub = VeloTheme.text(this, "Trang vẫn tự nhảy? Chạm để gửi các lần chuyển trang / cửa sổ gần đây ("
+                + VeloJumpLog.size() + " dòng, chỉ lưu tạm trong bộ nhớ).", 12.5f, VeloTheme.textSecondary(this, false), false);
+        logSub.setPadding(0, dp(3), 0, 0);
+        logCard.addView(logSub);
+        logCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                String ver = "";
+                try {
+                    ver = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                } catch (Exception e) {
+                    VeloLog.w("VeloShields", "version", e);
+                }
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, VeloJumpLog.dump(ver));
+                try {
+                    startActivity(Intent.createChooser(send, "Gửi nhật ký chuyển trang"));
+                } catch (RuntimeException e) {
+                    VeloLog.w("VeloShields", "share log", e);
+                }
+            }
+        });
+        body.addView(logCard);
+
         LinearLayout modeCard = makeCardBox();
         modeCard.setOrientation(LinearLayout.HORIZONTAL);
         modeCard.setGravity(Gravity.CENTER_VERTICAL);
