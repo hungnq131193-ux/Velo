@@ -1074,6 +1074,13 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloConfig.setOpenAppLinksEnabled(a, checked);
                     }
                 });
+        toggle(gPrivacy, "Vượt chặn nhà mạng", "Trang bị nhà mạng chặn bằng DNS (ví dụ trả về 127.0.0.1) tự mở qua DNS-over-HTTPS, không cần VPN.",
+                VeloUnblock.isEnabled(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloUnblock.setEnabled(a, checked);
+                    }
+                });
         final TextView dnsSub = link(gPrivacy, VeloIcons.DNS, "DNS bảo mật (DoH)", dnsLine(), new View.OnClickListener() {
             @Override
             public void onClick(View v) {

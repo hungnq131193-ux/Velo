@@ -148,15 +148,6 @@ final class VeloActionLight {
             invalidateSelf();
         }
 
-        /** A resting glow of the moving light (selected tab card): 0 = none, 1 = full. */
-        void setSteady(float level) {
-            level = Math.max(0f, Math.min(1f, level));
-            if (level != steady) {
-                steady = level;
-                invalidateSelf();
-            }
-        }
-
         void surge() {
             if (fx) {
                 surgeAt = now();
@@ -181,10 +172,6 @@ final class VeloActionLight {
                 flashAt = now();
                 invalidateSelf();
             }
-        }
-
-        boolean isLit() {
-            return surgeAt >= 0 || keyAt >= 0 || flashAt >= 0;
         }
 
         @Override

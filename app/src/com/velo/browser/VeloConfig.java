@@ -204,10 +204,6 @@ public final class VeloConfig {
         return getToolbarLayout(ctx) == LAYOUT_BOTTOM_MERGED;
     }
 
-    public static void setBottomToolbar(Context ctx, boolean bottom) {
-        setToolbarLayout(ctx, bottom ? LAYOUT_SPLIT : LAYOUT_TOP_MERGED);
-    }
-
     private static final String KEY_WEB_DARK_FORCE = "web_dark_force_v109";
     private static final String KEY_YT_APP_MODE = "youtube_app_mode";
     private static final String KEY_TRANSLATE_TARGET = "translate_target_lang";

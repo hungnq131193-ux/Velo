@@ -16,10 +16,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -204,7 +202,6 @@ public final class VeloGoogleSyncManager {
         }
     }
 
-
     // ---- Sign-in identity -------------------------------------------------------------------------
     // Google refuses some embedded browsers ("This browser or app may not be secure"). The sign-in
     // screen first presents Velo as a normal mobile browser; if Google still refuses, it retries with a
@@ -378,18 +375,6 @@ public final class VeloGoogleSyncManager {
         return ctx != null ? prefs(ctx).getString(KEY_ACCOUNT_EMAIL, "") : "";
     }
 
-    public static void setAccountEmail(Context ctx, String email) {
-        if (ctx == null) {
-            return;
-        }
-        String clean = email != null ? email.trim() : "";
-        SharedPreferences.Editor ed = prefs(ctx).edit().putString(KEY_ACCOUNT_EMAIL, clean);
-        if (!clean.isEmpty()) {
-            ed.putBoolean(KEY_EXPLICIT_SIGNED_OUT, false);
-        }
-        ed.apply();
-    }
-
     public static boolean isSyncSearchEnabled(Context ctx) {
         return ctx == null || prefs(ctx).getBoolean(KEY_SYNC_SEARCH, true);
     }
@@ -443,12 +428,6 @@ public final class VeloGoogleSyncManager {
             VeloLog.w(TAG, "Persistable Drive URI grant fallback", e);
         }
         prefs(ctx).edit().putString(KEY_CLOUD_DRIVE_URI, uri.toString()).apply();
-    }
-
-    public static void clearBoundCloudDriveUri(Context ctx) {
-        if (ctx != null) {
-            prefs(ctx).edit().putString(KEY_CLOUD_DRIVE_URI, "").apply();
-        }
     }
 
     public static String suggestCloudFileName(Context ctx) {

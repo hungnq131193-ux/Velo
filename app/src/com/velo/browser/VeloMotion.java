@@ -6,7 +6,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.os.Build;
 import android.view.MotionEvent;
 import android.view.View;
@@ -179,19 +178,6 @@ public final class VeloMotion {
             a.withLayer();
         }
         return a;
-    }
-
-    /** Ends with every transform back at rest (scale 1, alpha 1, translation 0), then runs {@code then}. */
-    public static Runnable resetThen(final View v, final Runnable then) {
-        return new Runnable() {
-            @Override
-            public void run() {
-                resetTransforms(v);
-                if (then != null) {
-                    then.run();
-                }
-            }
-        };
     }
 
     public static void resetTransforms(View v) {

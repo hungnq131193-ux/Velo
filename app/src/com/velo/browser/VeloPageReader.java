@@ -100,10 +100,6 @@ final class VeloPageReader {
         return pageUrl;
     }
 
-    float currentRate() {
-        return RATES[rateIdx];
-    }
-
     String currentRateLabel() {
         return rateLabel(RATES[rateIdx]);
     }

@@ -390,10 +390,6 @@ final class CapsuleBar {
             image.setShader(shader);
         }
 
-        boolean hasIcon() {
-            return icon != null;
-        }
-
         @Override
         protected void onBoundsChange(Rect b) {
             super.onBoundsChange(b);

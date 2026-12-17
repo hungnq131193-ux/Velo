@@ -13,4 +13,6 @@ public interface WebViewProviderFactoryBoundaryInterface {
     InvocationHandler getWebkitToCompatConverter();
 
     String[] getSupportedFeatures();
+
+    InvocationHandler getProxyController();
 }

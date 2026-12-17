@@ -200,12 +200,12 @@ public class Velo114FeaturesTest {
         String cm = Velo113FeaturesTest.body(act, act.indexOf("public void commit(int index)"));
         assert cm.contains("carouselCommitting = true;") && cm.contains("finally {\n                        carouselCommitting = false;");
         String allowed = Velo113FeaturesTest.body(act, act.indexOf("public boolean swipeAllowed()"));
-        assert allowed.contains("tabStrip.getParent() == null") && allowed.contains("!plusMenu.isShowing()");
+        assert allowed.contains("!tabStrip.isOpen()") && allowed.contains("!plusMenu.isShowing()");
         String end = Velo113FeaturesTest.body(act, act.indexOf("private void endBarGestures()"));
         assert end.contains("tabCarousel.abort()") && end.contains("tabStrip.dismissNow()") && end.contains("plusMenu.dismiss()");
         String pause = Velo113FeaturesTest.body(act, act.indexOf("protected void onPause()"));
         assert pause.contains("endBarGestures();");
-        assert !act.contains("thumbnail.recycle()") && !car.contains(".recycle()") && !src("TabStrip.java").contains(".recycle()")
+        assert !act.contains("thumbnail.recycle()") && !car.contains(".recycle()") && !src("TabStrip.java").replace("velocity.recycle()", "").contains(".recycle()")
                 : "previews are never recycled (1.1.2 crash fix)";
     }
 

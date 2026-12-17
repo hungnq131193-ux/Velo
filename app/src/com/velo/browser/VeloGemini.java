@@ -2,7 +2,6 @@ package com.velo.browser;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.os.Looper;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;

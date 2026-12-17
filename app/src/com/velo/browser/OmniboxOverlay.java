@@ -35,8 +35,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import org.json.JSONArray;
-import org.json.JSONException;
 
 /**
  * Full-screen Address & Search Omnibox Overlay with clipboard Paste-and-Go,
@@ -476,22 +474,6 @@ public final class OmniboxOverlay extends LinearLayout {
                 topHeader.setTranslationY(0f);
             }
         });
-    }
-
-    /** Hides immediately (fullscreen video, PiP) without motion. */
-    public void hideNow() {
-        querySeq++;
-        animate().cancel();
-        pillBox.animate().cancel();
-        pillBox.setAlpha(1f);
-        pillBox.setScaleX(1f);
-        pillBox.setScaleY(1f);
-        pillBox.setTranslationX(0f);
-        pillBox.setTranslationY(0f);
-        hiding = false;
-        topHeader.setTranslationY(0f);
-        VeloMotion.resetTransforms(this);
-        setVisibility(GONE);
     }
 
     private boolean animateRowsNext = false;

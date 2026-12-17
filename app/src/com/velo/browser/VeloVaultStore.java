@@ -117,10 +117,6 @@ public final class VeloVaultStore {
         this.file = file;
     }
 
-    public File getFile() {
-        return file;
-    }
-
     public String getEmail() {
         return email;
     }
@@ -314,10 +310,6 @@ public final class VeloVaultStore {
             throw new IOException("AES-GCM unavailable", ex);
         }
         save();
-    }
-
-    public List<Record> getRecords() {
-        return new ArrayList<Record>(records.values());
     }
 
     public int liveCount() {

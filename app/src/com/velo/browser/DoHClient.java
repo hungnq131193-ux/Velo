@@ -8,7 +8,6 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -89,10 +88,6 @@ public final class DoHClient {
         this.endpoint = endpoint != null
                 ? endpoint
                 : SecureDnsConfig.presetEndpoint(SecureDnsConfig.PROVIDER_CLOUDFLARE);
-    }
-
-    public SecureDnsConfig.Endpoint getEndpoint() {
-        return endpoint;
     }
 
     public static boolean probeEndpoint(SecureDnsConfig.Endpoint ep) {
@@ -388,24 +383,6 @@ public final class DoHClient {
             byte[] buf = new byte[respLen];
             in.readFully(buf);
             return buf;
-        }
-    }
-
-    private byte[] queryUdp(String ipLiteral, byte[] dnsQuery) throws IOException {
-        try (DatagramSocket ds = new DatagramSocket()) {
-            if (protector != null) {
-                protector.protectDatagram(ds);
-            }
-            ds.setSoTimeout(2000);
-            InetAddress addr = InetAddress.getByAddress(ipLiteral, parseIpv4Literal(ipLiteral));
-            DatagramPacket req = new DatagramPacket(dnsQuery, dnsQuery.length, addr, 53);
-            ds.send(req);
-            byte[] buf = new byte[1472];
-            DatagramPacket resp = new DatagramPacket(buf, buf.length);
-            ds.receive(resp);
-            byte[] out = new byte[resp.getLength()];
-            System.arraycopy(buf, 0, out, 0, resp.getLength());
-            return out;
         }
     }
 

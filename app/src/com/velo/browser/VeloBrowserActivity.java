@@ -3,10 +3,8 @@ package com.velo.browser;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
-import android.content.ContentValues;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -22,16 +20,12 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Message;
-import android.provider.MediaStore;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -60,12 +54,7 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
-import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -409,6 +398,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (!isIncognitoMode()) {
             VeloDnsVpnService.ensureStartedOnLaunch(this);
         }
+        VeloUnblock.init(this, isIncognitoMode()); // 1.2.8: sites the network blocks go through Velo's proxy
         storage = new BrowserStorage(getFilesDir());
         VeloMediaFx.attachHost(this, this);
 
@@ -1920,7 +1910,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private void restoreOrInitTabs(Intent launchIntent) {
         String incomingUrl = extractIntentUrl(launchIntent);
-        if (!isIncognitoMode()) {
+        if (isIncognitoMode()) {
+            IncognitoSessionStore.Session kept = IncognitoSessionStore.load(this);
+            if (kept != null) {
+                for (BrowserStorage.TabState st : kept.tabs) {
+                    tabs.add(new BrowserTab(st.id, st.url, st.title, VeloConfig.isDesktopDefault(this)));
+                }
+                if (pendingActiveTabId == null && !kept.activeId.isEmpty()) {
+                    pendingActiveTabId = kept.activeId;
+                }
+            }
+        } else {
             List<BrowserStorage.TabState> saved = storage.loadTabs();
             for (BrowserStorage.TabState st : saved) {
                 BrowserTab bt = new BrowserTab(st.id, st.url, st.title, VeloConfig.isDesktopDefault(this));
@@ -2544,7 +2544,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         activeTabIndex = VeloMotionSpec.activeAfterClose(activeTabIndex, index, tabs.size());
         final ClosedTab closed = removed.isNtp() ? null : new ClosedTab(removed, index);
         rememberReadingPosition(removed); // 1.1.7: "Mở lại tab vừa đóng" continues where you were
-        destroyTabWebView(removed);
+        retireClosedWebView(removed);
         // 1.1.2: never recycle() a tab preview. Tab-switcher cards, the zoom ghost and transitions may
         // still hold it for a frame or two; drawing a recycled bitmap crashes the app. The GC frees it.
         removed.thumbnail = null;
@@ -2631,82 +2631,51 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             persistNormalTabs();
             switchToTab(idx);
         }
+        if (tabStrip != null && tabStrip.isOpen()) {
+            tabStrip.reload(); // "Hoàn tác" while the strip is still open
+        }
     }
 
-    // ------------------------------------------------------------------ snackbar ("Hoàn tác")
+    // ------------------------------------------------------------------ snackbar ("Hoàn tác"): UndoBar
 
-    private View undoBar;
-    private Runnable undoBarTimeout;
+    private UndoBar undoBar;
+
+    private UndoBar undoBar() {
+        if (undoBar == null) {
+            undoBar = new UndoBar(this, rootStack, new UndoBar.Host() {
+                @Override
+                public int bottomMargin() {
+                    return undoBarBottomMargin();
+                }
+            });
+        }
+        return undoBar;
+    }
 
     private void showUndoBar(String message, final Runnable undo) {
         showUndoBar(message, "Hoàn tác", undo);
     }
 
     private void showUndoBar(String message, String actionLabel, final Runnable undo) {
-        hideUndoBar(false);
-        final LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setClickable(true);
-        bar.setPadding(dp(16), dp(4), dp(6), dp(4));
-        bar.setMinimumHeight(dp(48));
-        bar.setElevation(dp(8));
-        bar.setBackground(VeloTheme.rounded(this, 0xF0303134, 14f, 0, 0));
-        TextView msg = VeloTheme.text(this, message, 14f, 0xFFF1F3F4, false);
-        bar.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView action = VeloTheme.text(this, actionLabel, 14f, 0xFF8AB4F8, true);
-        action.setGravity(Gravity.CENTER);
-        action.setPadding(dp(14), 0, dp(14), 0);
-        action.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 12f, true));
-        action.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                hideUndoBar(false);
-                undo.run();
-            }
-        });
-        bar.addView(action, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        lp.leftMargin = dp(12);
-        lp.rightMargin = dp(12);
-        lp.bottomMargin = undoBarBottomMargin();
-        rootStack.addView(bar, lp);
-        undoBar = bar;
-        VeloMotion.show(bar, VeloMotion.SMALL_MS, 0.96f, 12f, null);
-        undoBarTimeout = new Runnable() {
-            @Override
-            public void run() {
-                hideUndoBar(true);
-            }
-        };
-        rootStack.postDelayed(undoBarTimeout, 5000L);
+        showUndoBar(message, actionLabel, undo, UndoBar.DEFAULT_MS);
+    }
+
+    private void showUndoBar(String message, String actionLabel, final Runnable undo, long showMs) {
+        undoBar().show(message, actionLabel, undo, showMs);
     }
 
     private void hideUndoBar(boolean animate) {
-        if (undoBarTimeout != null) {
-            rootStack.removeCallbacks(undoBarTimeout);
-            undoBarTimeout = null;
-        }
-        final View bar = undoBar;
-        undoBar = null;
-        if (bar == null) {
-            return;
-        }
-        if (animate && VeloMotion.enabled(this)) {
-            VeloMotion.hide(bar, VeloMotion.SMALL_MS, 0.96f, 12f, new Runnable() {
-                @Override
-                public void run() {
-                    rootStack.removeView(bar);
-                }
-            });
-        } else {
-            rootStack.removeView(bar);
+        if (undoBar != null) {
+            undoBar.hide(animate);
         }
     }
 
     private int undoBarBottomMargin() {
         int m = dp(16);
+        if (tabStrip != null && tabStrip.isOpen() && tabStrip.direction() < 0 && rootStack.getHeight() > 0) {
+            // 1.2.8: a tab closed from the strip: the bar sits above the cards instead of over them
+            return Math.max(m, Math.round(rootStack.getHeight() - tabStrip.farEdge()) + dp(8));
+        }
         if (bottomNavToolbar != null && bottomNavToolbar.isShown() && bottomNavToolbar.getHeight() > 0
                 && rootStack.getHeight() > 0) {
             int[] b = new int[2];
@@ -2746,13 +2715,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             toolbarSwipe = new ToolbarSwipeController(this, new ToolbarSwipeController.Host() {
                 @Override
                 public boolean swipeAllowed() {
-                    return tabs.size() > 1 && activeCustomVideoView == null && !isInPipCompat()
+                    return !tabs.isEmpty() && activeCustomVideoView == null && !isInPipCompat()
                             && viewportContainer != null
                             && (omniboxOverlay == null || omniboxOverlay.getVisibility() != View.VISIBLE)
                             && (tabSwitcherOverlay == null || tabSwitcherOverlay.getVisibility() != View.VISIBLE)
                             && (findBar == null || findBar.getVisibility() != View.VISIBLE)
                             && (zapper == null || !zapper.isActive())
-                            && (tabStrip == null || tabStrip.getParent() == null)
+                            && (tabStrip == null || !tabStrip.isOpen()) // 1.2.8: no wait while it fades out
                             && (plusMenu == null || !plusMenu.isShowing());
                 }
 
@@ -2792,9 +2761,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
 
                 @Override
-                public void stripScrub(float x) {
+                public void stripScrub(float x, float y) {
                     if (tabStrip != null) {
-                        tabStrip.scrubTo(x);
+                        tabStrip.scrubTo(x, y);
                     }
                 }
 
@@ -3013,15 +2982,28 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
 
                 @Override
+                public void closeTab(int index) {
+                    closeTabFromStrip(index);
+                }
+
+                @Override
                 public void onStripClosed() {
                     // nothing to restore: the strip only ever drew over the page
                 }
             });
         }
-        // a fresh preview of the current tab, so its card shows what is on screen now
+        // a fresh preview of the current tab (copied from the frame before the strip draws), so its card
+        // shows what is on screen now; the card picks it up as soon as the copy lands
         BrowserTab cur = activeTab();
         if (cur != null) {
-            captureThumbnailAsync(cur, false);
+            captureThumbnailAsync(cur, false, new Runnable() {
+                @Override
+                public void run() {
+                    if (tabStrip != null && tabStrip.isOpen()) {
+                        tabStrip.refreshThumbs();
+                    }
+                }
+            });
         }
         boolean inc = isIncognitoMode();
         tabStrip.setColors(VeloTheme.isDark(this, inc), VeloTheme.accent(this, inc));
@@ -3029,6 +3011,24 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         bar.getLocationInWindow(loc);
         float anchor = direction < 0 ? loc[1] : loc[1] + bar.getHeight();
         tabStrip.open(rootStack, anchor, direction, x);
+    }
+
+    /** 1.2.8: a card thrown off the tab strip. The last tab leaves a fresh New Tab page (or ends incognito). */
+    private void closeTabFromStrip(int index) {
+        if (index < 0 || index >= tabs.size()) {
+            return;
+        }
+        closeTabAt(index);
+        if (tabs.isEmpty()) {
+            if (tabStrip != null) {
+                tabStrip.dismissNow();
+            }
+            if (isIncognitoMode()) {
+                wipeIncognitoAndFinish();
+                return;
+            }
+            createNewTab(UrlClassifier.NTP_URL, true);
+        }
     }
 
     // ------------------------------------------------------------------ 1.1.4 "+" button
@@ -3150,8 +3150,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             items.add(new PlusMenu.Item(VeloIcons.INCOGNITO, "Tab ẩn danh", null, new Runnable() {
                 @Override
                 public void run() {
-                    VeloMotion.startActivity(VeloBrowserActivity.this,
-                            new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class));
+                    openIncognitoWithEclipse(null);
                 }
             }));
         }
@@ -3955,6 +3954,40 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
+    /**
+     * 1.2.8: a closed tab's WebView goes quiet at once (no more callbacks, page and sound stopped) but is
+     * taken down only after the close / switch motion: saving its state and {@code destroy()} cost tens of
+     * milliseconds on the UI thread, which showed as a hitch right when the tab card flew away.
+     */
+    private void retireClosedWebView(BrowserTab tab) {
+        if (tab == null || tab.webView == null) {
+            return;
+        }
+        final WebView wv = tab.webView;
+        tab.webView = null;
+        tab.readResumedUrl = null;
+        VeloMediaService.clearFor(wv);
+        wv.setWebViewClient(new WebViewClient());
+        wv.setWebChromeClient(null);
+        wv.setVisibility(View.GONE);
+        wv.stopLoading();
+        wv.loadUrl("about:blank");
+        Runnable finish = new Runnable() {
+            @Override
+            public void run() {
+                if (wv.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) wv.getParent()).removeView(wv);
+                }
+                wv.destroy();
+            }
+        };
+        if (rootStack != null && !isFinishing()) {
+            rootStack.postDelayed(finish, 450L);
+        } else {
+            finish.run();
+        }
+    }
+
     private static final int THUMB_W = 270;
     private static final int THUMB_H = 338;
     /** Destination config for PixelCopy; falls back to ARGB_8888 if a device rejects RGB_565. */
@@ -4049,7 +4082,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private boolean overlayCoversPage() {
         return (tabSwitcherOverlay != null && tabSwitcherOverlay.getVisibility() == View.VISIBLE)
                 || (omniboxOverlay != null && omniboxOverlay.getVisibility() == View.VISIBLE)
-                || (switchCover != null && switchCover.getVisibility() == View.VISIBLE);
+                || (switchCover != null && switchCover.getVisibility() == View.VISIBLE)
+                || (tabStrip != null && tabStrip.isShowing());
     }
 
     private void captureThumbnailSoftware(BrowserTab tab, View source) {
@@ -4086,7 +4120,18 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     /** (1.1.7) "Midnight": the night closes in from the edges, then incognito opens out of it. */
     private void openIncognitoWithEclipse() {
+        openIncognitoWithEclipse(null);
+    }
+
+    /**
+     * 1.2.8: every way into incognito (tab switcher, + menu, tab-button sheet, ⋮ menu, links opened
+     * in incognito) plays the night. {@code initialUrl}: page to open there, or null.
+     */
+    private void openIncognitoWithEclipse(String initialUrl) {
         final Intent i = new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class);
+        if (initialUrl != null) {
+            i.putExtra(EXTRA_INITIAL_URL, initialUrl);
+        }
         boolean played = VeloPlayFx.eclipseThen(rootStack, new Runnable() {
             @Override
             public void run() {
@@ -4094,14 +4139,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     return;
                 }
                 i.putExtra(VeloPlayFx.EXTRA_ECLIPSE, true);
-                startActivity(i);
+                // no system slide on top of the night (Android 14+ ignores overridePendingTransition here)
+                startActivity(i, android.app.ActivityOptions.makeCustomAnimation(
+                        VeloBrowserActivity.this, 0, 0).toBundle());
                 overridePendingTransition(0, 0);
                 // the night stays until this screen is hidden (onStop), at most 4 s
                 rootStack.postDelayed(clearEclipseRunnable, 4000);
             }
         });
         if (!played) {
-            startActivity(i);
+            VeloMotion.startActivity(this, i);
         }
     }
 
@@ -4284,8 +4331,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             sheet.row(VeloIcons.INCOGNITO, "Tab ẩn danh mới", new Runnable() {
                 @Override
                 public void run() {
-                    VeloMotion.startActivity(VeloBrowserActivity.this,
-                            new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class));
+                    openIncognitoWithEclipse(null);
                 }
             });
             sheet.row(VeloIcons.CLOSE, "Đóng tab hiện tại", new Runnable() {
@@ -4590,7 +4636,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 if (isIncognitoMode()) {
                     createNewTab(UrlClassifier.NTP_URL, true);
                 } else {
-                    startActivity(new Intent(this, VeloIncognitoActivity.class));
+                    openIncognitoWithEclipse(null);
                 }
                 break;
             case OverflowMenu.ACTION_HISTORY:
@@ -5207,9 +5253,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     public void openUrlInNewTab(String url, boolean incognitoTarget) {
         if (incognitoTarget && !isIncognitoMode()) {
-            Intent i = new Intent(this, VeloIncognitoActivity.class);
-            i.putExtra(EXTRA_INITIAL_URL, url);
-            startActivity(i);
+            openIncognitoWithEclipse(url);
             return;
         }
         createNewTab(url, true);
@@ -5303,17 +5347,21 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         applyWebDarkSettings(wv, tab.url);
         wv.getSettings().setTextZoom(VeloSiteRules.textZoom(this, tab.url));
         applyDesktopUserAgent(tab);
+        // 1.2.8: first of all, so every later Velo script can stay out of bot-check pages (see VeloPageGuard)
+        VeloWebViewCompat.addDocumentStartScript(wv, VeloPageGuard.PRELUDE_JS, new String[]{"*"});
         VeloWebViewCompat.addDocumentStartScript(wv, VeloGoogleSyncManager.buildUaDataShim(tab.defaultMobileUa),
                 new String[]{"https://accounts.google.com"});
 
         VeloVideoBridge.attachToWebView(wv, this);
         // Embedded players live in (often cross-origin) iframes that evaluateJavascript never reaches.
-        VeloWebViewCompat.addDocumentStartScript(wv, VeloVideoBridge.buildFrameScript(this), new String[]{"*"});
+        VeloWebViewCompat.addDocumentStartScript(wv, VeloPageGuard.guard(VeloVideoBridge.buildFrameScript(this)),
+                new String[]{"*"});
         // Pages often revoke a blob: URL right after clicking its download link, before Velo reads it.
-        VeloWebViewCompat.addDocumentStartScript(wv, BLOB_KEEP_JS, new String[]{"*"});
+        VeloWebViewCompat.addDocumentStartScript(wv, VeloPageGuard.guard(BLOB_KEEP_JS), new String[]{"*"});
         // WebView replaces the page's X-Requested-With on XHRs with the package name; relay those requests.
         wv.addJavascriptInterface(VeloXhrRelay.bridge(), VeloXhrRelay.JS_NAME);
-        tab.xhrShimAtStart = VeloWebViewCompat.addDocumentStartScript(wv, VeloXhrRelay.SHIM_JS, new String[]{"*"});
+        tab.xhrShimAtStart = VeloWebViewCompat.addDocumentStartScript(wv, VeloPageGuard.guard(VeloXhrRelay.SHIM_JS),
+                new String[]{"*"});
         tab.translator = VeloTranslator.attach(wv, new VeloTranslator.Listener() {
             @Override
             public void onSourceLanguage(WebView view, String lang) {
@@ -5414,6 +5462,25 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 if (ShieldsEngine.shouldBlockRequest(request, pageUrl)) {
                     tab.blockedThisPage.incrementAndGet();
                     return ShieldsEngine.createBlockedResponse(request);
+                }
+                if (request.isForMainFrame() || isFrameRequest(request)) {
+                    final String docUrl = request.getUrl().toString();
+                    if (VeloUnblock.precheck(docUrl) && request.isForMainFrame()) {
+                        // 1.2.8: just found blocked by the network's DNS. This request was set up before the
+                        // proxy existed, so drop it and load again at once (through the proxy).
+                        view.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!isFinishing() && tabs.contains(tab) && tab.webView == view) {
+                                    view.loadUrl(docUrl);
+                                }
+                            }
+                        });
+                        return new WebResourceResponse("text/html", "UTF-8",
+                                new java.io.ByteArrayInputStream(new byte[0]));
+                    }
+                } else {
+                    VeloUnblock.precheckAsync(request.getUrl().toString()); // the site's CDN may be blocked too
                 }
                 VeloVideoBridge.onResourceRequest(view, request, pageUrl);
                 return VeloXhrRelay.maybeRelay(request, pageUrl,
@@ -5722,6 +5789,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     String failing = request.getUrl() != null ? request.getUrl().toString() : "";
                     int errCode = error != null ? error.getErrorCode() : 0;
                     boolean dnsOrOffline = errCode == WebViewClient.ERROR_HOST_LOOKUP;
+                    if (VeloBlockCheck.worthChecking(errCode)) {
+                        maybeOfferSecureDnsFor(tab, failing); // 1.2.8: the network may be blocking the site
+                    }
                     if (!dnsOrOffline && failing.startsWith("https://")
                             && UrlClassifier.shouldFallbackToHttpsNotice(tab.pendingHttpUpgradeHost, failing)) {
                         tab.pendingHttpUpgradeHost = null;
@@ -5766,6 +5836,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
                 String sslHost = UrlClassifier.extractHost(failing);
                 String pageHost = UrlClassifier.extractHost(tab.url);
+                if (!sslHost.isEmpty() && sslHost.equals(pageHost)) {
+                    // a blocked site answered by the operator's warning server has the wrong certificate
+                    if (VeloUnblock.canRoute(sslHost)) {
+                        handler.cancel(); // no certificate question: try the real site through the proxy first
+                        maybeOfferSecureDnsFor(tab, failing);
+                        return;
+                    }
+                    maybeOfferSecureDnsFor(tab, failing);
+                }
                 if (isFinishing() || (!sslHost.isEmpty() && !pageHost.isEmpty() && !ShieldsMatcher.isSameSite(sslHost, pageHost))) {
                     handler.cancel();
                     return;
@@ -6419,7 +6498,22 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
-    private void injectShieldsAndMediaScripts(WebView view, String url) {
+    private void injectShieldsAndMediaScripts(final WebView view, final String url) {
+        if (VeloPageGuard.isCheckUrl(url)) {
+            return;
+        }
+        // 1.2.8: a bot-check page (Cloudflare "Just a moment…") fails when built-ins are patched: ask first
+        view.evaluateJavascript(VeloPageGuard.OFF_EXPR, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String off) {
+                if (!"true".equals(off) && tabForWebView(view) != null && !isFinishing()) {
+                    injectPageScriptsNow(view, url);
+                }
+            }
+        });
+    }
+
+    private void injectPageScriptsNow(WebView view, String url) {
         BrowserTab owner = tabForWebView(view);
         if (owner == null || !owner.xhrShimAtStart) {
             view.evaluateJavascript(VeloXhrRelay.SHIM_JS, null);
@@ -6777,6 +6871,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             + "var N=window.__veloDlNames={};function rec(a){try{if(a&&a.href&&a.hasAttribute&&a.hasAttribute('download')"
             + "&&/^(blob|data):/i.test(a.href)){var n=a.getAttribute('download');if(n)N[a.href]=n;}}catch(e){}}"
             + "var C=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){rec(this);return C.apply(this,arguments);};"
+            + VeloPageGuard.onCheckPage("function(){URL.revokeObjectURL=R;HTMLAnchorElement.prototype.click=C;}")
             + "document.addEventListener('click',function(e){var t=e.target;while(t&&t.tagName!=='A')t=t.parentElement;rec(t);},true);"
             + "}catch(e){}})();";
 
@@ -7001,6 +7096,98 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     /** 1.2.7: tells about a refused jump / window in the front tab, with a button to go there anyway. */
+    // ------------------------------------------------------------------ 1.2.8 sites blocked by the network
+
+    /** Host last checked for a DNS block, so one failing page is looked up once, not on every retry. */
+    private String blockCheckedHost;
+
+    /** An iframe document (Sec-Fetch-Dest: iframe/frame). */
+    static boolean isFrameRequest(WebResourceRequest request) {
+        java.util.Map<String, String> h = request.getRequestHeaders();
+        if (h == null) {
+            return false;
+        }
+        for (java.util.Map.Entry<String, String> e : h.entrySet()) {
+            if ("Sec-Fetch-Dest".equalsIgnoreCase(e.getKey())) {
+                String v = e.getValue();
+                return "iframe".equalsIgnoreCase(v) || "frame".equalsIgnoreCase(v);
+            }
+        }
+        return false;
+    }
+
+    private void maybeOfferSecureDnsFor(final BrowserTab tab, final String failingUrl) {
+        final String host = UrlClassifier.extractHost(failingUrl).toLowerCase(java.util.Locale.ROOT);
+        if (host.isEmpty() || host.equals(blockCheckedHost)) {
+            return;
+        }
+        blockCheckedHost = host;
+        // 1.2.8: the page's own connection failed: route it through Velo's proxy (no VPN, no question)
+        VeloUnblock.routeAfterFailure(host, new Runnable() {
+            @Override
+            public void run() {
+                blockCheckedHost = null;
+                if (!isFinishing() && tabs.contains(tab) && tab.webView != null) {
+                    tab.webView.loadUrl(failingUrl);
+                }
+            }
+        }, new Runnable() {
+            @Override
+            public void run() {
+                offerSecureDnsIfBlocked(tab, host, failingUrl);
+            }
+        });
+    }
+
+    /** The proxy could not take the site (off, or WebView too old): offer Secure DNS when it is a DNS block. */
+    private void offerSecureDnsIfBlocked(final BrowserTab tab, String host, final String failingUrl) {
+        if (VeloDnsVpnService.isRunning() || isFinishing()) {
+            return;
+        }
+        VeloBlockCheck.check(host, new VeloBlockCheck.Callback() {
+            @Override
+            public void onVerdict(String h, int verdict) {
+                if (verdict == VeloBlockCheck.UNKNOWN && h.equals(blockCheckedHost)) {
+                    blockCheckedHost = null; // DNS-over-HTTPS did not answer: try again on the next failure
+                }
+                if (verdict != VeloBlockCheck.DNS_BLOCKED || isFinishing() || !tabs.contains(tab)) {
+                    return;
+                }
+                if (isIncognitoMode() || tab != activeTab() || !h.equals(UrlClassifier.extractHost(tab.url))) {
+                    return;
+                }
+                showUndoBar("Nhà mạng đang chặn " + UrlClassifier.formatDisplayHost(failingUrl),
+                        "Mở bằng DNS bảo mật", new Runnable() {
+                            @Override
+                            public void run() {
+                                openThroughSecureDns(tab, failingUrl);
+                            }
+                        }, 12000L);
+            }
+        });
+    }
+
+    /** Turns Velo's Secure DNS on (asks for the VPN permission once) and reloads the page when it runs. */
+    private void openThroughSecureDns(final BrowserTab tab, final String url) {
+        VeloConfig.setDnsEnabled(this, true);
+        VeloDnsVpnService.syncFromSettings(this, true);
+        final long until = android.os.SystemClock.uptimeMillis() + 15000L;
+        rootStack.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (isFinishing() || !tabs.contains(tab) || tab.webView == null) {
+                    return;
+                }
+                if (VeloDnsVpnService.isRunning()) {
+                    blockCheckedHost = null;
+                    tab.webView.loadUrl(url);
+                } else if (android.os.SystemClock.uptimeMillis() < until && VeloConfig.isDnsEnabled(VeloBrowserActivity.this)) {
+                    rootStack.postDelayed(this, 400L);
+                }
+            }
+        }, 400L);
+    }
+
     private void offerBlockedJump(BrowserTab tab, String message, String actionLabel, Runnable action) {
         if (isFinishing() || tab != activeTab() || rootStack == null) {
             return;
@@ -7255,12 +7442,18 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     private void persistNormalTabs() {
-        if (isIncognitoMode() || storage == null) {
+        if (storage == null && !isIncognitoMode()) {
             return;
         }
         List<BrowserStorage.TabState> list = new ArrayList<BrowserStorage.TabState>(tabs.size());
         for (BrowserTab t : tabs) {
             list.add(new BrowserStorage.TabState(t.id, t.title, t.url));
+        }
+        if (isIncognitoMode()) {
+            // 1.2.8: kept (encrypted) until the user closes them, so leaving the app does not lose them
+            BrowserTab act = activeTab();
+            IncognitoSessionStore.saveAsync(this, list, act != null ? act.id : null);
+            return;
         }
         storage.saveTabsAsync(list, false);
     }
@@ -7890,6 +8083,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             openUrlInCurrentTab(UrlClassifier.NTP_URL);
             return;
         }
+        if (isIncognitoMode()) {
+            // 1.2.8: Back leaves the app but keeps the incognito tabs; they end only when closed
+            persistNormalTabs();
+            moveTaskToBack(true);
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -8061,6 +8260,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         endBarGestures();
         // 1.1.5: keep the tab grid fresh after a trip to the background (the copy is also saved to disk).
         captureThumbnailAsync(activeTab(), false);
+        if (isIncognitoMode()) {
+            persistNormalTabs(); // 1.2.8: the latest incognito tabs, in case the system ends the process
+        }
         super.onPause();
         if (swipeRefreshLayout != null && swipeRefreshLayout.isRefreshing()) {
             swipeRefreshLayout.setRefreshing(false);

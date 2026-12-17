@@ -12,7 +12,8 @@ Mỗi phần nằm trong một lớp riêng; màn hình trình duyệt chỉ gh�
 | `BarsAutoHider` | Tự ẩn / hiện thanh địa chỉ và thanh công cụ khi cuộn |
 | `ToolbarSwipeController` | Cử chỉ bắt đầu trên thanh: vuốt ngang → `TabCarousel`, vuốt khỏi mép thanh → `TabStrip` |
 | `TabCarousel` | (1.1.4) Băng chuyền đổi tab: trang đi 1:1 theo ngón tay, ảnh tab bên cạnh vẽ trong overlay, spring khi thả; đổi tab thật dưới tấm phủ cùng ảnh |
-| `TabStrip` | (1.1.4) Dải ảnh tab: rê ngón chọn, thả để mở; chỉ thêm vào màn hình khi đang mở |
+| `TabStrip` | (1.1.4) Dải ảnh tab: rê ngón chọn, thả để mở; chỉ thêm vào màn hình khi đang mở. (1.2.8) Vuốt thẻ lên/xuống — hoặc đẩy ngón đang rê vượt qua hàng thẻ — để đóng tab đó |
+| `UndoBar` | (1.2.8) Thanh đen một nút ở cuối màn hình ("Đã đóng tab · Hoàn tác", chặn nhảy trang, DNS bảo mật) |
 | `CapsuleBar` | (1.1.4) Các phần tự vẽ của thanh địa chỉ: chấm vị trí tab, viền tiến trình (`Ring`), biểu tượng trang (`Badge`), ô đọc thu gọn (`Island`) |
 | `PlusMenu` | (1.1.4) Menu khi giữ nút +: giữ‑rê‑thả hoặc chạm |
 | `PageTintController` + `PageTint` | Màu thanh theo trang (theme-color, đầu trang, nền trang), chuyển màu mượt |
@@ -141,6 +142,36 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 | `VeloBookmarkBackup` | Xuất / đọc tệp dấu trang Netscape, hàm thuần; khi nhập chỉ nhận http(s), giới hạn 8 MB / 10.000 mục. |
 
 - Test: `Velo124FeaturesTest`.
+
+## Trang web khó vào: kiểm tra bot và nhà mạng chặn (1.2.8)
+
+| Module | Vai trò |
+|---|---|
+| `VeloPageGuard` | Script của Velo (khung video, giữ `blob:`, relay X-Requested-With, mật khẩu, media, thanh cuộn…) không chạy trên trang kiểm tra bot: khung của `challenges.cloudflare.com`, hCaptcha, Arkose, DataDome, reCAPTCHA bị bỏ qua hẳn; trang "Just a moment…" của chính site được nhận ra khi script của nó gán `window._cf_chl_opt` → `PRELUDE_JS` (script document-start đầu tiên) trả các hàm gốc về như cũ và tắt Velo cho tài liệu đó. Trang thật mở sau khi qua kiểm tra là tài liệu mới, có đủ tính năng. Chặn quảng cáo (luật mạng + CSS) không đổi. |
+| `VeloUnblock` | "Vượt chặn nhà mạng": trước khi tải tài liệu/iframe của tên miền mới, `precheck` xem DNS hệ thống có trả địa chỉ giả (127.0.0.1…) không; DoH xác nhận → tên miền đăng ký vào danh sách, `VeloWebViewCompat.setProxyOverride` (reverse bypass: chỉ các trang đó) trỏ tới proxy HTTP CONNECT trên 127.0.0.1 trong Velo, proxy nối tới IP từ DoH (ưu tiên Google), chia ClientHello TLS đầu tiên thành 3 bản ghi TLS cắt ngang SNI (mỗi bản ghi một gói TCP, `TCP_NODELAY`), rồi chỉ chuyển byte (TLS đầu-cuối). Có hai đường phát hiện: `precheck` khi DNS trả địa chỉ giả, và `routeAfterFailure` khi kết nối của trang thất bại mà DoH có IP công cộng. Hoạt động cả khi VPN DNS bảo mật đang chạy. `proxyFor` cho XHR relay dùng chung proxy. Danh sách lưu trong prefs `velo_unblock` (không ghi ở ẩn danh). Proxy từ chối mọi host không nằm trong danh sách. |
+| `IncognitoSessionStore` | Tab ẩn danh đang mở (id, tiêu đề, địa chỉ, tab đang xem) lưu trong `noBackupFilesDir/velo_incog_session.bin`, mã hóa AES-256-GCM bằng khóa AndroidKeyStore. `wipe` xóa tệp và khóa khi người dùng đóng tab ẩn danh cuối cùng hoặc chọn “Đóng tất cả”. Khi phiên còn được giữ, `VeloIncognitoActivity` không xóa cookie lúc onCreate/onDestroy. |
+| `VeloBlockCheck` | Trang không mở được (lỗi DNS/kết nối/chứng chỉ) khi DNS bảo mật đang tắt: tra tên miền bằng DNS của mạng và DNS‑over‑HTTPS (Cloudflare → Google). DNS của mạng không trả địa chỉ hoặc trả địa chỉ giả (0.0.0.0, 127.x, mạng nội bộ) mà DoH có địa chỉ thật → thanh "Nhà mạng đang chặn … · Mở bằng DNS bảo mật" (bật `VeloDnsVpnService`, tải lại trang). |
+
+- Thêm script mới chạy trên trang: bọc bằng `VeloPageGuard.guard(js)`; nếu nó thay hàm có sẵn của trình duyệt (prototype, `window.fetch`…) thì đăng ký hàm trả lại bằng `VeloPageGuard.onCheckPage("function(){…}")`.
+- Test: `Velo128Test`.
+
+## Sửa gì ở đâu (bản đồ nhanh)
+
+| Muốn sửa | Mở file |
+|---|---|
+| Vuốt thanh công cụ đổi tab / dải tab / đóng tab bằng vuốt | `ToolbarSwipeController`, `TabCarousel`, `TabStrip`; toán ngưỡng/thời gian ở `VeloMotionSpec` |
+| Màn hình danh sách tab | `TabSwitcherView` (+ `closeTabAt`, `refreshTabSwitcherCards` trong `VeloBrowserActivity`) |
+| Thanh địa chỉ, nút, bố cục thanh | `VeloBrowserActivity.buildBrowserBars`, `CapsuleBar`, `BarsAutoHider`, `PageTintController` |
+| Chặn quảng cáo | `ShieldsEngine` (vào/ra), `ShieldsMatcher` (luật), `ShieldsScriptlets`, `assets/shields_rules.txt` |
+| Chặn cửa sổ bật lên / nhảy trang / cú chạm bị cướp | `VeloBrowserActivity`: `shouldAllowPopupWindow`, `shouldBlockAutoRedirectOrJump`, `isTapHijack`, `shouldOverrideUrlLoading`, `onCreateWindow` |
+| Trang không vào được (Cloudflare, nhà mạng chặn) | `VeloUnblock`, `VeloPageGuard`, `VeloBlockCheck`, `VeloXhrRelay`, `VeloDnsVpnService` |
+| Script chèn vào trang | `injectShieldsAndMediaScripts` → `injectPageScriptsNow` trong `VeloBrowserActivity`; `VeloVideoScriptBuilder` (video), `PageInject` (chống gửi lặp) |
+| Video toàn màn hình / PiP / tải video | `FullscreenVideoLayer`, `VeloVideoBridge`, `VeloHlsDownloader`, `VeloYoutubeExtractor` |
+| Tải tệp | `PageDownloads`, `VeloFileDownloader`, `VeloParallelFetch`, `VeloFileType` |
+| DNS bảo mật | `VeloDnsVpnService`, `DoHClient`, `SecureDnsConfig`, `VeloSecureDnsActivity` |
+| Trợ lý / Gemini / giọng đọc | `VeloAssistant*`, `VeloGemini*`, `VeloSpeech`, `VeloGoogleTts` |
+| Cài đặt | `VeloSettingsActivity` (+ `SettingsKit`), giá trị lưu ở `VeloConfig` |
+| Hiệu ứng chuyển động | `VeloMotion` (Android), `VeloMotionSpec` (toán thuần, có test) |
 
 ## Quy tắc khi thêm tính năng
 

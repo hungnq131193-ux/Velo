@@ -270,7 +270,7 @@ public final class VeloMotionSpec {
     /** A swipe must be this much more horizontal than vertical to start. */
     public static final float SWIPE_AXIS_RATIO = 1.2f;
     /** Vertical drag (px) away from the bar's screen edge that opens the tab strip. */
-    public static final float STRIP_START_DP = 18f;
+    public static final float STRIP_START_DP = 12f;
     /** Pages shrink by up to this much while they are carried sideways. */
     public static final float CAROUSEL_SCALE_DROP = 0.06f;
     /** Part of the travel over which the shrink fades in / out at both ends. */
@@ -278,11 +278,11 @@ public final class VeloMotionSpec {
     /** Gap (dp) between two pages in the carousel. */
     public static final float CAROUSEL_GAP_DP = 12f;
     /** Released past this part of the travel, the neighbour tab is taken. */
-    public static final float CAROUSEL_COMMIT = 0.40f;
+    public static final float CAROUSEL_COMMIT = 0.33f;
     /** ...or flung at least this fast (dp/s) in the travel direction. */
-    public static final float CAROUSEL_FLING_DP_S = 600f;
+    public static final float CAROUSEL_FLING_DP_S = 450f;
     /** The neighbour WebView is woken up once the drag passes this part of the travel. */
-    public static final float CAROUSEL_PREWARM = 0.35f;
+    public static final float CAROUSEL_PREWARM = 0.25f;
     /** Pull toward a side with no tab: the page gives way at most this part of the width. */
     public static final float CAROUSEL_RUBBER_LIMIT = 0.15f;
     public static final float SPRING_STIFFNESS = 380f;
@@ -401,6 +401,79 @@ public final class VeloMotionSpec {
     /** Which way the tab strip opens from a bar: up from a bottom bar (-1), down from a top bar (+1). */
     public static int stripPullDirection(boolean barAtTop) {
         return barAtTop ? 1 : -1;
+    }
+
+    // ---- 1.2.8 swipe a tab card off the strip to close it
+
+    /** A card thrown this far (part of its height) away from the row closes its tab. */
+    public static final float STRIP_DISMISS_FRACTION = 0.33f;
+    /** ...or flung at least this fast (dp/s) up or down. */
+    public static final float STRIP_DISMISS_FLING_DP_S = 650f;
+    /** A vertical move this long (dp) on a card turns the touch into a dismiss drag. */
+    public static final float STRIP_DRAG_START_DP = 8f;
+    /** Thrown card / closing gap / spring-back durations. */
+    public static final long STRIP_FLY_MS = 200L;
+    public static final long STRIP_COLLAPSE_MS = 220L;
+
+    /**
+     * Release of a card dragged {@code dy} px (either sign) at {@code vy} px/s: closes when it travelled
+     * {@link #STRIP_DISMISS_FRACTION} of {@code cardH}, or was flung fast in the direction it moved
+     * (a fling back toward the row never closes).
+     */
+    public static boolean stripDismissOnRelease(float dy, float vy, float cardH, float flingPxPerS) {
+        if (cardH <= 0f) {
+            return false;
+        }
+        if (Math.abs(dy) >= cardH * STRIP_DISMISS_FRACTION) {
+            return vy == 0f || Math.signum(vy) == Math.signum(dy) || Math.abs(vy) < flingPxPerS;
+        }
+        return Math.abs(dy) > cardH * 0.12f && Math.abs(vy) >= flingPxPerS && Math.signum(vy) == Math.signum(dy);
+    }
+
+    /** Opacity of a card dragged {@code dy} px off the row: 1 at rest, 0.35 at one card height. */
+    public static float stripDragAlpha(float dy, float cardH) {
+        if (cardH <= 0f) {
+            return 1f;
+        }
+        float f = Math.min(1f, Math.abs(dy) / cardH);
+        return 1f - 0.65f * f;
+    }
+
+    /**
+     * While the pull that opened the strip goes on past the row: how far (px, >= 0) the picked card is
+     * lifted. {@code fingerY} and {@code rowTop} are in the strip's coordinates; {@code direction} is -1
+     * when the row sits above the bar (the finger pushes up), +1 when below it. Lifting starts once the
+     * finger passes {@code startFrac} of the card height into the row from the bar side.
+     */
+    /**
+     * 1.2.8: the picked card starts to lift only once the finger has passed the far edge of the row,
+     * so sliding sideways across the cards never lifts (and locks) the card under the finger.
+     */
+    public static final float STRIP_SCRUB_LIFT_START = 1.0f;
+
+    /** Time since the last frame in 60 Hz frames, clamped to 0.25..2 (a stall does not leap). */
+    public static float frameSteps(long dtMs) {
+        return Math.max(0.25f, Math.min(2f, dtMs / 16.667f));
+    }
+
+    /** A per-60Hz-frame approach fraction {@code k} scaled to {@code frames} frames. */
+    public static float perFrame(float k, float frames) {
+        return 1f - (float) Math.pow(1f - k, frames);
+    }
+
+    public static float stripScrubLift(float fingerY, float rowTop, float cardH, int direction, float startFrac) {
+        float start = direction < 0 ? rowTop + cardH * (1f - startFrac) : rowTop + cardH * startFrac;
+        float d = direction < 0 ? start - fingerY : fingerY - start;
+        return Math.max(0f, d);
+    }
+
+    /** Index the active tab ends up at after closing tab {@code closed} (mirrors {@link #activeAfterClose}). */
+    public static int stripSelectionAfterClose(int selected, int closed, int countAfter) {
+        if (countAfter <= 0) {
+            return -1;
+        }
+        int s = selected > closed ? selected - 1 : selected;
+        return Math.max(0, Math.min(countAfter - 1, s));
     }
 
     /**

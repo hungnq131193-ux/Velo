@@ -12,7 +12,8 @@ import android.view.View;
  *   <li>Sideways: the tab carousel ({@link TabCarousel}) carries the page 1:1 and brings in the neighbour
  *   tab (left = next, right = previous); release decides with distance or speed.</li>
  *   <li>Away from the bar's screen edge (up from a bottom bar, down from a top bar): the tab strip
- *   ({@link TabStrip}) opens and the same finger picks a tab.</li>
+ *   ({@link TabStrip}) opens and the same finger picks a tab; pushed on past the row it lifts the picked
+ *   tab off to close it (1.2.8).</li>
  * </ul>
  * Touching a bar while the last swipe's spring is still running finishes it at once, so quick swipes
  * chain from tab to tab.
@@ -46,7 +47,8 @@ final class ToolbarSwipeController {
         /** Opens the tab strip from {@code bar}, growing in {@code direction} (-1 up, +1 down). */
         void openStrip(View bar, int direction, float x);
 
-        void stripScrub(float x);
+        /** The opening finger moved (window coordinates): sideways picks, on past the row lifts the card to close. */
+        void stripScrub(float x, float y);
 
         void stripEnd(boolean cancelled);
     }
@@ -84,11 +86,16 @@ final class ToolbarSwipeController {
         return VeloTheme.dp(ctx, v);
     }
 
+    /** Main-thread scratch for window positions (no allocation per touch event). */
+    private static final int[] LOC = new int[2];
+    private final int[] barLoc = new int[2];
+    private final int[] pageLoc = new int[2];
+
     private static boolean isInsideShown(View v, float x, float y) {
         if (v == null || !v.isShown() || v.getWidth() == 0) {
             return false;
         }
-        int[] loc = new int[2];
+        int[] loc = LOC;
         v.getLocationInWindow(loc);
         return x >= loc[0] && x < loc[0] + v.getWidth() && y >= loc[1] && y < loc[1] + v.getHeight();
     }
@@ -99,8 +106,8 @@ final class ToolbarSwipeController {
         if (bar == null || vp == null) {
             return true;
         }
-        int[] b = new int[2];
-        int[] p = new int[2];
+        int[] b = barLoc;
+        int[] p = pageLoc;
         bar.getLocationInWindow(b);
         vp.getLocationInWindow(p);
         return b[1] < p[1];
@@ -205,7 +212,8 @@ final class ToolbarSwipeController {
                     releaseVelocity();
                     return false;
                 }
-                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * VeloMotionSpec.SWIPE_AXIS_RATIO) {
+                if (Math.abs(dx) > slop && Math.abs(dx) > Math.abs(dy) * VeloMotionSpec.SWIPE_AXIS_RATIO
+                        && host.tabCount() > 1) { // 1.2.8: one tab still opens the strip, but there is nothing to slide to
                     mode = CAROUSEL;
                     host.cancelChildren(ev);
                     // start from here so the page does not jump by the slop
@@ -217,7 +225,7 @@ final class ToolbarSwipeController {
                 }
             }
             if (mode == STRIP) {
-                host.stripScrub(ev.getX());
+                host.stripScrub(ev.getX(), ev.getY());
                 return true;
             }
             int tgt = swipeTargetIndex(host.activeIndex(), host.tabCount(), dx);

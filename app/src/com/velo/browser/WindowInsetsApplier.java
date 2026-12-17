@@ -63,12 +63,6 @@ public final class WindowInsetsApplier {
         applySplitBrowserBarsInsets(root, header, body, null, extraOverlayStacks);
     }
 
-    public static void applyBrowserBarsInsets(final View root, final View header, final View body,
-                                                final boolean toolbarAtBottom,
-                                                final ViewGroup... extraOverlayStacks) {
-        applySplitBrowserBarsInsets(root, header, body, null, extraOverlayStacks);
-    }
-
     public static void applySplitBrowserBarsInsets(final View root, final View topHeader,
                                                      final View body, final View bottomBar,
                                                      final ViewGroup... extraOverlayStacks) {

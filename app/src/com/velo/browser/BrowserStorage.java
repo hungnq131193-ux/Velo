@@ -863,13 +863,6 @@ public final class BrowserStorage {
         });
     }
 
-    /** Runs a task on the storage thread (ordered after pending async writes). */
-    public static void runOnStorageThread(Runnable r) {
-        if (r != null) {
-            IO.execute(r);
-        }
-    }
-
     public List<ShortcutItem> loadShortcuts() {
         synchronized (LOCK) {
             File f = new File(baseDir, "velo_shortcuts.tsv");

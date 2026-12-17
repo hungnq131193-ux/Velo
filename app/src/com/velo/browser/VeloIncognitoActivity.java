@@ -34,13 +34,25 @@ public final class VeloIncognitoActivity extends VeloBrowserActivity {
             } catch (IllegalStateException e) {
                 VeloLog.w("VeloIncognito", "WebView data suffix already initialized", e);
             }
-            scrubIncognitoProcessStorage();
+            if (!IncognitoSessionStore.hasSession(this)) {
+                scrubIncognitoProcessStorage(); // 1.2.8: kept tabs keep their sign-ins until closed
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            boolean night = getIntent() != null && getIntent().getBooleanExtra(VeloPlayFx.EXTRA_ECLIPSE, false);
+            if (night) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0); // the night is the transition
+            } else {
+                VeloMotion.onScreenCreated(this);
+            }
         }
         super.onCreate(savedInstanceState);
     }
 
+    /** The user closed the incognito tabs: everything of the session goes. */
     @Override
     protected void wipeIncognitoAndFinish() {
+        IncognitoSessionStore.wipe(this);
         BrowserStorage.clearIncognitoDownloads();
         scrubIncognitoProcessStorage();
         finish();
@@ -48,10 +60,13 @@ public final class VeloIncognitoActivity extends VeloBrowserActivity {
 
     @Override
     protected void onDestroy() {
-        if (isFinishing()) {
-            BrowserStorage.clearIncognitoDownloads();
+        // 1.2.8: leaving the app (or the system ending it) keeps the session; only closing the tabs ends it
+        if (!IncognitoSessionStore.hasSession(this)) {
+            if (isFinishing()) {
+                BrowserStorage.clearIncognitoDownloads();
+            }
+            scrubIncognitoProcessStorage();
         }
-        scrubIncognitoProcessStorage();
         super.onDestroy();
     }
 

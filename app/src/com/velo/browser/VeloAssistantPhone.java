@@ -271,22 +271,6 @@ final class VeloAssistantPhone {
         }
     }
 
-    /** Hands the text to Zalo's share screen (Zalo has no public way to send by itself). */
-    static boolean shareToZalo(Context ctx, String body) {
-        Intent i = new Intent(Intent.ACTION_SEND);
-        i.setType("text/plain");
-        i.putExtra(Intent.EXTRA_TEXT, body == null ? "" : body);
-        i.setPackage("com.zing.zalo");
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            ctx.startActivity(i);
-            return true;
-        } catch (RuntimeException e) {
-            VeloLog.w(TAG, "zalo", e);
-            return false;
-        }
-    }
-
     // ------------------------------------------------------------------ apps
 
     /** Launch intent for an installed app: known packages first, then the launcher label. Not on the main thread. */

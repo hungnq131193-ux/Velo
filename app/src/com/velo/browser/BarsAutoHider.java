@@ -68,10 +68,6 @@ final class BarsAutoHider {
         this.host = host;
     }
 
-    boolean isHidden() {
-        return hidden;
-    }
-
     /** While hidden: the bottom bar is the one that went away (the island sits at the bottom). */
     boolean bottomHidden() {
         return bottomHidden;

@@ -33,6 +33,8 @@ public final class VeloWebViewCompat {
     static final String FEATURE_REQUESTED_WITH = "REQUESTED_WITH_HEADER_ALLOW_LIST";
     static final String FEATURE_UA_METADATA = "USER_AGENT_METADATA";
     static final String FEATURE_DOC_START = "DOCUMENT_START_SCRIPT";
+    static final String FEATURE_PROXY = "PROXY_OVERRIDE";
+    static final String FEATURE_PROXY_REVERSE = "PROXY_OVERRIDE_REVERSE_BYPASS";
 
     private static volatile boolean initDone;
     private static InvocationHandler factory;
@@ -188,6 +190,79 @@ public final class VeloWebViewCompat {
         } catch (Throwable t) {
             VeloLog.w(TAG, "Document-start script failed", t instanceof Exception ? (Exception) t : new Exception(t));
             return false;
+        }
+    }
+
+    /**
+     * 1.2.8: sends this app's WebView traffic for {@code hosts} (bypass-rule patterns such as
+     * "example.ws", "*.example.ws") through the HTTP proxy at {@code proxy} ("127.0.0.1:port"); everything
+     * else stays direct. Without reverse-bypass support every request goes through the proxy instead
+     * ({@code reverse} false is never used with an empty list). Returns false when the WebView cannot.
+     */
+    public static boolean setProxyOverride(String proxy, String[] hosts, final Runnable applied) {
+        init();
+        if (factory == null || !features.contains(FEATURE_PROXY)) {
+            return false;
+        }
+        try {
+            InvocationHandler pc = (InvocationHandler) call(factory,
+                    WebViewProviderFactoryBoundaryInterface.class.getMethod("getProxyController"));
+            if (pc == null) {
+                return false;
+            }
+            String[][] rules = {{"*", proxy}};
+            Runnable listener = applied != null ? applied : new Runnable() {
+                @Override
+                public void run() {
+                }
+            };
+            java.util.concurrent.Executor direct = new java.util.concurrent.Executor() {
+                @Override
+                public void execute(Runnable r) {
+                    r.run();
+                }
+            };
+            if (features.contains(FEATURE_PROXY_REVERSE)) {
+                call(pc, org.chromium.support_lib_boundary.ProxyControllerBoundaryInterface.class.getMethod(
+                        "setProxyOverride", String[][].class, String[].class, Runnable.class,
+                        java.util.concurrent.Executor.class, boolean.class), rules, hosts, listener, direct, Boolean.TRUE);
+            } else {
+                // no reverse list: everything goes through the proxy (it connects other hosts normally)
+                call(pc, org.chromium.support_lib_boundary.ProxyControllerBoundaryInterface.class.getMethod(
+                        "setProxyOverride", String[][].class, String[].class, Runnable.class,
+                        java.util.concurrent.Executor.class), rules, new String[]{"<local>"}, listener, direct);
+            }
+            return true;
+        } catch (Throwable t) {
+            VeloLog.w(TAG, "Proxy override failed", t instanceof Exception ? (Exception) t : new Exception(t));
+            return false;
+        }
+    }
+
+    /** Undoes {@link #setProxyOverride}: every request goes direct again. */
+    public static void clearProxyOverride() {
+        init();
+        if (factory == null || !features.contains(FEATURE_PROXY)) {
+            return;
+        }
+        try {
+            InvocationHandler pc = (InvocationHandler) call(factory,
+                    WebViewProviderFactoryBoundaryInterface.class.getMethod("getProxyController"));
+            if (pc != null) {
+                call(pc, org.chromium.support_lib_boundary.ProxyControllerBoundaryInterface.class.getMethod(
+                        "clearProxyOverride", Runnable.class, java.util.concurrent.Executor.class), new Runnable() {
+                            @Override
+                            public void run() {
+                            }
+                        }, new java.util.concurrent.Executor() {
+                            @Override
+                            public void execute(Runnable r) {
+                                r.run();
+                            }
+                        });
+            }
+        } catch (Throwable t) {
+            VeloLog.w(TAG, "Proxy override clear failed", t instanceof Exception ? (Exception) t : new Exception(t));
         }
     }
 

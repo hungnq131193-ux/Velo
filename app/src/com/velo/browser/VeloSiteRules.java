@@ -81,10 +81,6 @@ public final class VeloSiteRules {
         translate = translateSites;
     }
 
-    static Set<String> desktopSnapshot() {
-        return desktop == null ? Collections.<String>emptySet() : new HashSet<String>(desktop);
-    }
-
     private static Set<String> load(Context ctx) {
         loadAll(ctx);
         return desktop;

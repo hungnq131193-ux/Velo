@@ -103,8 +103,10 @@ public class Velo104FeaturesTest {
         assert close > 0 && end > close;
         String body = a.substring(close, end);
         assert body.contains("new ClosedTab(removed, index)") && body.contains("showUndoBar(\"Đã đóng tab\"");
-        assert body.indexOf("new ClosedTab") < body.indexOf("destroyTabWebView(removed)") : "scroll read before destroy";
-        assert a.contains("rootStack.postDelayed(undoBarTimeout, 5000L)") : "5 s undo window";
+        assert body.indexOf("new ClosedTab") < body.indexOf("retireClosedWebView(removed)") : "scroll read before destroy";
+        assert a.contains("showUndoBar(message, actionLabel, undo, UndoBar.DEFAULT_MS);")
+                && src("UndoBar.java").contains("DEFAULT_MS = 5000L") && src("UndoBar.java").contains("parent.postDelayed(timeout, showMs)")
+                : "5 s undo window";
         assert a.contains("t.pendingScrollY = c.scrollY;");
     }
 

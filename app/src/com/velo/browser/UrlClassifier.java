@@ -1,8 +1,6 @@
 package com.velo.browser;
 
 import java.io.UnsupportedEncodingException;
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.net.URLEncoder;
 import java.util.Locale;
 

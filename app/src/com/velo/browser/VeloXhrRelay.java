@@ -95,7 +95,9 @@ public final class VeloXhrRelay {
             + "var d2=function send(b){var st=K.get(this);try{if(st&&st.a){"
             + "var u=new URL(String(st.u),location.href);"
             + "var to=null;try{to=window.top.location.origin;}catch(e){}"
-            + "if(u.origin===location.origin&&u.origin===to&&(u.protocol==='https:'||u.protocol==='http:')){"
+            + "if(u.origin===location.origin&&u.origin===to&&(u.protocol==='https:'||u.protocol==='http:')"
+            // 1.2.8: never the site's bot check (Cloudflare answers only the browser's own connection)
+            + "&&u.pathname.indexOf('/cdn-cgi/')!==0){"
             + "var body=null,ct='',ok=true;"
             + "if(b===undefined||b===null){body=null;}"
             + "else if(typeof b==='string'){body=b;ct='text/plain;charset=UTF-8';}"
@@ -109,6 +111,7 @@ public final class VeloXhrRelay {
             + "if(id)S.call(this,'" + ID_HEADER + "',id);}}}}catch(e){}"
             + "return D.apply(this,arguments);};"
             + "P.open=nat(o2,O);P.setRequestHeader=nat(s2,S);P.send=nat(d2,D);"
+            + VeloPageGuard.onCheckPage("function(){P.open=O;P.setRequestHeader=S;P.send=D;}")
             + "}catch(e){}})();";
 
     /** One XHR the page is about to send. */
@@ -427,7 +430,9 @@ public final class VeloXhrRelay {
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL(url).openConnection();
+                java.net.Proxy viaUnblock = VeloUnblock.proxyFor(UrlClassifier.extractHost(url)); // 1.2.8
+                c = (HttpURLConnection) (viaUnblock != null ? new URL(url).openConnection(viaUnblock)
+                        : new URL(url).openConnection());
                 if (c instanceof HttpsURLConnection) {
                     applyAcceptedCertificate((HttpsURLConnection) c, hostOf(url));
                 }

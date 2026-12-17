@@ -218,10 +218,6 @@ public final class ShieldsEngine {
     static final String INDEX_CACHE_FILE = "shields_index.bin";
     private static volatile boolean lastLoadFromCache = false;
 
-    public static boolean wasLastLoadFromCache() {
-        return lastLoadFromCache;
-    }
-
     /**
      * Identifies the rule sources an index was built from: app build (bundled asset), the downloaded
      * list and the user's custom rules. Any change makes the saved index stale.
@@ -341,15 +337,6 @@ public final class ShieldsEngine {
         } catch (IOException e) {
             VeloLog.e(TAG, "Error loading Shields rules", e);
         }
-    }
-
-    public static boolean isShieldsActiveForPage(String pageUrl) {
-        Context ctx = appContext;
-        if (ctx != null && !VeloConfig.isShieldsEnabled(ctx)) {
-            return false;
-        }
-        ensureInitialized();
-        return MATCHER.isSiteShieldsEnabled(pageUrl);
     }
 
     public static ShieldsMatcher.DiagnosticReport runDiagnostic() {
@@ -479,16 +466,6 @@ public final class ShieldsEngine {
         }
         return new android.webkit.WebResourceResponse("text/plain", "UTF-8", 200, "OK",
                 respHeaders, new java.io.ByteArrayInputStream(new byte[0]));
-    }
-
-    public static String getCosmeticCss(String pageUrl) {
-        Context ctx = appContext;
-        if (ctx != null && !VeloConfig.isShieldsEnabled(ctx)) {
-            return "";
-        }
-        ensureInitialized();
-        boolean cookieBlock = ctx == null || VeloConfig.isCookieBlockEnabled(ctx);
-        return MATCHER.buildCosmeticCss(pageUrl, cookieBlock);
     }
 
     private static void recordBlocked(String pageUrl) {

@@ -61,7 +61,7 @@ public final class VeloPasswordBridge {
         if (!url.equals(b.pickerDismissedForUrl)) {
             b.pickerDismissedForUrl = "";
         }
-        wv.evaluateJavascript(pageScript(b.token), null);
+        wv.evaluateJavascript(VeloPageGuard.guard(pageScript(b.token)), null);
     }
 
     // ------------------------------------------------------------------ pure rules (unit-tested)

@@ -512,7 +512,7 @@ final class VeloAssistantFx {
 
     // ================================================================== Voice wave
 
-    /** Three soft sine ribbons whose height follows the voice (listening) or a speaking rhythm. */
+    /** Three soft sine ribbons whose height follows the voice while listening. */
     static final class VoiceWave extends View {
         private final float density;
         private final boolean calm;
@@ -523,7 +523,6 @@ final class VeloAssistantFx {
         private final long t0 = SystemClock.uptimeMillis();
         private float level;
         private float levelTarget;
-        private boolean speaking;
         private boolean running;
         private float amp = 0f;
 
@@ -541,11 +540,6 @@ final class VeloAssistantFx {
 
         void setLevel(float l) {
             levelTarget = Math.max(0f, Math.min(1f, l));
-            kick();
-        }
-
-        void setSpeaking(boolean s) {
-            speaking = s;
             kick();
         }
 
@@ -603,8 +597,7 @@ final class VeloAssistantFx {
             }
             float t = (SystemClock.uptimeMillis() - t0) / 1000f;
             level += (levelTarget - level) * 0.25f;
-            float pulse = off ? 0.12f : 0.25f * (float) Math.abs(Math.sin(t * (calm ? 1.6f : 3.1f)));
-            float target = speaking ? 0.35f + pulse : 0.08f + level * 0.92f;
+            float target = 0.08f + level * 0.92f;
             amp += (target - amp) * 0.18f;
             float mid = h / 2f;
             float maxA = h * 0.42f;

@@ -14,10 +14,6 @@ public final class VeloVoiceInteractionService extends VoiceInteractionService {
 
     private static volatile VeloVoiceInteractionService sActive;
 
-    static boolean isReady() {
-        return sActive != null;
-    }
-
     @Override
     public void onReady() {
         super.onReady();

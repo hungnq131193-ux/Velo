@@ -241,7 +241,7 @@ public class Velo117FxTest {
         String started = Velo113FeaturesTest.body(act, ps);
         assert started.contains("!url.equals(tab.readUrl)") && started.contains("tab.readUrl = url");
         String close = Velo113FeaturesTest.body(act, act.indexOf("private void closeTabAt("));
-        assert close.indexOf("rememberReadingPosition(removed)") < close.indexOf("destroyTabWebView(removed)")
+        assert close.indexOf("rememberReadingPosition(removed)") < close.indexOf("retireClosedWebView(removed)")
                 && close.contains("rememberReadingPosition(removed)") : "closed tab keeps its place";
     }
 
@@ -253,7 +253,7 @@ public class Velo117FxTest {
         assert ContinueWatching.youtubeId("https://m.youtube.com/shorts/abcdefghijk") == null;
     }
 
-    /** test3: YouTube Shorts swiped to the next video played at 2x (hold-to-speed-up never released). */
+    /** 1.2.8: YouTube Shorts swiped to the next video played at 2x (hold-to-speed-up never released). */
     static void noStuckDoubleSpeed() throws Exception {
         String js = VeloVideoScriptBuilder.buildContentScript("tok", true, true, "");
         assert js.contains("var o={passive:true,capture:true}") && js.contains("w.addEventListener('touchmove',lpMove,o)")

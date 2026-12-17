@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XDPER DSP — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.7-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.2.8-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~2.35_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,11 +11,11 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **2,35 MB**, được viết b
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.2.7` (`versionCode = 10207`) |
+| **Phiên bản hiện tại** | `1.2.8` (`versionCode = 10208`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
-| **Dung lượng APK** | ~2,35 MB (128 module Java thuần + bộ lọc ~104.400 quy tắc chặn quảng cáo nén sẵn) |
-| **Kiểm định chất lượng** | 37 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
+| **Dung lượng APK** | ~2,35 MB (140 module Java thuần + bộ lọc ~104.400 quy tắc chặn quảng cáo nén sẵn) |
+| **Kiểm định chất lượng** | 43 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
 | **Ngôn ngữ giao diện** | Tiếng Việt |
 | **Giấy phép mã nguồn** | [GNU General Public License v3.0 (GPL-3.0)](LICENSE) • [Thông báo bên thứ ba](THIRD_PARTY_NOTICES.md) |
 
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.2.7](#điểm-mới-nổi-bật-trên-bản-v127)
+1. [Điểm mới nổi bật trên bản v1.2.8](#điểm-mới-nổi-bật-trên-bản-v128)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,7 +42,15 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.2.7
+## Điểm mới nổi bật trên bản v1.2.8
+
+- **Vuốt để đóng tab:** vuốt từ thanh công cụ để hiện dải tab, rồi vuốt thẻ tab lên (hoặc xuống, với thanh ở trên) để đóng đúng tab đó; đang rê ngón chọn tab thì đẩy tiếp qua hàng thẻ và thả tay cũng đóng tab. Dải tab vẫn mở để đóng tiếp, có nút “Hoàn tác”.
+- **Vượt chặn nhà mạng:** nhà mạng vừa trả địa chỉ giả qua DNS vừa đọc tên trang trong gói chào TLS; Velo cho riêng các trang bị chặn đi qua proxy nội bộ, dùng địa chỉ thật từ DNS-over-HTTPS và chia gói chào TLS cắt ngang tên trang. Không cần VPN, HTTPS vẫn mã hóa đầu-cuối.
+- **Tab ẩn danh không mất khi thoát app:** danh sách tab được mã hóa bằng khóa Android Keystore, chỉ xóa khi bạn đóng tab ẩn danh; mọi cách mở ẩn danh đều có hiệu ứng màn đêm.
+- **Trang có kiểm tra Cloudflare:** script của Velo tự tránh trang “Just a moment…”/captcha; chặn quảng cáo và chặn nhảy trang vẫn giữ nguyên.
+- **Mượt, không phải chờ:** thẻ tab bay đi ngay, tab đóng sau hoạt ảnh; dải tab hiện ngay khi vuốt; ngưỡng vuốt nhạy hơn.
+
+### Từ bản v1.2.7
 
 - **Chặn quảng cáo “bắt cú chạm”:** trên các trang phim (như hoathinh3d.si), chạm vào trang không còn bị script quảng cáo lợi dụng để mở tab mới, nhảy sang Shopee hay tự mở ứng dụng. Khi bật “Chặn cửa sổ bật lên” / “Chặn tự nhảy trang”, cú chạm chỉ được mở đúng trang web của liên kết bạn chạm; trường hợp bị chặn hiện thanh báo kèm nút “Mở” / “Vẫn mở”.
 
@@ -126,7 +134,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.7-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.2.8-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -143,14 +151,14 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### Lệnh biên dịch & kiểm định
 
 ```bash
-# 1. Chạy toàn bộ 37 bộ kiểm thử TDD trên JVM, biên dịch DEX, đóng gói, căn chỉnh và ký APK
+# 1. Chạy toàn bộ 43 bộ kiểm thử TDD trên JVM, biên dịch DEX, đóng gói, căn chỉnh và ký APK
 python3 -B build_velo_apk.py
 
 # 2. Chạy 8 cổng kiểm định chữ ký, bảo mật Manifest, biểu tượng, mã nguồn và dung lượng
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.2.7-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.2.8-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).
@@ -162,7 +170,7 @@ Tệp đầu ra nằm tại `out/Velo-1.2.7-vi.apk`.
 4. **Gate 4 — Kiểm toán AndroidManifest:** xác nhận `allowBackup=false`, cấu hình `networkSecurityConfig` chỉ tin cậy chứng chỉ hệ thống, cô lập tiến trình `:incognito` và không tồn tại quyền/thành phần theo dõi quảng cáo.
 5. **Gate 5 — Chuẩn biểu tượng đa mật độ:** kiểm tra đủ biểu tượng vuông, tròn riêng biệt ở cả 5 mật độ (`mdpi` → `xxxhdpi`) cùng Adaptive Icon `anydpi-v26`.
 6. **Gate 6 — Toàn vẹn Bytecode & Khiên lọc:** kiểm tra định dạng `classes.dex` chuẩn Android 7+ cùng tập quy tắc `shields_rules.txt`.
-7. **Gate 7 — Vệ sinh mã nguồn tĩnh:** quét toàn bộ 128 module Java đảm bảo không có khối `catch` rỗng hay nuốt lỗi im lặng, không ký tự emoji trong mã nguồn và không gán `.innerHTML` mất an toàn CSP.
+7. **Gate 7 — Vệ sinh mã nguồn tĩnh:** quét toàn bộ 140 module Java đảm bảo không có khối `catch` rỗng hay nuốt lỗi im lặng, không ký tự emoji trong mã nguồn và không gán `.innerHTML` mất an toàn CSP.
 8. **Gate 8 — Chống rò rỉ bí mật:** quét toàn bộ cây thư mục và chỉ mục Git đảm bảo không chứa tệp keystore (`.jks`, `.keystore`, `.p12`) hay mật khẩu cứng.
 
 ---
@@ -184,7 +192,7 @@ Velo/
 │   ├── AndroidManifest.xml              # Khai báo thành phần, tiến trình :incognito & dịch vụ trợ lý gốc
 │   ├── src/com/velo/browser/            # 128 lớp Java thuần (mỗi tính năng tách thành module độc lập)
 │   ├── src/org/chromium/...             # 4 giao diện cầu nối WebView tối giản
-│   ├── test/com/velo/browser/           # 37 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
+│   ├── test/com/velo/browser/           # 43 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
 │   ├── res/                             # Tài nguyên giao diện, chủ đề sáng/tối, cấu hình VoiceInteraction
 │   └── assets/                          # Bộ lọc quảng cáo, biểu tượng vector SVG, bộ giải ytsolver
 ├── docs/ARCHITECTURE.md                 # Tài liệu kiến trúc chi tiết & nguyên tắc thiết kế module

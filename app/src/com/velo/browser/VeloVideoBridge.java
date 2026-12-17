@@ -609,12 +609,6 @@ public final class VeloVideoBridge {
         return st != null && st.playing && !st.mediaMuted;
     }
 
-    /** 1.2.1: True when this tab has any detected video or audio source on the current page. */
-    public static boolean hasAudioOrVideo(WebView webView) {
-        TabMediaState st = webView != null ? STATES.get(webView) : null;
-        return st != null && (st.hasVideo || st.hasAudio || st.audibleAudioPlaying);
-    }
-
     /** 1.2.1: True when audible sound (<audio>, <video>, iframe, or WebAudio) is actively playing on this tab. */
     public static boolean isAudibleMediaPlaying(WebView webView) {
         TabMediaState st = webView != null ? STATES.get(webView) : null;

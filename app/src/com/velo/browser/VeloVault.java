@@ -145,10 +145,6 @@ public final class VeloVault {
         return null;
     }
 
-    public static synchronized VeloVaultStore getStore() {
-        return store;
-    }
-
     static synchronized byte[] dekCopy() {
         return dek != null ? dek.clone() : null;
     }

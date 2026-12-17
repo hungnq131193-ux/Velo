@@ -101,12 +101,6 @@ public final class VeloExecutors {
         }
     }
 
-    public static void cancelMain(Runnable r) {
-        if (r != null) {
-            mainHandler().removeCallbacks(r);
-        }
-    }
-
     /** A dedicated, named background thread for long loops. Returns the started thread. */
     public static Thread startLong(String name, Runnable r) {
         Thread t = newThread(name, r);
@@ -126,13 +120,6 @@ public final class VeloExecutors {
         }, name == null ? "VeloWorker" : name);
         t.setDaemon(true);
         return t;
-    }
-
-    /** Pending + running tasks per pool, for the hidden performance screen and tests. */
-    public static String describe() {
-        return "io=" + IO.getActiveCount() + "/" + IO.getQueue().size()
-                + " net=" + NET.getActiveCount() + "/" + NET.getQueue().size()
-                + " idle=" + IDLE.getActiveCount() + "/" + IDLE.getQueue().size();
     }
 
     static Runnable guard(final Runnable r) {

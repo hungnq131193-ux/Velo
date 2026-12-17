@@ -280,10 +280,10 @@ public class Velo110XhrRelayTest {
         String src = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
                 "app/src/com/velo/browser/VeloBrowserActivity.java")), StandardCharsets.UTF_8);
         assert src.contains("wv.addJavascriptInterface(VeloXhrRelay.bridge(), VeloXhrRelay.JS_NAME);");
-        assert src.contains("addDocumentStartScript(wv, VeloXhrRelay.SHIM_JS, new String[]{\"*\"})");
+        assert src.contains("addDocumentStartScript(wv, VeloPageGuard.guard(VeloXhrRelay.SHIM_JS),");
         assert src.contains("return VeloXhrRelay.maybeRelay(request, pageUrl,");
         assert src.contains("VeloXhrRelay.rememberAcceptedCertificate(failing,");
-        int block = src.indexOf("ShieldsEngine.createBlockedResponse(request);\n                }\n                VeloVideoBridge");
+        int block = src.indexOf("ShieldsEngine.createBlockedResponse(request);\n                }\n                if (request.isForMainFrame() || isFrameRequest(request)) {");
         assert block > 0 && block < src.indexOf("return VeloXhrRelay.maybeRelay") : "ad-block still runs first";
     }
 

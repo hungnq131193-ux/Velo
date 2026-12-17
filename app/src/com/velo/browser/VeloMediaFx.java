@@ -32,7 +32,6 @@ import java.util.Locale;
  */
 public final class VeloMediaFx {
 
-    private static final String TAG = "VeloMediaFx";
 
     public static final int[] SLEEP_MINUTES = {0, 15, 30, 60, -1};
     public static final String[] SLEEP_LABELS = {"Tắt", "15 phút", "30 phút", "60 phút", "Hết bài này"};
@@ -222,14 +221,6 @@ public final class VeloMediaFx {
     public static void attachHost(Context ctx, Host host) {
         appCtx = ctx.getApplicationContext();
         hostRef = new WeakReference<Host>(host);
-    }
-
-    public static boolean isAudioOnly() {
-        return audioOnly;
-    }
-
-    public static boolean isEndOfTrackArmed() {
-        return sleepEndOfTrack;
     }
 
     public static long sleepLeftMs() {
