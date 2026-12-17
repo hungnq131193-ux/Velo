@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -87,6 +88,21 @@ public final class ShieldsMatcher {
             this.excludeDomains = excludeDomains;
             this.denyAllowDomains = denyAllowDomains;
         }
+
+        boolean sameRule(NetRule o) {
+            return o != null
+                    && domainAnchor == o.domainAnchor
+                    && thirdPartyOnly == o.thirdPartyOnly
+                    && firstPartyOnly == o.firstPartyOnly
+                    && popupOnly == o.popupOnly
+                    && important == o.important
+                    && typeMask == o.typeMask
+                    && Objects.equals(pattern, o.pattern)
+                    && Arrays.equals(pathSegments, o.pathSegments)
+                    && Arrays.equals(includeDomains, o.includeDomains)
+                    && Arrays.equals(excludeDomains, o.excludeDomains)
+                    && Arrays.equals(denyAllowDomains, o.denyAllowDomains);
+        }
     }
 
     private static final class CompiledIndex {
@@ -112,10 +128,35 @@ public final class ShieldsMatcher {
         final Map<String, List<String>> domainRawCss = new HashMap<String, List<String>>(256);
         final List<String> genericCookieCosmetics = new ArrayList<String>(256);
         final Map<String, List<String>> domainCookieCosmetics = new HashMap<String, List<String>>(256);
+        /** 65,536-bit 2-hash Bloom filter over {@link #tokenBuckets} keys (8 KB, zero false negatives). */
+        final long[] tokenBloom = new long[1024];
+        /** Runtime partition of {@link #fallbackSubstringRules}: domain-scoped rules indexed by exact/parent page domain. */
+        final Map<String, List<NetRule>> pageDomainFallbackRules = new HashMap<String, List<NetRule>>(256);
+        /** Runtime 4-gram buckets for ASCII {@link #fallbackSubstringRules} (eliminates 250+ linear indexOf scans/URL). */
+        final long[] gram4Bloom = new long[1024];
+        final Map<Integer, List<NetRule>> gram4FallbackRules = new HashMap<Integer, List<NetRule>>(256);
+        /** Remaining non-ASCII or <4-char fallback rules (typically 0). */
+        final List<NetRule> globalFallbackRules = new ArrayList<NetRule>(8);
+        boolean hasGram4Fallback = false;
         String cachedGenericCssChunk = "";
         String cachedGenericCookieChunk = "";
         int totalRules = 0;
     }
+
+    private static final class PageHostCache {
+        final String url;
+        final String host;
+        final String base;
+
+        PageHostCache(String url, String host, String base) {
+            this.url = url;
+            this.host = host;
+            this.base = base;
+        }
+    }
+
+    private static final PageHostCache EMPTY_PAGE = new PageHostCache("", "", "");
+    private volatile PageHostCache lastPageCache = EMPTY_PAGE;
 
     private volatile CompiledIndex index = new CompiledIndex();
     private final Set<String> disabledSiteBaseDomains = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
@@ -670,7 +711,7 @@ public final class ShieldsMatcher {
                 while (pat.endsWith("*")) pat = pat.substring(0, pat.length() - 1);
                 if (pat.isEmpty()) {
                     if (!isException && incArr != null && (popupOnly || denyAllowArr != null)) {
-                        next.fallbackSubstringRules.add(new NetRule("", false, null, thirdParty, firstParty,
+                        addUniqueRule(next.fallbackSubstringRules, new NetRule("", false, null, thirdParty, firstParty,
                                 popupOnly, important, typeMask, incArr, excArr, denyAllowArr));
                     }
                     continue;
@@ -683,9 +724,9 @@ public final class ShieldsMatcher {
                 NetRule rule = new NetRule(pat, false, wildSegs, thirdParty, firstParty, popupOnly,
                         important, typeMask, incArr, excArr, denyAllowArr);
                 if (isException) {
-                    next.exceptionPatternRules.add(rule);
+                    addUniqueRule(next.exceptionPatternRules, rule);
                 } else if (important) {
-                    next.importantPatternRules.add(rule);
+                    addUniqueRule(next.importantPatternRules, rule);
                 } else {
                     String bestToken = extractBestToken(anchorPat);
                     if (bestToken != null) {
@@ -694,9 +735,9 @@ public final class ShieldsMatcher {
                             bucket = new ArrayList<NetRule>(2);
                             next.tokenBuckets.put(bestToken, bucket);
                         }
-                        bucket.add(rule);
+                        addUniqueRule(bucket, rule);
                     } else {
-                        next.fallbackSubstringRules.add(rule);
+                        addUniqueRule(next.fallbackSubstringRules, rule);
                     }
                 }
             }
@@ -729,6 +770,7 @@ public final class ShieldsMatcher {
         }
         next.cachedGenericCssChunk = joinSelectorsCss(next.genericCosmetics);
         next.cachedGenericCookieChunk = joinSelectorsCss(next.genericCookieCosmetics);
+        rebuildRuntimeTables(next);
         next.totalRules = computeAccurateRuleCount(next);
         this.index = next;
     }
@@ -932,6 +974,7 @@ public final class ShieldsMatcher {
             }
             c.cachedGenericCssChunk = joinSelectorsCss(c.genericCosmetics);
             c.cachedGenericCookieChunk = joinSelectorsCss(c.genericCookieCosmetics);
+            rebuildRuntimeTables(c);
             this.index = c;
             return true;
         } catch (IOException | RuntimeException e) {
@@ -1059,13 +1102,116 @@ public final class ShieldsMatcher {
         return l;
     }
 
+    private static void addUniqueRule(List<NetRule> list, NetRule rule) {
+        for (int i = 0, n = list.size(); i < n; i++) {
+            if (list.get(i).sameRule(rule)) {
+                return;
+            }
+        }
+        list.add(rule);
+    }
+
     private static void addDomainRule(Map<String, List<NetRule>> map, String host, NetRule rule) {
         List<NetRule> list = map.get(host);
         if (list == null) {
             list = new ArrayList<NetRule>(2);
             map.put(host, list);
+            list.add(rule);
+            return;
         }
-        list.add(rule);
+        addUniqueRule(list, rule);
+    }
+
+    private static int tokenRangeHash(String s, int start, int end) {
+        int h = 0x811c9dc5;
+        for (int i = start; i < end; i++) {
+            char c = s.charAt(i);
+            if (c >= 'A' && c <= 'Z') {
+                c = (char) (c + 32);
+            }
+            h ^= c;
+            h *= 0x01000193;
+        }
+        h ^= (h >>> 16);
+        h *= 0x85ebca6b;
+        h ^= (h >>> 13);
+        return h;
+    }
+
+    private static int mixGram4(int g) {
+        int h = g * 0x9e3779b9;
+        h ^= (h >>> 16);
+        h *= 0x85ebca6b;
+        h ^= (h >>> 13);
+        return h;
+    }
+
+    private static int packLastGram4Ascii(String anchor) {
+        if (anchor == null || anchor.length() < 4 || !isPureAscii(anchor)) {
+            return 0;
+        }
+        int off = anchor.length() - 4;
+        int g = 0;
+        for (int i = 0; i < 4; i++) {
+            char c = anchor.charAt(off + i);
+            if (c >= 'A' && c <= 'Z') {
+                c = (char) (c + 32);
+            }
+            g = (g << 8) | (c & 0xFF);
+        }
+        return g;
+    }
+
+    private static void rebuildRuntimeTables(CompiledIndex c) {
+        Arrays.fill(c.tokenBloom, 0L);
+        for (String tok : c.tokenBuckets.keySet()) {
+            int h = tokenRangeHash(tok, 0, tok.length());
+            int b1 = h & 0xFFFF;
+            int b2 = (h >>> 16) & 0xFFFF;
+            c.tokenBloom[b1 >>> 6] |= (1L << (b1 & 63));
+            c.tokenBloom[b2 >>> 6] |= (1L << (b2 & 63));
+        }
+        Arrays.fill(c.gram4Bloom, 0L);
+        c.gram4FallbackRules.clear();
+        c.pageDomainFallbackRules.clear();
+        c.globalFallbackRules.clear();
+        for (int i = 0, n = c.fallbackSubstringRules.size(); i < n; i++) {
+            NetRule r = c.fallbackSubstringRules.get(i);
+            if (r.includeDomains != null && r.includeDomains.length > 0 && canIndexByPageDomain(r.includeDomains)) {
+                for (String dm : r.includeDomains) {
+                    addDomainRule(c.pageDomainFallbackRules, dm, r);
+                }
+                continue;
+            }
+            String anchor = r.pathSegments != null ? longestSegment(r.pathSegments) : r.pattern;
+            int g4 = packLastGram4Ascii(anchor);
+            if (g4 != 0) {
+                Integer key = Integer.valueOf(g4);
+                List<NetRule> bucket = c.gram4FallbackRules.get(key);
+                if (bucket == null) {
+                    bucket = new ArrayList<NetRule>(2);
+                    c.gram4FallbackRules.put(key, bucket);
+                }
+                addUniqueRule(bucket, r);
+                int h = mixGram4(g4);
+                int b1 = h & 0xFFFF;
+                int b2 = (h >>> 16) & 0xFFFF;
+                c.gram4Bloom[b1 >>> 6] |= (1L << (b1 & 63));
+                c.gram4Bloom[b2 >>> 6] |= (1L << (b2 & 63));
+            } else {
+                c.globalFallbackRules.add(r);
+            }
+        }
+        c.hasGram4Fallback = !c.gram4FallbackRules.isEmpty();
+    }
+
+    private static boolean canIndexByPageDomain(String[] includeDomains) {
+        for (String dm : includeDomains) {
+            if (dm == null || dm.isEmpty() || dm.endsWith(".*")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static int findOptionsDollar(String body) {
@@ -1144,8 +1290,24 @@ public final class ShieldsMatcher {
         c.domainRawCss.putAll(src.domainRawCss);
         c.genericCookieCosmetics.addAll(src.genericCookieCosmetics);
         c.domainCookieCosmetics.putAll(src.domainCookieCosmetics);
+        rebuildRuntimeTables(c);
         c.totalRules = src.totalRules;
         return c;
+    }
+
+    private PageHostCache resolvePageHost(String pageUrl) {
+        if (pageUrl == null || pageUrl.isEmpty()) {
+            return EMPTY_PAGE;
+        }
+        PageHostCache cur = this.lastPageCache;
+        if (pageUrl.equals(cur.url)) {
+            return cur;
+        }
+        String h = extractHost(pageUrl);
+        String b = h.isEmpty() ? "" : registrableDomain(h);
+        PageHostCache next = new PageHostCache(pageUrl, h, b);
+        this.lastPageCache = next;
+        return next;
     }
 
     public boolean shouldBlock(String requestUrl, String pageUrl, boolean isMainFrame, boolean aggressiveMode) {
@@ -1178,136 +1340,239 @@ public final class ShieldsMatcher {
         if (reqHost.isEmpty()) {
             return false;
         }
-        String pageHost = extractHost(pageUrl);
-        if (!pageHost.isEmpty() && disabledSiteBaseDomains.contains(registrableDomain(pageHost))) {
+        PageHostCache page = resolvePageHost(pageUrl);
+        String pageHost = page.host;
+        if (!page.base.isEmpty() && !disabledSiteBaseDomains.isEmpty()
+                && disabledSiteBaseDomains.contains(page.base)) {
             return false;
         }
         if (isMainFrame && !aggressiveMode) {
             return false;
         }
 
-        boolean isThirdParty = !pageHost.isEmpty() && !isSameSite(reqHost, pageHost);
+        boolean isThirdParty = !pageHost.isEmpty()
+                && !(reqHost.equals(pageHost) || registrableDomain(reqHost).equals(page.base));
         if (!aggressiveMode && !isThirdParty && !pageHost.isEmpty()) {
             return false;
         }
 
         CompiledIndex idx = this.index;
-        String lowerUrl = null;
+        String[] suffixes = domainSuffixes(reqHost);
+        int suffixCount = suffixes.length;
+        String[] lowerHolder = null;
 
         // 1. AdGuard $important rules take precedence over standard @@ exceptions!
         if (!isMainFrame) {
-            for (String suffix = reqHost; suffix != null; suffix = nextParentDomain(suffix)) {
-                if (idx.importantDomains.contains(suffix)) {
-                    return true;
-                }
-                List<NetRule> impCond = idx.importantDomainRules.get(suffix);
-                if (impCond != null) {
-                    if (lowerUrl == null) lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
-                    for (int i = 0; i < impCond.size(); i++) {
-                        if (matchesNetRule(impCond.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup, resourceType)) {
-                            return true;
-                        }
-                    }
-                }
-            }
-            if (!idx.importantPatternRules.isEmpty()) {
-                if (lowerUrl == null) lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
-                for (int i = 0; i < idx.importantPatternRules.size(); i++) {
-                    if (matchesNetRule(idx.importantPatternRules.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup, resourceType)) {
+            boolean hasImpDom = !idx.importantDomains.isEmpty();
+            boolean hasImpRules = !idx.importantDomainRules.isEmpty();
+            if (hasImpDom || hasImpRules) {
+                for (int s = 0; s < suffixCount; s++) {
+                    String suffix = suffixes[s];
+                    if (hasImpDom && idx.importantDomains.contains(suffix)) {
                         return true;
                     }
-                }
-            }
-        }
-
-        // 2. @@ Exception rules (domain-unconditional + resource-type/domain-scoped)
-        for (String suffix = reqHost; suffix != null; suffix = nextParentDomain(suffix)) {
-            if (idx.exceptionDomains.contains(suffix)) {
-                return false;
-            }
-            List<NetRule> exDomList = idx.exceptionDomainRules.get(suffix);
-            if (exDomList != null) {
-                if (lowerUrl == null) lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
-                for (int i = 0; i < exDomList.size(); i++) {
-                    if (matchesNetRule(exDomList.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup, resourceType)) {
-                        return false;
-                    }
-                }
-            }
-        }
-        if (!idx.exceptionPatternRules.isEmpty()) {
-            if (lowerUrl == null) lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
-            for (int i = 0; i < idx.exceptionPatternRules.size(); i++) {
-                if (matchesNetRule(idx.exceptionPatternRules.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup, resourceType)) {
-                    return false;
-                }
-            }
-        }
-
-        // 3. Fast O(1) domain & conditional domain blocking rules
-        for (String suffix = reqHost; suffix != null; suffix = nextParentDomain(suffix)) {
-            if (!isMainFrame && idx.fastBlockDomains.contains(suffix)) {
-                return true;
-            }
-            if (isThirdParty && idx.fastThirdPartyDomains.contains(suffix)) {
-                return true;
-            }
-            List<NetRule> cond = idx.conditionalDomainRules.get(suffix);
-            if (cond != null) {
-                if (lowerUrl == null) {
-                    lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
-                }
-                for (int i = 0; i < cond.size(); i++) {
-                    if (matchesNetRule(cond.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup, resourceType)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        if (isMainFrame) {
-            return false;
-        }
-
-        // 4. Token-bucketed substring & wildcard rules
-        if (!idx.tokenBuckets.isEmpty() || !idx.fallbackSubstringRules.isEmpty()) {
-            if (lowerUrl == null) {
-                lowerUrl = requestUrl.toLowerCase(Locale.ROOT);
-            }
-            int len = lowerUrl.length();
-            int tokStart = -1;
-            for (int i = 0; i <= len; i++) {
-                char ch = (i < len) ? lowerUrl.charAt(i) : '/';
-                if (isTokenChar(ch)) {
-                    if (tokStart < 0) {
-                        tokStart = i;
-                    }
-                } else if (tokStart >= 0) {
-                    int tokLen = i - tokStart;
-                    if (tokLen >= 4) {
-                        String tok = lowerUrl.substring(tokStart, Math.min(i, tokStart + 16));
-                        List<NetRule> bucket = idx.tokenBuckets.get(tok);
-                        if (bucket != null) {
-                            for (int k = 0; k < bucket.size(); k++) {
-                                if (matchesNetRule(bucket.get(k), reqHost, lowerUrl, pageHost, isThirdParty, isPopup, resourceType)) {
+                    if (hasImpRules) {
+                        List<NetRule> impCond = idx.importantDomainRules.get(suffix);
+                        if (impCond != null) {
+                            if (lowerHolder == null) lowerHolder = new String[1];
+                            for (int i = 0; i < impCond.size(); i++) {
+                                if (matchesNetRuleLazy(impCond.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
                                     return true;
                                 }
                             }
                         }
                     }
-                    tokStart = -1;
                 }
             }
-            for (int i = 0; i < idx.fallbackSubstringRules.size(); i++) {
-                if (matchesNetRule(idx.fallbackSubstringRules.get(i), reqHost, lowerUrl, pageHost, isThirdParty, isPopup, resourceType)) {
-                    return true;
+            if (!idx.importantPatternRules.isEmpty()) {
+                if (lowerHolder == null) lowerHolder = new String[1];
+                for (int i = 0; i < idx.importantPatternRules.size(); i++) {
+                    if (matchesNetRuleLazy(idx.importantPatternRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                        return true;
+                    }
                 }
             }
         }
-        return false;
+
+        // 2. Fast O(1) domain & conditional domain blocking rules (@@ exceptions checked lazily ONLY on match!)
+        boolean matchedStandardBlock = false;
+        boolean hasCondDom = !idx.conditionalDomainRules.isEmpty();
+        for (int s = 0; s < suffixCount; s++) {
+            String suffix = suffixes[s];
+            if (!isMainFrame && idx.fastBlockDomains.contains(suffix)) {
+                matchedStandardBlock = true;
+                break;
+            }
+            if (isThirdParty && idx.fastThirdPartyDomains.contains(suffix)) {
+                matchedStandardBlock = true;
+                break;
+            }
+            if (hasCondDom) {
+                List<NetRule> cond = idx.conditionalDomainRules.get(suffix);
+                if (cond != null) {
+                    if (lowerHolder == null) lowerHolder = new String[1];
+                    for (int i = 0; i < cond.size(); i++) {
+                        if (matchesNetRuleLazy(cond.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                            matchedStandardBlock = true;
+                            break;
+                        }
+                    }
+                    if (matchedStandardBlock) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (!matchedStandardBlock && isMainFrame) {
+            return false;
+        }
+
+        // 3. Single-pass Bloom-filtered token & 4-gram scan (zero String allocations on clean requests)
+        final boolean hasToks = !idx.tokenBuckets.isEmpty();
+        final boolean hasG4 = idx.hasGram4Fallback;
+        if (!matchedStandardBlock && (hasToks || hasG4)) {
+            String scanSrc;
+            if (lowerHolder != null && lowerHolder[0] != null) {
+                scanSrc = lowerHolder[0];
+            } else if (isPureAscii(requestUrl)) {
+                scanSrc = requestUrl;
+            } else {
+                if (lowerHolder == null) lowerHolder = new String[1];
+                lowerHolder[0] = requestUrl.toLowerCase(Locale.ROOT);
+                scanSrc = lowerHolder[0];
+            }
+            final long[] bloom = idx.tokenBloom;
+            final long[] g4Bloom = idx.gram4Bloom;
+            int len = scanSrc.length();
+            int tokStart = -1;
+            int rolling4 = 0;
+            for (int i = 0; i <= len && !matchedStandardBlock; i++) {
+                if (hasG4 && i < len) {
+                    char rc = scanSrc.charAt(i);
+                    if (rc >= 'A' && rc <= 'Z') {
+                        rc = (char) (rc + 32);
+                    }
+                    rolling4 = (rolling4 << 8) | (rc & 0xFF);
+                    if (i >= 3) {
+                        int gh = mixGram4(rolling4);
+                        int gb1 = gh & 0xFFFF;
+                        int gb2 = (gh >>> 16) & 0xFFFF;
+                        if ((g4Bloom[gb1 >>> 6] & (1L << (gb1 & 63))) != 0L
+                                && (g4Bloom[gb2 >>> 6] & (1L << (gb2 & 63))) != 0L) {
+                            List<NetRule> gBucket = idx.gram4FallbackRules.get(Integer.valueOf(rolling4));
+                            if (gBucket != null) {
+                                if (lowerHolder == null) lowerHolder = new String[1];
+                                for (int k = 0, gn = gBucket.size(); k < gn; k++) {
+                                    if (matchesNetRuleLazy(gBucket.get(k), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                                        matchedStandardBlock = true;
+                                        break;
+                                    }
+                                }
+                                if (matchedStandardBlock) {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasToks) {
+                    char ch = (i < len) ? scanSrc.charAt(i) : '/';
+                    if (isTokenCharAnyCase(ch)) {
+                        if (tokStart < 0) {
+                            tokStart = i;
+                        }
+                    } else if (tokStart >= 0) {
+                        int tokLen = i - tokStart;
+                        if (tokLen >= 4) {
+                            int end = Math.min(i, tokStart + 16);
+                            int h = tokenRangeHash(scanSrc, tokStart, end);
+                            int b1 = h & 0xFFFF;
+                            int b2 = (h >>> 16) & 0xFFFF;
+                            if ((bloom[b1 >>> 6] & (1L << (b1 & 63))) != 0L
+                                    && (bloom[b2 >>> 6] & (1L << (b2 & 63))) != 0L) {
+                                if (lowerHolder == null) lowerHolder = new String[1];
+                                if (lowerHolder[0] == null) {
+                                    lowerHolder[0] = requestUrl.toLowerCase(Locale.ROOT);
+                                }
+                                String tok = lowerHolder[0].substring(tokStart, end);
+                                List<NetRule> bucket = idx.tokenBuckets.get(tok);
+                                if (bucket != null) {
+                                    for (int k = 0; k < bucket.size(); k++) {
+                                        if (matchesNetRuleLazy(bucket.get(k), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                                            matchedStandardBlock = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        tokStart = -1;
+                    }
+                }
+            }
+        }
+        if (!matchedStandardBlock && !idx.globalFallbackRules.isEmpty()) {
+            if (lowerHolder == null) lowerHolder = new String[1];
+            for (int i = 0, n = idx.globalFallbackRules.size(); i < n; i++) {
+                if (matchesNetRuleLazy(idx.globalFallbackRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                    matchedStandardBlock = true;
+                    break;
+                }
+            }
+        }
+        if (!matchedStandardBlock && !pageHost.isEmpty() && !idx.pageDomainFallbackRules.isEmpty()) {
+            for (String pSuffix = pageHost; pSuffix != null && !matchedStandardBlock; pSuffix = nextParentDomain(pSuffix)) {
+                List<NetRule> scoped = idx.pageDomainFallbackRules.get(pSuffix);
+                if (scoped != null) {
+                    if (lowerHolder == null) lowerHolder = new String[1];
+                    for (int i = 0, n = scoped.size(); i < n; i++) {
+                        if (matchesNetRuleLazy(scoped.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                            matchedStandardBlock = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!matchedStandardBlock) {
+            return false;
+        }
+
+        // 4. @@ Exception rules (evaluated ONLY when a non-$important block rule matched!)
+        boolean hasExcDom = !idx.exceptionDomains.isEmpty();
+        boolean hasExcRules = !idx.exceptionDomainRules.isEmpty();
+        if (hasExcDom || hasExcRules) {
+            for (int s = 0; s < suffixCount; s++) {
+                String suffix = suffixes[s];
+                if (hasExcDom && idx.exceptionDomains.contains(suffix)) {
+                    return false;
+                }
+                if (hasExcRules) {
+                    List<NetRule> exDomList = idx.exceptionDomainRules.get(suffix);
+                    if (exDomList != null) {
+                        if (lowerHolder == null) lowerHolder = new String[1];
+                        for (int i = 0; i < exDomList.size(); i++) {
+                            if (matchesNetRuleLazy(exDomList.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!idx.exceptionPatternRules.isEmpty()) {
+            if (lowerHolder == null) lowerHolder = new String[1];
+            for (int i = 0; i < idx.exceptionPatternRules.size(); i++) {
+                if (matchesNetRuleLazy(idx.exceptionPatternRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
-    private static boolean matchesNetRule(NetRule r, String reqHost, String lowerUrl,
-                                          String pageHost, boolean isThirdParty, boolean isPopup, int resourceType) {
+    private static boolean matchesNetRuleLazy(NetRule r, String reqHost, String rawUrl, String[] lowerHolder,
+                                              String pageHost, boolean isThirdParty, boolean isPopup, int resourceType) {
         if (r.popupOnly) {
             if (!isPopup) return false;
         } else if ((r.typeMask & resourceType) == 0) {
@@ -1355,14 +1620,27 @@ public final class ShieldsMatcher {
             if (r.pathSegments == null) {
                 return true;
             }
+            String lowerUrl = lowerHolder[0];
+            if (lowerUrl == null) {
+                lowerUrl = rawUrl.toLowerCase(Locale.ROOT);
+                lowerHolder[0] = lowerUrl;
+            }
             int schemeIdx = lowerUrl.indexOf("://");
             int pathStart = schemeIdx >= 0 ? lowerUrl.indexOf('/', schemeIdx + 3) : 0;
             return containsOrderedSegments(lowerUrl, pathStart >= 0 ? pathStart : 0, r.pathSegments);
         }
+        if (r.pathSegments == null && r.pattern.isEmpty()) {
+            return true;
+        }
+        String lowerUrl = lowerHolder[0];
+        if (lowerUrl == null) {
+            lowerUrl = rawUrl.toLowerCase(Locale.ROOT);
+            lowerHolder[0] = lowerUrl;
+        }
         if (r.pathSegments != null) {
             return containsOrderedSegments(lowerUrl, 0, r.pathSegments);
         }
-        return r.pattern.isEmpty() || lowerUrl.contains(r.pattern);
+        return lowerUrl.contains(r.pattern);
     }
 
     private static boolean containsOrderedSegments(String hay, int startPos, String[] segs) {
@@ -1560,28 +1838,42 @@ public final class ShieldsMatcher {
     }
 
     public static String extractHost(String urlOrHost) {
-        if (urlOrHost == null || urlOrHost.isEmpty()) {
+        if (urlOrHost == null) {
             return "";
         }
-        String s = urlOrHost.trim();
-        int schemeEnd = s.indexOf("://");
-        int start = schemeEnd >= 0 ? schemeEnd + 3 : 0;
-        int end = s.length();
+        int sStart = 0;
+        int sEnd = urlOrHost.length();
+        while (sStart < sEnd && urlOrHost.charAt(sStart) <= ' ') {
+            sStart++;
+        }
+        while (sEnd > sStart && urlOrHost.charAt(sEnd - 1) <= ' ') {
+            sEnd--;
+        }
+        if (sStart >= sEnd) {
+            return "";
+        }
+        int schemeEnd = urlOrHost.indexOf("://", sStart);
+        int start = (schemeEnd >= 0 && schemeEnd < sEnd) ? schemeEnd + 3 : sStart;
+        int end = sEnd;
+        boolean needLower = false;
         for (int i = start; i < end; i++) {
-            char c = s.charAt(i);
+            char c = urlOrHost.charAt(i);
             if (c == '/' || c == '?' || c == '#' || c == ':') {
                 end = i;
                 break;
             }
+            if ((c >= 'A' && c <= 'Z') || c >= 0x80) {
+                needLower = true;
+            }
+        }
+        while (end > start && urlOrHost.charAt(end - 1) == '.') {
+            end--;
         }
         if (end <= start) {
             return "";
         }
-        String host = s.substring(start, end).toLowerCase(Locale.ROOT);
-        while (host.endsWith(".")) {
-            host = host.substring(0, host.length() - 1);
-        }
-        return host;
+        String host = urlOrHost.substring(start, end);
+        return needLower ? host.toLowerCase(Locale.ROOT) : host;
     }
 
     public static String registrableDomain(String host) {
@@ -1626,6 +1918,31 @@ public final class ShieldsMatcher {
                 && host.charAt(host.length() - ruleDomain.length() - 1) == '.';
     }
 
+    private static String[] domainSuffixes(String domain) {
+        int dots = 0;
+        for (int i = 0, n = domain.length(); i < n; i++) {
+            if (domain.charAt(i) == '.') {
+                dots++;
+            }
+        }
+        if (dots <= 1) {
+            return new String[]{domain};
+        }
+        String[] chain = new String[dots];
+        chain[0] = domain;
+        int count = 1;
+        int dot = domain.indexOf('.');
+        while (dot >= 0) {
+            int nextDot = domain.indexOf('.', dot + 1);
+            if (nextDot < 0) {
+                break;
+            }
+            chain[count++] = domain.substring(dot + 1);
+            dot = nextDot;
+        }
+        return count == chain.length ? chain : Arrays.copyOf(chain, count);
+    }
+
     private static String nextParentDomain(String domain) {
         int dot = domain.indexOf('.');
         if (dot < 0) {
@@ -1633,6 +1950,19 @@ public final class ShieldsMatcher {
         }
         String parent = domain.substring(dot + 1);
         return parent.indexOf('.') >= 0 ? parent : null;
+    }
+
+    private static boolean isPureAscii(String s) {
+        for (int i = 0, n = s.length(); i < n; i++) {
+            if (s.charAt(i) >= 0x80) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isTokenCharAnyCase(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z');
     }
 
     private static boolean isTokenChar(char c) {

@@ -39,7 +39,7 @@ public class Velo129Test {
         assert sw.contains("persistNormalTabs();") && sw.contains("FLAG_ACTIVITY_REORDER_TO_FRONT");
         assert act.contains("\"Về tab thường\"") : "plus menu + tab menu";
         assert src("NewTabPageView.java").contains("listener.onSwitchToNormal()");
-        assert src("SiteCardMenu.java").contains("st.incognito ? \"Tab thường\" : \"Tab mới\"");
+        assert src("MenuTools.java").contains("incognito ? \"Tab thường\" : \"Tab mới\"");
         String store = src("IncognitoSessionStore.java");
         assert store.contains("return queuedWorth;") : "a save on its way counts before onDestroy scrubs";
     }

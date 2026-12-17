@@ -136,7 +136,7 @@ public class Velo112FeaturesTest {
     }
 
     static void menuContracts() throws Exception {
-        String menu = src("SiteCardMenu.java");
+        String menu = src("SiteCardMenu.java") + src("MenuTools.java"); // 1.3.0: tool labels in MenuTools
         for (String l : OverflowMenu.quickActionLabels()) {
             assert menu.contains("\"" + l + "\"") : "quick label not shown: " + l;
         }

@@ -57,6 +57,23 @@ def find_android_jar(sdk):
     return jars[-1]
 
 
+def find_r8_jar(sdk, bt):
+    for cand in (
+        os.path.join(bt, "lib", "d8.jar"),
+        os.path.join(sdk, "cmdline-tools", "latest", "lib", "r8.jar"),
+    ):
+        if cand and os.path.isfile(cand):
+            return cand
+    return None
+
+
+def pack_classes_jar(classes_dir, out_jar):
+    with zipfile.ZipFile(out_jar, "w", compression=zipfile.ZIP_STORED) as zf:
+        for cls_file in sorted(glob.glob(os.path.join(classes_dir, "**", "*.class"), recursive=True)):
+            arcname = os.path.relpath(cls_file, classes_dir).replace(os.sep, "/")
+            zf.write(cls_file, arcname)
+
+
 def compute_version_code(ver_str):
     parts = [int(x) for x in ver_str.split(".")[:3]]
     while len(parts) < 3:
@@ -139,13 +156,15 @@ def main():
     build_dir = os.path.join(ROOT, "build")
     test_cls = os.path.join(build_dir, "test-classes")
     gen_src = os.path.join(build_dir, "gen-src")
+    gen_assets = os.path.join(build_dir, "gen-assets")
+    aapt2_pg = os.path.join(build_dir, "aapt2-rules.pro")
     res_flat_zip = os.path.join(build_dir, "compiled-res.zip")
     and_cls = os.path.join(build_dir, "android-classes")
     dex_dir = os.path.join(build_dir, "dex")
     out_dir = os.path.join(ROOT, "out")
 
     shutil.rmtree(build_dir, ignore_errors=True)
-    for d in (test_cls, gen_src, and_cls, dex_dir, out_dir):
+    for d in (test_cls, gen_src, gen_assets, and_cls, dex_dir, out_dir):
         os.makedirs(d, exist_ok=True)
 
     print("[1/5] Generating unified launcher icons & running all 9 TDD unit test suites...", flush=True)
@@ -173,6 +192,19 @@ def main():
         + test_sources
     )
     cp = test_cls + os.pathsep + android_jar
+    bundled_idx = os.path.join(gen_assets, "shields_index.bin")
+    run(
+        [
+            "java",
+            "-ea",
+            "-cp",
+            cp,
+            "com.velo.browser.ShieldsEngine",
+            "--build-bundled-index",
+            os.path.join("app", "assets", "shields_rules.txt"),
+            bundled_idx,
+        ]
+    )
     for ts in test_sources:
         cls_name = "com.velo.browser." + os.path.splitext(os.path.basename(ts))[0]
         run(["java", "-ea", "-cp", cp, cls_name])
@@ -190,8 +222,12 @@ def main():
             "app/AndroidManifest.xml",
             "-A",
             "app/assets",
+            "-A",
+            gen_assets,
             "--java",
             gen_src,
+            "--proguard",
+            aapt2_pg,
             "--min-sdk-version",
             "24",
             "--target-sdk-version",
@@ -206,7 +242,11 @@ def main():
         ]
     )
 
-    print("[3/5] Compiling Android Java modules -> classes.dex (d8 --min-api 24)...", flush=True)
+    use_r8 = os.environ.get("VELO_DISABLE_R8", "").strip() not in ("1", "true", "yes")
+    r8_jar = find_r8_jar(sdk, bt) if use_r8 else None
+    pg_file = os.path.join(ROOT, "proguard-velo.pro")
+    mode_label = "R8 shrink+optimize" if (r8_jar and os.path.isfile(pg_file)) else "d8"
+    print(f"[3/5] Compiling Android Java modules -> classes.dex ({mode_label}, --min-api 24)...", flush=True)
     r_sources = sorted(glob.glob(os.path.join(gen_src, "**", "*.java"), recursive=True))
     run(
         [
@@ -225,8 +265,31 @@ def main():
         + app_sources
         + r_sources
     )
-    compiled_classes = sorted(glob.glob(os.path.join(and_cls, "**", "*.class"), recursive=True))
-    run([d8, "--lib", android_jar, "--min-api", "24", "--output", dex_dir] + compiled_classes)
+    if r8_jar and os.path.isfile(pg_file):
+        app_jar = os.path.join(build_dir, "app-classes.jar")
+        pack_classes_jar(and_cls, app_jar)
+        r8_cmd = [
+            "java",
+            "-cp",
+            r8_jar,
+            "com.android.tools.r8.R8",
+            "--release",
+            "--min-api",
+            "24",
+            "--lib",
+            android_jar,
+            "--pg-conf",
+            aapt2_pg,
+            "--pg-conf",
+            pg_file,
+            "--output",
+            dex_dir,
+            app_jar,
+        ]
+        run(r8_cmd)
+    else:
+        compiled_classes = sorted(glob.glob(os.path.join(and_cls, "**", "*.class"), recursive=True))
+        run([d8, "--lib", android_jar, "--min-api", "24", "--output", dex_dir] + compiled_classes)
 
     print("[4/5] Packaging classes.dex into APK...", flush=True)
     dex_path = os.path.join(dex_dir, "classes.dex")

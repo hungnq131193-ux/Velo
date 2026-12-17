@@ -533,6 +533,16 @@ public class VeloCinemaPlayerActivity extends Activity {
         });
         actionRow.addView(lockChip, marginStartParams());
 
+        LinearLayout gestureChip = makeIconTextChip(VeloIcons.stroke(this, VideoGestures.ICON, 16, Color.WHITE), "Cử chỉ", false);
+        gestureChip.setContentDescription(VideoGestures.TITLE);
+        gestureChip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showGesturePanel();
+            }
+        });
+        actionRow.addView(gestureChip, marginStartParams());
+
         LinearLayout rotateChip = makeMutableIconTextChip(VeloIcons.stroke(this, VeloIcons.ROTATE, 16, Color.WHITE), "Xoay dọc");
         rotateText = (TextView) rotateChip.getChildAt(1);
         rotateChip.setOnClickListener(new View.OnClickListener() {
@@ -551,6 +561,42 @@ public class VeloCinemaPlayerActivity extends Activity {
 
         refreshRotateLabel();
         return rootLayout;
+    }
+
+    // 1.3.0: "Tùy chỉnh các cử chỉ" (swipe seek / swipe volume & brightness / hold for 2x)
+    private FrameLayout gesturePanel;
+
+    private void showGesturePanel() {
+        if (gesturePanel != null) {
+            return;
+        }
+        uiHandler.removeCallbacks(autoHideControls);
+        gesturePanel = VideoGestures.buildPanel(this, new Runnable() {
+            @Override
+            public void run() {
+                closeGesturePanel();
+            }
+        });
+        rootLayout.addView(gesturePanel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private boolean closeGesturePanel() {
+        if (gesturePanel == null) {
+            return false;
+        }
+        rootLayout.removeView(gesturePanel);
+        gesturePanel = null;
+        scheduleAutoHide();
+        return true;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (closeGesturePanel()) {
+            return;
+        }
+        super.onBackPressed();
     }
 
     public static int computeSwipeSeekTargetMs(int startPosMs, int durationMs, float dxPx, int widthPx) {
@@ -619,7 +665,7 @@ public class VeloCinemaPlayerActivity extends Activity {
 
             @Override
             public void onLongPress(MotionEvent e) {
-                if (touchLocked || gestureMode != 0) {
+                if (touchLocked || gestureMode != 0 || !VideoGestures.hold(VeloCinemaPlayerActivity.this)) {
                     return;
                 }
                 if (videoView != null && videoView.isPlaying()) {
@@ -655,9 +701,15 @@ public class VeloCinemaPlayerActivity extends Activity {
                     int h = Math.max(1, v.getHeight());
                     if (gestureMode == 0 && (Math.abs(dx) > slop || Math.abs(dy) > slop)) {
                         if (Math.abs(dx) >= Math.abs(dy) * 1.15f) {
-                            gestureMode = 3;
-                            userSeeking = true;
-                            uiHandler.removeCallbacks(autoHideControls);
+                            if (VideoGestures.seek(VeloCinemaPlayerActivity.this)) {
+                                gestureMode = 3;
+                                userSeeking = true;
+                                uiHandler.removeCallbacks(autoHideControls);
+                            } else {
+                                gestureMode = 9; // 1.3.0: switched off in "Tùy chỉnh các cử chỉ"
+                            }
+                        } else if (!VideoGestures.vertical(VeloCinemaPlayerActivity.this)) {
+                            gestureMode = 9;
                         } else if (downX < w * 0.5f) {
                             gestureMode = 1;
                         } else {
@@ -1051,10 +1103,6 @@ public class VeloCinemaPlayerActivity extends Activity {
             VeloLog.w(TAG, "No external video player installed", e);
             Toast.makeText(this, "Không tìm thấy trình phát video ngoài", Toast.LENGTH_SHORT).show();
         }
-    }
-
-    public static void triggerDownload(Context ctx, String url, String referer, String ua, String title) {
-        triggerDownload(ctx, url, referer, ua, title, false);
     }
 
     public static void triggerDownload(Context ctx, String url, String referer,

@@ -1,13 +1,11 @@
 package com.velo.browser;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
@@ -20,7 +18,6 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
-import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.widget.CompoundButton;
 import android.widget.ImageView;
@@ -43,8 +40,6 @@ public final class VeloSheets {
         /** Opens {@code url} in a new tab of the current mode without leaving the current page. */
         void openUrlInBackgroundTab(String url);
         void reloadCurrentTab();
-        void clearAllWebViewCaches();
-        void onThemeChanged();
     }
 
     private VeloSheets() {
@@ -139,11 +134,20 @@ public final class VeloSheets {
                 }
             }));
 
-            sheet.addView(sheetActionRow(act, incognito, VeloIcons.DELETE, "Xóa cookie & dữ liệu trang", new View.OnClickListener() {
+            sheet.addView(sheetActionRow(act, incognito, VeloClearData.COOKIE_ICON, "Cookie của trang", new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     d.dismiss();
-                    clearSiteCookiesAndStorage(act, currentUrl, incognito);
+                    VeloClearData.showSiteCookies(act, currentUrl, incognito);
+                }
+            }));
+
+            sheet.addView(sheetActionRow(act, incognito, VeloIcons.DELETE, "Xoá cookie & dữ liệu trang", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    d.dismiss();
+                    int n = VeloClearData.clearSite(currentUrl);
+                    Toast.makeText(act, "Đã xoá " + n + " cookie và dữ liệu của " + host, Toast.LENGTH_SHORT).show();
                     if (actions != null) actions.reloadCurrentTab();
                 }
             }));
@@ -218,7 +222,7 @@ public final class VeloSheets {
                 VeloTheme.textPrimary(act, incognito), true),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView clearBtn = VeloTheme.text(act, "Xóa dữ liệu...", 13.5f,
+        TextView clearBtn = VeloTheme.text(act, "Xoá dữ liệu…", 13.5f,
                 VeloTheme.accent(act, incognito), true);
         clearBtn.setPadding(VeloTheme.dp(act, 10), VeloTheme.dp(act, 6),
                 VeloTheme.dp(act, 4), VeloTheme.dp(act, 6));
@@ -226,7 +230,8 @@ public final class VeloSheets {
             @Override
             public void onClick(View v) {
                 d.dismiss();
-                confirmClearBrowsingData(act, storage, actions);
+                VeloClearData.show(act, incognito, actions instanceof VeloClearData.Host
+                        ? (VeloClearData.Host) actions : null);
             }
         });
         top.addView(clearBtn);
@@ -272,33 +277,6 @@ public final class VeloSheets {
         int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.62f);
         sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
         showSheet(d, sheet);
-    }
-
-    private static void confirmClearBrowsingData(final Activity act, final BrowserStorage storage,
-                                                 final BrowserActions actions) {
-        new AlertDialog.Builder(act)
-                .setTitle("Xóa dữ liệu duyệt web")
-                .setMessage("Xóa toàn bộ lịch sử duyệt web, bộ nhớ đệm hình ảnh, cookie và dữ liệu trang web?")
-                .setPositiveButton("Xóa dữ liệu", new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface d, int w) {
-                        storage.clearHistory();
-                        try {
-                            CookieManager cm = CookieManager.getInstance();
-                            cm.removeAllCookies(null);
-                            cm.flush();
-                            WebStorage.getInstance().deleteAllData();
-                        } catch (RuntimeException e) {
-                            VeloLog.w("VeloSheets", "Cookie/WebStorage clear warning", e);
-                        }
-                        if (actions != null) {
-                            actions.clearAllWebViewCaches();
-                        }
-                        Toast.makeText(act, "Đã xóa dữ liệu duyệt web", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("Hủy", null)
-                .show();
     }
 
     public static void showDownloadsSheet(final Activity act, boolean incognito, BrowserStorage storage) {
@@ -446,7 +424,7 @@ public final class VeloSheets {
         }
     }
 
-    private static Dialog bottomDialog(Context ctx) {
+    static Dialog bottomDialog(Context ctx) {
         Dialog dialog = new Dialog(ctx);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         Window w = dialog.getWindow();
@@ -470,7 +448,7 @@ public final class VeloSheets {
      * DayNight theme the floating dialog decor otherwise falls back to WRAP_CONTENT width and the sheet
      * collapses into a narrow strip (History / Bookmarks showed only the delete buttons).
      */
-    private static void showSheet(Dialog d, View sheet) {
+    static void showSheet(final Dialog d, View sheet) {
         d.setContentView(sheet, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (d.getWindow() != null) {
@@ -480,12 +458,31 @@ public final class VeloSheets {
         VeloSheet.animateIn(sheet);
         Window w = d.getWindow();
         if (w != null) {
-            w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
-            w.setGravity(Gravity.BOTTOM);
+            // 1.3.0: unfolded foldable / tablet: a 560 dp sheet in the middle, not a 900 dp strip
+            boolean wide = VeloScreen.isWide(sheet.getContext());
+            w.setLayout(wide ? VeloScreen.sheetWidthPx(sheet.getContext()) : WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setGravity(wide ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL : Gravity.BOTTOM);
         }
+        // fold / unfold / rotate with the sheet open: follow the new width
+        sheet.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override
+            public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                Window win = d.getWindow();
+                if (win == null || !d.isShowing()) {
+                    return;
+                }
+                boolean wideNow = VeloScreen.isWide(v.getContext());
+                int want = wideNow ? VeloScreen.sheetWidthPx(v.getContext()) : WindowManager.LayoutParams.MATCH_PARENT;
+                if (win.getAttributes().width != want) {
+                    win.setLayout(want, WindowManager.LayoutParams.WRAP_CONTENT);
+                    win.setGravity(wideNow ? Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL : Gravity.BOTTOM);
+                }
+            }
+        });
     }
 
-    private static LinearLayout sheetRoot(Context ctx, boolean incognito) {
+    static LinearLayout sheetRoot(Context ctx, boolean incognito) {
         LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, incognito),
@@ -563,42 +560,6 @@ public final class VeloSheets {
         }
         row.setOnClickListener(openClick);
         return row;
-    }
-
-    private static void clearSiteCookiesAndStorage(Context ctx, String pageUrl, boolean incognito) {
-        String host = UrlClassifier.extractHost(pageUrl);
-        if (TextUtils.isEmpty(host)) {
-            return;
-        }
-        try {
-            if (!incognito || android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                CookieManager cm = CookieManager.getInstance();
-                for (String originUrl : new String[]{"https://" + host, "http://" + host, pageUrl}) {
-                    String raw = cm.getCookie(originUrl);
-                    if (!TextUtils.isEmpty(raw)) {
-                        for (String pair : raw.split(";")) {
-                            int eq = pair.indexOf('=');
-                            String name = (eq > 0 ? pair.substring(0, eq) : pair).trim();
-                            if (!name.isEmpty()) {
-                                cm.setCookie(originUrl, name + "=; Expires=Thu, 01 Jan 1970 00:00:01 GMT; Path=/");
-                                cm.setCookie(originUrl, name + "=; Expires=Thu, 01 Jan 1970 00:00:01 GMT; Domain=." + host + "; Path=/");
-                            }
-                        }
-                    }
-                }
-                cm.flush();
-                WebStorage ws = WebStorage.getInstance();
-                ws.deleteOrigin("https://" + host);
-                ws.deleteOrigin("http://" + host);
-                String norm = UrlClassifier.extractNormalizedOrigin(pageUrl);
-                if (!norm.isEmpty()) {
-                    ws.deleteOrigin(norm);
-                }
-            }
-            Toast.makeText(ctx, "Đã xóa cookie & dữ liệu của " + host, Toast.LENGTH_SHORT).show();
-        } catch (RuntimeException e) {
-            VeloLog.w("VeloSheets", "Failed clearing site cookies/storage", e);
-        }
     }
 
     private static void copyText(Context ctx, String text) {

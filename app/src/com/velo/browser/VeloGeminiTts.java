@@ -328,11 +328,6 @@ final class VeloGeminiTts {
 
     // ------------------------------------------------------------------ network
 
-    /** WAV audio for {@code text}. Tries the TTS models in turn; quota on all of them → {@link QuotaException}. */
-    static byte[] synthesize(Context ctx, String text, boolean male, Cancel cancel) throws IOException {
-        return synthesize(ctx, text, VeloLang.detectLang(text, "vi"), male, cancel);
-    }
-
     static byte[] synthesize(Context ctx, String text, String lang, boolean male, Cancel cancel) throws IOException {
         String key = VeloGemini.loadKey(ctx);
         if (key == null) {

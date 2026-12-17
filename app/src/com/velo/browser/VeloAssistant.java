@@ -44,9 +44,6 @@ public final class VeloAssistant {
 
     // Legacy constant aliases for compatibility across Velo 1.2.3 callers
     public static final int STYLE_BALANCED = STYLE_STANDARD;
-    public static final int STYLE_CONCISE = STYLE_CUTE;
-    public static final int STYLE_DETAILED = STYLE_GANGSTER;
-    public static final int STYLE_WITTY = STYLE_SAVAGE;
 
     public static final String[] STYLE_LABELS = {
             "Chuẩn mực", "Dễ thương", "Giang hồ", "Cà khịa"

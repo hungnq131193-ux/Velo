@@ -83,6 +83,11 @@ final class ReadingPositions {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** 1.3.0: "Xoá dữ liệu duyệt web" › history forgets these too. */
+    static void clearAll(Context ctx) {
+        prefs(ctx).edit().clear().apply();
+    }
+
     static void save(Context ctx, String url, int permille) {
         String k = key(url);
         if (ctx == null || k == null || permille < 0) {

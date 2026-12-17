@@ -55,6 +55,12 @@ public final class VeloSheet {
             public boolean onTouchEvent(MotionEvent ev) {
                 return dragHelper.touch(ev) || super.onTouchEvent(ev);
             }
+
+            @Override
+            protected void onConfigurationChanged(android.content.res.Configuration c) {
+                super.onConfigurationChanged(c);
+                VeloScreen.fitSheet(card); // 1.3.0: fold / unfold / rotate with the sheet open
+            }
         };
         card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -89,6 +95,7 @@ public final class VeloSheet {
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         frame.addView(card, clp);
+        VeloScreen.fitSheet(card); // 1.3.0: big screens: at most 560 dp wide, centred
         dialog.setCanceledOnTouchOutside(true);
         dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
             @Override

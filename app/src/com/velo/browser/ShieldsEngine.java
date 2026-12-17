@@ -38,6 +38,8 @@ public final class ShieldsEngine {
     private static final long AUTO_SYNC_INTERVAL_MS = 7L * 24L * 3600L * 1000L;
 
     private static final String ASSET_RULES = "shields_rules.txt";
+    static final String ASSET_INDEX = "shields_index.bin";
+    static final String BUNDLED_ASSET_INDEX_KEY = "velo-bundled-v" + ShieldsMatcher.INDEX_FORMAT;
     private static final String LIVE_RULES_FILE = "filters_live.txt";
     private static final String LEGACY_LIVE_RULES_FILE = "adguard_shields_live.txt";
     private static final String CUSTOM_RULES_FILE = "custom_rules.txt";
@@ -47,7 +49,11 @@ public final class ShieldsEngine {
      * that the public lists do not block yet.
      */
     static final String VELO_EXTRA_RULES = "! Velo extra rules\n"
-            + "||xceotlsa.in^$third-party\n";
+            + "||xceotlsa.in^$third-party\n"
+            + "/sdk/v1/engine.js$script,third-party\n"
+            + "/sdk/v1/p.js$script,third-party\n"
+            + "/sdk/v1/ms.js$script,third-party\n"
+            + "/pop?url=$popup\n";
 
     /** 1.2.7: {@code list} followed by {@link #VELO_EXTRA_RULES} (one parse, no second index copy). */
     static InputStream withVeloExtraRules(InputStream list) {
@@ -217,18 +223,95 @@ public final class ShieldsEngine {
     /** Binary copy of the parsed rules (see ShieldsMatcher#writeIndex). */
     static final String INDEX_CACHE_FILE = "shields_index.bin";
     private static volatile boolean lastLoadFromCache = false;
+    private static volatile String lastLoadSource = "none";
+
+    public static String getLastLoadSource() {
+        return lastLoadSource;
+    }
+
+    /** Human-readable startup suffix for {@link VeloStartupStats#shieldsPart()}. */
+    public static String formatStartupSummary(long loadMs, String source) {
+        if (loadMs < 0L) {
+            return "";
+        }
+        String mode;
+        if ("prebuilt-asset".equals(source)) {
+            mode = "d\u1ef1ng s\u1eb5n";
+        } else if ("saved-index".equals(source)) {
+            mode = "l\u01b0u s\u1eb5n";
+        } else {
+            mode = "ph\u00e2n t\u00edch";
+        }
+        return " \u00B7 b\u1ed9 l\u1ecdc QC " + loadMs + " ms (" + mode + ")";
+    }
+
+    /**
+     * Build-time generator writing {@code assets/shields_index.bin} from {@code shields_rules.txt}
+     * plus {@link #VELO_EXTRA_RULES} so cold starts skip parsing ~100k text lines on device.
+     */
+    static int buildBundledIndex(File rulesFile, File outFile) throws IOException {
+        ShieldsMatcher m = new ShieldsMatcher();
+        try (InputStream in = withVeloExtraRules(new FileInputStream(rulesFile))) {
+            m.loadRulesFromStream(in, true);
+        }
+        File parent = outFile.getParentFile();
+        if (parent != null && !parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory()) {
+            throw new IOException("Could not create directory: " + parent);
+        }
+        try (FileOutputStream out = new FileOutputStream(outFile)) {
+            m.writeIndex(out, BUNDLED_ASSET_INDEX_KEY);
+        }
+        return m.getRuleCount();
+    }
+
+    static boolean loadBundledIndexInto(ShieldsMatcher target, InputStream bundledIndexIn,
+                                        InputStream customRulesOrNull) throws IOException {
+        if (target == null || bundledIndexIn == null) {
+            return false;
+        }
+        if (!target.readIndex(bundledIndexIn, BUNDLED_ASSET_INDEX_KEY)) {
+            return false;
+        }
+        if (customRulesOrNull != null) {
+            target.loadRulesFromStream(customRulesOrNull, false);
+        }
+        return true;
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length == 3 && "--build-bundled-index".equals(args[0])) {
+            File src = new File(args[1]);
+            File dst = new File(args[2]);
+            long t0 = System.currentTimeMillis();
+            int count = buildBundledIndex(src, dst);
+            long ms = System.currentTimeMillis() - t0;
+            System.out.println("Built prebuilt Shields index: " + count + " rules -> "
+                    + dst.getPath() + " (" + (dst.length() / 1024) + " KB in " + ms + " ms)");
+            return;
+        }
+        throw new IllegalArgumentException("Usage: ShieldsEngine --build-bundled-index <shields_rules.txt> <shields_index.bin>");
+    }
 
     /**
      * Identifies the rule sources an index was built from: app build (bundled asset), the downloaded
      * list and the user's custom rules. Any change makes the saved index stale.
      */
+    static long liveExtraStamp() {
+        return (long) VELO_EXTRA_RULES.hashCode() & 0xFFFFFFFFL;
+    }
+
     static String indexSourceKey(Context ctx, File liveOrNull, File custom) {
         long appStamp = 0L;
-        try {
-            android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
-            appStamp = pi.lastUpdateTime ^ ((long) pi.versionCode << 40);
-        } catch (Throwable skipped) {
-            // keep 0: the other parts still change with the files
+        if (liveOrNull != null) {
+            // Live downloaded lists do not depend on the APK install timestamp, only on VELO_EXTRA_RULES.
+            appStamp = liveExtraStamp();
+        } else {
+            try {
+                android.content.pm.PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+                appStamp = pi.lastUpdateTime ^ ((long) pi.versionCode << 40);
+            } catch (Throwable skipped) {
+                // keep 0: the other parts still change with the files
+            }
         }
         return buildIndexSourceKey(appStamp, liveOrNull != null, liveOrNull != null ? liveOrNull.length() : 0L,
                 liveOrNull != null ? liveOrNull.lastModified() : 0L,
@@ -282,12 +365,45 @@ public final class ShieldsEngine {
             File liveFile = new File(ctx.getFilesDir(), LIVE_RULES_FILE);
             boolean useLive = liveFile.isFile() && liveFile.length() > 100_000L;
             File customFile = new File(ctx.getFilesDir(), CUSTOM_RULES_FILE);
+            boolean hasCustom = customFile.isFile() && customFile.length() > 0;
             final String key = indexSourceKey(ctx, useLive ? liveFile : null, customFile);
             final File indexFile = new File(ctx.getFilesDir(), INDEX_CACHE_FILE);
             boolean fromCache = false;
+            String sourceLabel = "parsed-text";
             if (indexFile.isFile()) {
                 try (InputStream idxIn = new FileInputStream(indexFile)) {
                     fromCache = MATCHER.readIndex(idxIn, key);
+                    if (fromCache) {
+                        sourceLabel = "saved-index";
+                    }
+                } catch (IOException e) {
+                    fromCache = false;
+                }
+            }
+            if (!fromCache && !useLive) {
+                try (InputStream assetIdxIn = ctx.getAssets().open(ASSET_INDEX);
+                     InputStream custIn = hasCustom ? new FileInputStream(customFile) : null) {
+                    fromCache = loadBundledIndexInto(MATCHER, assetIdxIn, custIn);
+                    if (fromCache) {
+                        sourceLabel = "prebuilt-asset";
+                        if (hasCustom) {
+                            VeloExecutors.idle(new Runnable() {
+                                @Override
+                                public void run() {
+                                    saveIndexCache(indexFile, key);
+                                }
+                            });
+                        } else if (indexFile.isFile()) {
+                            // Reclaim stale pre-1.3.0 files/shields_index.bin now served directly from APK assets.
+                            VeloExecutors.idle(new Runnable() {
+                                @Override
+                                public void run() {
+                                    // noinspection ResultOfMethodCallIgnored
+                                    indexFile.delete();
+                                }
+                            });
+                        }
+                    }
                 } catch (IOException e) {
                     fromCache = false;
                 }
@@ -329,9 +445,10 @@ public final class ShieldsEngine {
                 });
             }
             lastLoadFromCache = fromCache;
+            lastLoadSource = sourceLabel;
             lastLoadMs = System.currentTimeMillis() - t0;
             VeloLog.i(TAG, "Loaded " + MATCHER.getRuleCount() + " filter rules in " + lastLoadMs + "ms"
-                    + (lastLoadFromCache ? " (saved index)" : " (parsed)"));
+                    + " (" + sourceLabel + ")");
             cachedLastCssUrl = "";
             cachedLastCssB64 = "";
         } catch (IOException e) {

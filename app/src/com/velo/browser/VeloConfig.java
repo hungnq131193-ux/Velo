@@ -194,6 +194,47 @@ public final class VeloConfig {
         prefs(ctx).edit().putInt(KEY_TOOLBAR_LAYOUT, v).putBoolean(KEY_TOOLBAR_BOTTOM, v != LAYOUT_TOP_MERGED).apply();
     }
 
+    private static final String KEY_OFFER_BOTTOM_BAR = "offer_bottom_bar_v130";
+
+    /**
+     * 1.3.0: a fresh install starts with the single bar at the bottom (thumb reach). People updating keep
+     * the bar where it was (written down now, so it never moves under them) and are offered the bottom
+     * bar once. Runs before the first layout.
+     */
+    public static void initToolbarDefaults(Context ctx, boolean freshInstall) {
+        SharedPreferences p = prefs(ctx);
+        if (p.contains(KEY_TOOLBAR_LAYOUT) || p.contains(KEY_TOOLBAR_BOTTOM)) {
+            return;
+        }
+        if (freshInstall) {
+            setToolbarLayout(ctx, LAYOUT_BOTTOM_MERGED);
+        } else {
+            setToolbarLayout(ctx, LAYOUT_TOP_MERGED);
+            p.edit().putBoolean(KEY_OFFER_BOTTOM_BAR, true).apply();
+        }
+    }
+
+    /** Whether the one-time "bar at the bottom?" offer is still due (true once; reading clears it). */
+    public static boolean takeBottomBarOffer(Context ctx) {
+        SharedPreferences p = prefs(ctx);
+        if (!p.getBoolean(KEY_OFFER_BOTTOM_BAR, false)) {
+            return false;
+        }
+        p.edit().putBoolean(KEY_OFFER_BOTTOM_BAR, false).apply();
+        return getToolbarLayout(ctx) == LAYOUT_TOP_MERGED;
+    }
+
+    private static final String KEY_LEFT_HAND = "left_hand_bar_v130";
+
+    /** 1.3.0: left-handed: the single bar's buttons in mirrored order (menu in the bottom-left corner). */
+    public static boolean isLeftHanded(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_LEFT_HAND, false);
+    }
+
+    public static void setLeftHanded(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_LEFT_HAND, on).apply();
+    }
+
     /** True when a bar sits at the bottom of the screen (single bottom bar or the split layout). */
     public static boolean isBottomToolbar(Context ctx) {
         return getToolbarLayout(ctx) != LAYOUT_TOP_MERGED;
@@ -239,9 +280,16 @@ public final class VeloConfig {
 
     private static final String KEY_SHOW_BACK = "show_back_btn_v114";
 
-    /** 1.1.4: a Back button before the address capsule (off: the system Back gesture / key goes back). */
+    /**
+     * 1.1.4: a Back button before the address capsule (off: the system Back gesture / key goes back).
+     * 1.3.0: on by default in the single bottom bar (thumb reach), off by default at the top.
+     */
     public static boolean isShowBackButton(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_SHOW_BACK, false);
+        SharedPreferences p = prefs(ctx);
+        if (p.contains(KEY_SHOW_BACK)) {
+            return p.getBoolean(KEY_SHOW_BACK, false);
+        }
+        return getToolbarLayout(ctx) == LAYOUT_BOTTOM_MERGED;
     }
 
     public static void setShowBackButton(Context ctx, boolean on) {

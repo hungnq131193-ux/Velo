@@ -82,6 +82,40 @@ public final class NewTabPageView extends ScrollView {
     private float logoContentY = -1f;
     private float logoHalf = 0f;
     private TextView blockedValueTv;
+    private int lastMeasuredWidthPx = 0;
+
+    /** 4 shortcut columns on phones, 5 when wide (>= 600 dp), 6 when extra-wide (>= 960 dp). */
+    static int shortcutColumns(int widthDp) {
+        return VeloScreen.gridColumns(widthDp, 4);
+    }
+
+    /** Centers the New Tab content column within maxContentPx while keeping full-bleed background/scroll. */
+    static int sidePaddingPx(int viewWidthPx, int maxContentPx, int basePadPx) {
+        if (viewWidthPx <= 0 || viewWidthPx <= maxContentPx) {
+            return basePadPx;
+        }
+        return Math.max(basePadPx, (viewWidthPx - maxContentPx) / 2 + basePadPx);
+    }
+
+    private int effectiveWidthDp() {
+        int w = lastMeasuredWidthPx > 0 ? lastMeasuredWidthPx : (lastMeasuredWidthPx == 0 ? getWidth() : 0);
+        if (w > 0) {
+            return Math.round(w / Math.max(0.5f, getResources().getDisplayMetrics().density));
+        }
+        return VeloScreen.widthDp(getContext());
+    }
+
+    private void applyContainerPadding(int viewWidthPx) {
+        Context ctx = getContext();
+        int effW = viewWidthPx > 0 ? viewWidthPx : VeloTheme.dp(ctx, VeloScreen.widthDp(ctx));
+        int side = sidePaddingPx(effW, VeloScreen.contentMaxWidthPx(ctx), VeloTheme.dp(ctx, 20));
+        int top = VeloTheme.dp(ctx, 16);
+        int bot = VeloTheme.dp(ctx, 20);
+        if (container.getPaddingLeft() != side || container.getPaddingRight() != side
+                || container.getPaddingTop() != top || container.getPaddingBottom() != bot) {
+            container.setPadding(side, top, side, bot);
+        }
+    }
 
     /**
      * What the page shows, cheaply: sign-in state, theme, shortcut/bookmark changes and DNS label. The
@@ -93,7 +127,7 @@ public final class NewTabPageView extends ScrollView {
                 + "|" + VeloGoogleSyncManager.getAccountEmail(ctx)
                 + "|" + BrowserStorage.generation("velo_shortcuts.tsv")
                 + "|" + VeloDnsVpnService.getSecureDnsSubtitle(ctx)
-                + "|" + getResources().getConfiguration().screenWidthDp
+                + "|" + shortcutColumns(effectiveWidthDp())
                 + "|" + ContinueWatching.signature(ctx)
                 + "|" + VeloPlayFx.on(ctx) + "|" + VeloActionLight.enabled(ctx); // effects switched in Settings
     }
@@ -151,9 +185,7 @@ public final class NewTabPageView extends ScrollView {
             }
         }
         container.removeAllViews();
-
-        int sidePad = VeloTheme.dp(ctx, 20);
-        container.setPadding(sidePad, VeloTheme.dp(ctx, 16), sidePad, VeloTheme.dp(ctx, 20));
+        applyContainerPadding(lastMeasuredWidthPx > 0 ? lastMeasuredWidthPx : getWidth());
 
         if (incognito) {
             buildIncognitoBody(ctx, dark);
@@ -309,10 +341,13 @@ public final class NewTabPageView extends ScrollView {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gwlp.topMargin = VeloTheme.dp(ctx, 22);
 
-        int maxShortcuts = Math.min(7, items.size());
+        int cols = shortcutColumns(effectiveWidthDp());
+        int maxShortcuts = Math.min(cols * 2 - 1, items.size());
+        int activeCells = maxShortcuts + 1;
+        int totalCells = ((activeCells + cols - 1) / cols) * cols;
         LinearLayout currentRow = null;
-        for (int i = 0; i < 8; i++) {
-            if (i % 4 == 0) {
+        for (int i = 0; i < totalCells; i++) {
+            if (i % cols == 0) {
                 currentRow = new LinearLayout(ctx);
                 currentRow.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
@@ -926,6 +961,35 @@ public final class NewTabPageView extends ScrollView {
             }
         }
     };
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED ? MeasureSpec.getSize(widthSpec) : 0;
+        if (w > 0 && w != lastMeasuredWidthPx) {
+            lastMeasuredWidthPx = w;
+            applyContainerPadding(w);
+            if (builtSignature != null && !builtSignature.equals(signature())) {
+                final int sy = getScrollY();
+                refreshIfStale();
+                if (sy > 0) {
+                    post(new Runnable() {
+                        @Override
+                        public void run() {
+                            scrollTo(0, sy);
+                        }
+                    });
+                }
+            }
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    @Override
+    protected void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        lastMeasuredWidthPx = -1;
+        requestLayout();
+    }
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {

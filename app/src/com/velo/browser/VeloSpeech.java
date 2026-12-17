@@ -444,10 +444,6 @@ public final class VeloSpeech {
         return Math.max(1, syl);
     }
 
-    static int[] wordSpanAt(String text, int sentStart, int sentEnd, float fraction) {
-        return wordSpanAt(text, sentStart, sentEnd, fraction, "vi");
-    }
-
     /**
      * 1.2.1 F3: estimates which word {@code [wordStart, wordEnd)} inside {@code [sentStart, sentEnd)} is being
      * spoken at normalized progress {@code fraction} (0..1), weighting spoken syllables, numbers & abbreviations.
@@ -893,11 +889,6 @@ public final class VeloSpeech {
     /** Pause after a quota refusal: the retry delay the service gave, at least two minutes. */
     static long cooldownMs(int retryAfterSeconds) {
         return Math.max(120L, retryAfterSeconds < 0 ? 600L : retryAfterSeconds) * 1000L;
-    }
-
-    public void speak(List<String> items, int startIndex, String language, boolean maleVoice, float rate,
-                      boolean neural) {
-        speak(items, startIndex, language, maleVoice, rate, 1f, neural, true);
     }
 
     public void speak(List<String> items, int startIndex, String language, boolean maleVoice, float rate,

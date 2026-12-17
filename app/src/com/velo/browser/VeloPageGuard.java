@@ -31,9 +31,6 @@ final class VeloPageGuard {
             "captcha-delivery.com", "recaptcha.net",
     };
 
-    /** Path prefixes of check pages / frames served from the site's own host. */
-    static final String[] CHECK_PATH_PREFIXES = {"/cdn-cgi/challenge-platform/", "/recaptcha/"};
-
     static boolean isCheckHost(String host) {
         if (host == null || host.isEmpty()) {
             return false;

@@ -235,7 +235,7 @@ public class Velo123FeaturesTest {
 
         String browser = src("VeloBrowserActivity.java");
         assert browser.contains("case OverflowMenu.ACTION_ASSISTANT") && browser.contains("onOpenAssistant()");
-        assert src("SiteCardMenu.java").contains("\"Trợ lý Velo\"");
+        assert src("MenuTools.java").contains("\"Trợ lý Velo\"");
         assert src("NewTabPageView.java").contains("listener.onOpenAssistant()");
         String settings = src("VeloSettingsActivity.java");
         assert settings.contains("openAssistantSettings(") && settings.contains("requestPinShortcut(");

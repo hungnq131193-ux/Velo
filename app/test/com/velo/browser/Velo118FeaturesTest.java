@@ -423,7 +423,7 @@ public class Velo118FeaturesTest {
         assert "https://a.vn/x".equals(VeloPageReader.pageKey("https://a.vn/x#muc-2"));
         assert "1×".equals(VeloPageReader.rateLabel(1f)) && "1,25×".equals(VeloPageReader.rateLabel(1.25f))
                 && "0,8×".equals(VeloPageReader.rateLabel(0.8f));
-        String grid = Velo113FeaturesTest.src("SiteCardMenu.java");
+        String grid = Velo113FeaturesTest.src("MenuTools.java");
         assert grid.contains("\"Đọc to trang\"") && grid.contains("OverflowMenu.ACTION_READ_ALOUD");
         String browser = Velo113FeaturesTest.src("VeloBrowserActivity.java");
         assert browser.contains("case OverflowMenu.ACTION_READ_ALOUD") && browser.contains("pageReader.release()");
@@ -862,7 +862,7 @@ public class Velo118FeaturesTest {
         String hls = Velo113FeaturesTest.src("VeloHlsDownloader.java");
         assert hls.contains("remuxToMp4(") && hls.contains("selectBestVariantWithAudio(");
         assert hls.contains("withOrigin = false") : "403 retried without Origin";
-        String grid = Velo113FeaturesTest.src("SiteCardMenu.java");
+        String grid = Velo113FeaturesTest.src("MenuTools.java");
         assert grid.contains("\"Hỏi về trang\"") && grid.contains("ACTION_VIDEO_TOOLS"); // 1.2.3 renamed from "Hỏi Gemini"
     }
 }

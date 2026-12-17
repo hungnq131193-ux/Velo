@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ValueCallback;
@@ -15,12 +16,16 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
- * 1.1.2 "Thẻ trang web": the ⋮ menu as a bottom sheet. On top sits a card for the page being viewed
- * (page colour, monogram, host, connection, ads blocked, bookmark star); under it one context hint, a
- * quick row, four per-site switches that act in place (the sheet stays open) and the tool grid.
+ * 1.1.2 "Thẻ trang web": the ⋮ menu as a bottom sheet. 1.3.0 layout: one compact site line (monogram,
+ * host, connection, ads blocked, star, share), one context hint when useful, five round quick buttons,
+ * the "Cho trang này" card (three per-site switches + text size, acting in place), the colour-coded tool
+ * grid the user can reorder / hide ("Sắp xếp") and a footer with Lá chắn · DNS · Cài đặt.
  * Actions that open another screen close the sheet first.
  */
 public final class SiteCardMenu {
@@ -329,11 +334,12 @@ public final class SiteCardMenu {
 
         void build() {
             LinearLayout body = sheet.body();
-            body.addView(siteCard(), new LinearLayout.LayoutParams(
+            body.addView(siteRow(), new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout content = new LinearLayout(ctx);
             content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(0, 0, 0, dp(4));
 
             FrameLayout hintSlot = new FrameLayout(ctx);
             content.addView(hintSlot, new LinearLayout.LayoutParams(
@@ -342,13 +348,14 @@ public final class SiteCardMenu {
             if (st.onWebPage) {
                 content.addView(toggles());
             }
-            TextView sec = VeloTheme.text(ctx, "Công cụ", 12.5f, textSec, true);
-            sec.setPadding(dp(4), dp(14), 0, dp(2));
-            content.addView(sec);
-            content.addView(toolGrid());
+            content.addView(toolsHeader());
+            tools = new ToolGrid();
+            content.addView(tools.root, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            content.addView(footer());
 
             int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
-            int maxH = Math.max(dp(240), Math.min(Math.round(screenH * 0.70f), screenH - dp(220)));
+            int maxH = Math.max(dp(240), Math.min(Math.round(screenH * 0.78f), screenH - dp(150)));
             MaxHeightScroll scroll = new MaxHeightScroll(ctx, maxH);
             scroll.setVerticalScrollBarEnabled(false);
             scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -360,43 +367,39 @@ public final class SiteCardMenu {
             loadHint(hintSlot);
         }
 
-        // ---- site card
+        ToolGrid tools;
 
-        View siteCard() {
+        // ---- site row (1.3.0: one compact line)
+
+        View siteRow() {
             String hostName = st.onWebPage ? UrlClassifier.formatDisplayHost(st.url) : "";
             int tint = st.onWebPage ? (st.tint != 0 ? st.tint : fallbackTint(hostName)) : accent;
-            int surface = VeloTheme.surface(ctx, st.incognito);
-            int start = PageTint.blend(surface, tint, dark ? 0.30f : 0.16f);
-            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{start, surface});
-            bg.setCornerRadius(dp(18));
-            if (dark) {
-                bg.setStroke(1, VeloTheme.divider(ctx, st.incognito));
-            }
 
-            LinearLayout card = new LinearLayout(ctx);
-            card.setOrientation(LinearLayout.HORIZONTAL);
-            card.setGravity(Gravity.CENTER_VERTICAL);
-            card.setPadding(dp(12), dp(12), dp(6), dp(12));
-            card.setBackground(bg);
-            card.setMinimumHeight(dp(68));
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(4), dp(2), 0, dp(4));
+            row.setMinimumHeight(dp(52));
+
+            LinearLayout info = new LinearLayout(ctx);
+            info.setOrientation(LinearLayout.HORIZONTAL);
+            info.setGravity(Gravity.CENTER_VERTICAL);
+            info.setPadding(dp(2), dp(4), dp(6), dp(4));
 
             FrameLayout mono = new FrameLayout(ctx);
             mono.setBackground(VeloTheme.rounded(ctx, tint, 13f, 0, 0));
-            TextView letter = VeloTheme.text(ctx, st.onWebPage ? monogram(hostName) : "V", 19f,
+            TextView letter = VeloTheme.text(ctx, st.onWebPage ? monogram(hostName) : "V", 18f,
                     PageTint.foregroundFor(tint), true);
             letter.setGravity(Gravity.CENTER);
             mono.addView(letter, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT));
-            card.addView(mono, new LinearLayout.LayoutParams(dp(44), dp(44)));
+            info.addView(mono, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(dp(12), 0, dp(6), 0);
-            String head = st.onWebPage
-                    ? (TextUtils.isEmpty(st.title) ? hostName : st.title)
-                    : (st.incognito ? "Tab ẩn danh" : "Trang chủ Velo");
-            TextView t1 = VeloTheme.text(ctx, head, 15.5f, textPri, true);
+            col.setPadding(dp(12), 0, 0, 0);
+            String head = st.onWebPage ? hostName : (st.incognito ? "Tab ẩn danh" : "Trang chủ Velo");
+            TextView t1 = VeloTheme.text(ctx, head, 15f, textPri, true);
             t1.setSingleLine(true);
             t1.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(t1);
@@ -404,36 +407,42 @@ public final class SiteCardMenu {
             LinearLayout line2 = new LinearLayout(ctx);
             line2.setOrientation(LinearLayout.HORIZONTAL);
             line2.setGravity(Gravity.CENTER_VERTICAL);
-            line2.setPadding(0, dp(5), 0, 0);
-            String sub;
+            line2.setPadding(0, dp(3), 0, 0);
             if (st.onWebPage) {
                 boolean https = st.url.startsWith("https://");
                 boolean warn = !https || st.certAccepted;
-                ImageView lock = new ImageView(ctx);
-                lock.setImageDrawable(VeloIcons.stroke(ctx, warn ? VeloIcons.WARNING : VeloIcons.LOCK, 13,
-                        warn ? 0xFFE0662B : textSec));
-                line2.addView(lock, new LinearLayout.LayoutParams(dp(13), dp(13)));
+                line2.addView(smallIcon(warn ? VeloIcons.WARNING : VeloIcons.LOCK, warn ? 0xFFE0662B : 0xFF3FBF6F));
                 String conn = !https ? "Không an toàn" : (st.certAccepted ? "Chứng chỉ lỗi" : "An toàn");
-                sub = hostName + " • " + conn;
+                line2.addView(subText(conn, warn ? 0xFFE0662B : textSec));
+                if (st.shieldsOn && st.blockedHere > 0) {
+                    line2.addView(subText("  ·  ", textSec));
+                    line2.addView(smallIcon(VeloIcons.SHIELD, accent));
+                    line2.addView(subText("Đã chặn " + st.blockedHere, textSec));
+                }
             } else {
-                sub = st.blockedTotal > 0
+                line2.addView(smallIcon(VeloIcons.SHIELD, accent));
+                line2.addView(subText(st.blockedTotal > 0
                         ? "Đã chặn " + st.blockedTotal + " quảng cáo và trình theo dõi"
-                        : "Chặn quảng cáo đang bảo vệ bạn";
+                        : "Chặn quảng cáo đang bảo vệ bạn", textSec));
             }
-            TextView t2 = VeloTheme.text(ctx, sub, 12.5f, textSec, false);
-            t2.setSingleLine(true);
-            t2.setEllipsize(TextUtils.TruncateAt.END);
-            t2.setPadding(st.onWebPage ? dp(5) : 0, 0, 0, 0);
-            line2.addView(t2, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             col.addView(line2);
-            card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            info.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             if (st.onWebPage) {
+                info.setContentDescription("Thông tin trang " + hostName);
+                info.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 16f, dark));
+                info.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        act(OverflowMenu.ACTION_SITE_INFO);
+                    }
+                });
+
                 final ImageView star = new ImageView(ctx);
                 paintStar(star, st.bookmarked);
-                int p = dp(11);
-                star.setPadding(p, p, p, p);
-                star.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 22f, dark));
+                star.setScaleType(ImageView.ScaleType.CENTER);
+                star.setBackground(VeloTheme.ripple(ctx, tileBg, 22f, dark));
                 star.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
@@ -456,22 +465,49 @@ public final class SiteCardMenu {
                         }
                     }
                 });
-                card.addView(star, new LinearLayout.LayoutParams(dp(44), dp(44)));
+                row.addView(star, circleLp(0));
 
-                card.setContentDescription("Thông tin trang " + hostName);
-                card.setOnClickListener(new View.OnClickListener() {
+                ImageView share = new ImageView(ctx);
+                share.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.SHARE, 19, textPri));
+                share.setScaleType(ImageView.ScaleType.CENTER);
+                share.setContentDescription("Chia sẻ trang");
+                share.setBackground(VeloTheme.ripple(ctx, tileBg, 22f, dark));
+                share.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        act(OverflowMenu.ACTION_SITE_INFO);
+                        act(OverflowMenu.ACTION_SHARE);
                     }
                 });
-                card.setForeground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 18f, dark));
+                VeloMotion.pressFeedback(share);
+                row.addView(share, circleLp(8));
             }
-            return card;
+            return row;
+        }
+
+        LinearLayout.LayoutParams circleLp(int leftMarginDp) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+            lp.leftMargin = dp(leftMarginDp);
+            return lp;
+        }
+
+        View smallIcon(String path, int color) {
+            ImageView iv = new ImageView(ctx);
+            iv.setImageDrawable(VeloIcons.stroke(ctx, path, 13, color));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(13), dp(13));
+            lp.rightMargin = dp(4);
+            iv.setLayoutParams(lp);
+            return iv;
+        }
+
+        TextView subText(String s, int color) {
+            TextView t = VeloTheme.text(ctx, s, 12f, color, false);
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            return t;
         }
 
         void paintStar(ImageView star, boolean on) {
-            star.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.STAR, 22, on ? accent : textPri));
+            star.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.STAR, 20, on ? 0xFFF2A93B : textPri));
             star.setContentDescription(on ? "Bỏ đánh dấu trang" : "Đánh dấu trang");
         }
 
@@ -513,23 +549,29 @@ public final class SiteCardMenu {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            row.setBackground(VeloTheme.ripple(ctx, accentSoft, 14f, dark));
-            row.setMinimumHeight(dp(46));
+            row.setPadding(dp(12), dp(6), dp(6), dp(6));
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{accentSoft, cardBg()});
+            bg.setCornerRadius(dp(14));
+            row.setBackground(bg);
+            row.setMinimumHeight(dp(44));
             String icon = h.kind == HINT_MEDIA ? VeloIcons.VOLUME
                     : h.kind == HINT_TRANSLATE ? VeloIcons.TRANSLATE
                     : h.kind == HINT_READER ? VeloIcons.BOOK
                     : h.kind == HINT_SUMMARY ? VeloIcons.SPARK : VeloIcons.REFRESH;
             ImageView ic = new ImageView(ctx);
-            ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 18, accent));
-            row.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
-            TextView tv = VeloTheme.text(ctx, h.text, 13f, textPri, false);
+            ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 17, accent));
+            row.addView(ic, new LinearLayout.LayoutParams(dp(17), dp(17)));
+            TextView tv = VeloTheme.text(ctx, h.text, 12.5f, textPri, false);
             tv.setMaxLines(2);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setPadding(dp(10), 0, dp(8), 0);
             row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView go = VeloTheme.text(ctx, h.action, 13.5f, accent, true);
-            row.addView(go);
+            TextView go = VeloTheme.text(ctx, h.action, 12.5f, dark ? 0xFF0D1330 : Color.WHITE, true);
+            go.setGravity(Gravity.CENTER);
+            go.setPadding(dp(14), 0, dp(14), 0);
+            go.setBackground(VeloTheme.rounded(ctx, accent, 999f, 0, 0));
+            row.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
             row.setContentDescription(h.text + ". " + h.action);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -563,7 +605,7 @@ public final class SiteCardMenu {
             VeloMotion.pressFeedback(row);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dp(10);
+            lp.topMargin = dp(8);
             slot.removeAllViews();
             slot.addView(row, lp);
             if (VeloMotion.enabled(ctx) && slot.isAttachedToWindow()) {
@@ -572,34 +614,58 @@ public final class SiteCardMenu {
             }
         }
 
-        // ---- quick row
+        int cardBg() {
+            return dark ? 0x12FFFFFF : 0x0A17191F;
+        }
+
+        // ---- quick row: five round buttons
 
         View quickRow() {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setBaselineAligned(false);
             row.setPadding(0, dp(10), 0, 0);
-            row.addView(quick(VeloIcons.FORWARD, "Tiến tới", st.canGoForward, OverflowMenu.ACTION_FORWARD));
+            row.addView(quick(VeloIcons.FORWARD, "Tiến tới", st.canGoForward, false, OverflowMenu.ACTION_FORWARD));
             row.addView(quick(st.loading ? VeloIcons.CLOSE : VeloIcons.REFRESH,
-                    st.loading ? "Dừng tải" : "Tải lại", true, OverflowMenu.ACTION_RELOAD_OR_STOP));
-            row.addView(quick(VeloIcons.FIND, "Tìm trong trang", st.onWebPage, OverflowMenu.ACTION_FIND_IN_PAGE));
-            row.addView(quick(VeloIcons.DOWNLOAD, "Tải xuống", true, OverflowMenu.ACTION_DOWNLOADS));
+                    st.loading ? "Dừng tải" : "Tải lại", true, false, OverflowMenu.ACTION_RELOAD_OR_STOP));
+            row.addView(quick(VeloIcons.FIND, "Tìm", st.onWebPage, false, OverflowMenu.ACTION_FIND_IN_PAGE));
+            row.addView(quick(VeloIcons.DOWNLOAD, "Tải xuống", true, false, OverflowMenu.ACTION_DOWNLOADS));
+            final View tr = quick(VeloIcons.TRANSLATE, st.autoTranslate ? "Luôn dịch" : "Dịch", st.onWebPage,
+                    st.translated || st.autoTranslate, OverflowMenu.ACTION_TRANSLATE);
+            if (st.onWebPage) {
+                // touch and hold: always translate this site (was the "Tự dịch" switch)
+                tr.setOnLongClickListener(new View.OnLongClickListener() {
+                    @Override
+                    public boolean onLongClick(View v) {
+                        boolean on = host.toggleSiteTranslate();
+                        st.translated = on;
+                        st.autoTranslate = on && !st.incognito;
+                        v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        android.widget.Toast.makeText(ctx, on
+                                ? (st.incognito ? "Đang dịch trang này" : "Luôn dịch " + UrlClassifier.formatDisplayHost(st.url))
+                                : "Đã tắt dịch tự động", android.widget.Toast.LENGTH_SHORT).show();
+                        sheet.dismissThen(null);
+                        return true;
+                    }
+                });
+            }
+            row.addView(tr);
             return row;
         }
 
-        View quick(String icon, String label, boolean enabled, final int action) {
+        View quick(String icon, String label, boolean enabled, boolean on, final int action) {
             LinearLayout c = new LinearLayout(ctx);
             c.setOrientation(LinearLayout.VERTICAL);
             c.setGravity(Gravity.CENTER_HORIZONTAL);
-            c.setPadding(dp(2), dp(6), dp(2), dp(4));
+            c.setPadding(dp(2), dp(4), dp(2), dp(4));
             c.setContentDescription(label);
             ImageView iv = new ImageView(ctx);
-            iv.setImageDrawable(VeloIcons.stroke(ctx, icon, 20, textPri));
+            iv.setImageDrawable(VeloIcons.stroke(ctx, icon, 20, on ? accent : textPri));
             iv.setScaleType(ImageView.ScaleType.CENTER);
-            iv.setBackground(VeloTheme.rounded(ctx, tileBg, 22f, 0, 0));
-            c.addView(iv, new LinearLayout.LayoutParams(dp(44), dp(44)));
-            TextView tv = VeloTheme.text(ctx, label, 11.5f, textSec, false);
-            tv.setMaxLines(2);
+            iv.setBackground(VeloTheme.rounded(ctx, on ? accentSoft : tileBg, 23f, 0, 0));
+            c.addView(iv, new LinearLayout.LayoutParams(dp(46), dp(46)));
+            TextView tv = VeloTheme.text(ctx, label, 11f, on ? accent : textSec, false);
+            tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setGravity(Gravity.CENTER_HORIZONTAL);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -626,21 +692,19 @@ public final class SiteCardMenu {
             return v;
         }
 
-        // ---- per-site switches
+        // ---- "Cho trang này": three per-site switches + text size, one card
 
         View toggles() {
             LinearLayout box = new LinearLayout(ctx);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(0, dp(12), 0, 0);
+            box.setPadding(dp(10), dp(10), dp(10), dp(6));
+            box.setBackground(VeloTheme.rounded(ctx, cardBg(), 20f, 0, 0));
 
-            final Toggle shields = new Toggle(VeloIcons.SHIELD, "Chặn quảng cáo");
-            final Toggle desktop = new Toggle(VeloIcons.MONITOR, "Bản máy tính");
-            final Toggle translate = new Toggle(VeloIcons.TRANSLATE, "Tự dịch");
+            final Toggle shields = new Toggle(VeloIcons.SHIELD, "Chặn QC");
+            final Toggle desktop = new Toggle(VeloIcons.MONITOR, "Bản PC");
             final Toggle darkT = new Toggle(VeloIcons.MOON, "Tối trang");
             shields.set(st.shieldsOn, shieldsState(st.shieldsOn, st.blockedHere));
             desktop.set(st.desktop, desktopState(st.desktop, st.desktopRemembered));
-            boolean trOn = st.translated || st.autoTranslate;
-            translate.set(trOn, translateState(st.translated, st.autoTranslate));
             darkT.set(st.webDark, darkSiteState(st.webDark, st.webDarkSite));
 
             shields.view.setOnClickListener(new View.OnClickListener() {
@@ -664,19 +728,6 @@ public final class SiteCardMenu {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
             });
-            translate.view.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    boolean on = host.toggleSiteTranslate();
-                    st.translated = on;
-                    st.autoTranslate = on && !st.incognito;
-                    translate.set(on, on
-                            ? (st.incognito ? "Đang dịch" : translateState(true, true))
-                            : translateState(false, false));
-                    translate.confirm(false);
-                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                }
-            });
             darkT.view.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -688,21 +739,28 @@ public final class SiteCardMenu {
                 }
             });
 
-            box.addView(pair(shields.view, desktop.view));
-            View second = pair(translate.view, darkT.view);
-            ((LinearLayout.LayoutParams) second.getLayoutParams()).topMargin = dp(8);
-            box.addView(second);
-
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setBaselineAligned(false);
+            Toggle[] all = {shields, desktop, darkT};
+            for (int i = 0; i < all.length; i++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+                if (i > 0) {
+                    lp.leftMargin = dp(8);
+                }
+                row.addView(all[i].view, lp);
+            }
+            box.addView(row);
             box.addView(textSizeRow());
-
-            String site = UrlClassifier.formatDisplayHost(st.url);
-            TextView note = VeloTheme.text(ctx, st.incognito
-                    ? "Ẩn danh: lựa chọn chỉ dùng trong phiên này"
-                    : "Velo nhớ mọi lựa chọn ở đây cho " + site, 11.5f, textSec, false);
-            note.setPadding(dp(4), dp(8), dp(4), 0);
-            note.setMaxLines(2);
-            note.setEllipsize(TextUtils.TruncateAt.END);
-            box.addView(note);
+            if (st.incognito) {
+                TextView note = VeloTheme.text(ctx, "Ẩn danh: lựa chọn chỉ dùng trong phiên này", 11f, textSec, false);
+                note.setPadding(dp(4), dp(2), dp(4), dp(4));
+                box.addView(note);
+            }
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(12);
+            box.setLayoutParams(blp);
             return box;
         }
 
@@ -711,16 +769,16 @@ public final class SiteCardMenu {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(4), dp(6), dp(4));
-            row.setBackground(VeloTheme.rounded(ctx, tileBg, 16f, 0, 0));
-            TextView label = VeloTheme.text(ctx, "Cỡ chữ", 14f, textPri, true);
+            row.setPadding(dp(4), dp(8), 0, dp(2));
+            TextView label = VeloTheme.text(ctx, "Cỡ chữ", 12.5f, textSec, false);
             row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            final TextView value = VeloTheme.text(ctx, st.textZoom + "%", 14f, st.textZoom == 100 ? textSec : accent, true);
+            final TextView value = VeloTheme.text(ctx, st.textZoom + "%", 13.5f, st.textZoom == 100 ? textPri : accent, true);
             value.setGravity(Gravity.CENTER);
-            value.setMinWidth(dp(64));
+            value.setMinWidth(dp(62));
+            value.setMinHeight(dp(44));
             value.setContentDescription("Cỡ chữ " + st.textZoom + " phần trăm, chạm để về mặc định");
-            final View minus = zoomButton("A", 13f, -1, value);
-            final View plus = zoomButton("A", 18f, 1, value);
+            final View minus = zoomButton("A−", 13f, -1, value);
+            final View plus = zoomButton("A+", 15f, 1, value);
             value.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -728,13 +786,9 @@ public final class SiteCardMenu {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 }
             });
-            row.addView(minus, new LinearLayout.LayoutParams(dp(44), dp(40)));
+            row.addView(minus, new LinearLayout.LayoutParams(dp(48), dp(36)));
             row.addView(value);
-            row.addView(plus, new LinearLayout.LayoutParams(dp(44), dp(40)));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = dp(8);
-            row.setLayoutParams(lp);
+            row.addView(plus, new LinearLayout.LayoutParams(dp(48), dp(36)));
             return row;
         }
 
@@ -742,7 +796,7 @@ public final class SiteCardMenu {
             TextView b = VeloTheme.text(ctx, text, size, textPri, true);
             b.setGravity(Gravity.CENTER);
             b.setContentDescription(dir > 0 ? "Chữ to hơn" : "Chữ nhỏ hơn");
-            b.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 14f, dark));
+            b.setBackground(VeloTheme.ripple(ctx, tileBg, 18f, dark));
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -757,23 +811,8 @@ public final class SiteCardMenu {
         void applyZoom(int z, TextView value) {
             st.textZoom = z;
             value.setText(z + "%");
-            value.setTextColor(z == 100 ? textSec : accent);
+            value.setTextColor(z == 100 ? textPri : accent);
             value.setContentDescription("Cỡ chữ " + z + " phần trăm, chạm để về mặc định");
-        }
-
-        View pair(View a, View b) {
-            LinearLayout row = new LinearLayout(ctx);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setBaselineAligned(false);
-            LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            la.rightMargin = dp(4);
-            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            lb.leftMargin = dp(4);
-            row.addView(a, la);
-            row.addView(b, lb);
-            row.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
-            return row;
         }
 
         final class Toggle {
@@ -812,33 +851,34 @@ public final class SiteCardMenu {
                 this.iconPath = iconPath;
                 this.name = name;
                 view = new LinearLayout(ctx);
-                view.setOrientation(LinearLayout.HORIZONTAL);
-                view.setGravity(Gravity.CENTER_VERTICAL);
-                view.setPadding(dp(12), dp(10), dp(10), dp(10));
+                view.setOrientation(LinearLayout.VERTICAL);
+                view.setPadding(dp(10), dp(9), dp(8), dp(9));
                 view.setMinimumHeight(dp(58));
+                LinearLayout top = new LinearLayout(ctx);
+                top.setOrientation(LinearLayout.HORIZONTAL);
+                top.setGravity(Gravity.CENTER_VERTICAL);
                 icon = new ImageView(ctx);
-                view.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
-                LinearLayout col = new LinearLayout(ctx);
-                col.setOrientation(LinearLayout.VERTICAL);
-                col.setPadding(dp(10), 0, 0, 0);
-                label = VeloTheme.text(ctx, name, 13f, textPri, true);
+                top.addView(icon, new LinearLayout.LayoutParams(dp(17), dp(17)));
+                label = VeloTheme.text(ctx, name, 12.5f, textPri, true);
                 label.setSingleLine(true);
                 label.setEllipsize(TextUtils.TruncateAt.END);
-                state = VeloTheme.text(ctx, "", 11.5f, textSec, false);
+                label.setPadding(dp(6), 0, 0, 0);
+                top.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                view.addView(top);
+                state = VeloTheme.text(ctx, "", 10.5f, textSec, false);
                 state.setSingleLine(true);
                 state.setEllipsize(TextUtils.TruncateAt.END);
-                state.setPadding(0, dp(3), 0, 0);
-                col.addView(label);
-                col.addView(state);
-                view.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                state.setPadding(0, dp(5), 0, 0);
+                view.addView(state);
                 VeloMotion.pressFeedback(view);
             }
 
             void set(boolean on, String stateText) {
                 view.setBackground(VeloTheme.ripple(ctx, on ? accentSoft : tileBg, 16f, dark));
-                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 22, on ? accent : textPri));
+                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 17, on ? accent : textPri));
                 label.setTextColor(on ? accent : textPri);
                 state.setText(stateText);
+                state.setTextColor(on ? accent : textSec);
                 view.setContentDescription(name + ": " + stateText);
                 if (android.os.Build.VERSION.SDK_INT >= 30) {
                     view.setStateDescription(on ? "Bật" : "Tắt");
@@ -846,89 +886,171 @@ public final class SiteCardMenu {
             }
         }
 
-        // ---- tools grid
+        // ---- tools: colour-coded grid the user can reorder / hide
 
-        View toolGrid() {
-            Grid g = new Grid();
-            if (!st.incognito) {
-                g.add(VeloIcons.ASSISTANT, "Trợ lý Velo", OverflowMenu.ACTION_ASSISTANT, false, null);
-            }
-            g.add(st.incognito ? VeloIcons.TABS : VeloIcons.PLUS, st.incognito ? "Tab thường" : "Tab mới",
-                    OverflowMenu.ACTION_NEW_TAB, false, null);
-            g.add(VeloIcons.INCOGNITO, st.incognito ? "Tab ẩn danh mới" : "Tab ẩn danh",
-                    OverflowMenu.ACTION_NEW_INCOGNITO_TAB, false, null);
-            g.add(VeloIcons.CLOCK, "Lịch sử", OverflowMenu.ACTION_HISTORY, false, null);
-            g.add(VeloIcons.BOOKMARK, "Dấu trang", OverflowMenu.ACTION_BOOKMARKS, false, null);
-            if (st.onWebPage) {
-                g.add(VeloIcons.BOOK, "Chế độ đọc", OverflowMenu.ACTION_READER, false, null);
-                g.add(VeloIcons.READ_ALOUD, "Đọc to trang", OverflowMenu.ACTION_READ_ALOUD, false, null);
-            }
-            if (st.onWebPage && !st.incognito) {
-                g.add(VeloIcons.SPARK, "Hỏi về trang", OverflowMenu.ACTION_GEMINI, false, null);
-            }
-            if (st.onWebPage) {
-                g.add(VeloIcons.VIDEO, "Tải video", OverflowMenu.ACTION_VIDEO_TOOLS, st.videoAvailable, null);
-            }
-            if (st.onWebPage && st.appName != null) {
-                g.add(VeloIcons.EXTERNAL, "Mở trong " + st.appName, OverflowMenu.ACTION_OPEN_IN_APP, false, null);
-            }
-            g.add(VeloIcons.VOLUME, "Âm thanh & phát nhạc", OverflowMenu.ACTION_MEDIA, false, null);
-            g.add(VeloIcons.PAGE, "Lưu trang & ngoại tuyến", OverflowMenu.ACTION_SAVE_PAGE, false, null);
-            if (st.onWebPage) {
-                g.add(VeloIcons.TARGET, "Ẩn phần tử trên trang", OverflowMenu.ACTION_ZAPPER, false, null);
-            } else {
-                g.add(VeloIcons.MONITOR, "Trang web cho máy tính", OverflowMenu.ACTION_TOGGLE_DESKTOP,
-                        st.desktop, null);
-                g.add(VeloIcons.MOON, "Làm tối trang web", OverflowMenu.ACTION_TOGGLE_WEB_DARK, st.webDark, null);
-            }
-            g.add(VeloIcons.SHIELD, "Chặn quảng cáo", OverflowMenu.ACTION_SHIELDS, false,
-                    OverflowMenu.formatBadge(st.blockedTotal));
-            g.add(VeloIcons.DNS, "DNS bảo mật", OverflowMenu.ACTION_SECURE_DNS, false, null);
-            g.add(VeloIcons.SETTINGS, "Cài đặt", OverflowMenu.ACTION_SETTINGS, false, null);
-            return g.finish();
+        TextView editLink;
+        TextView resetLink;
+
+        View toolsHeader() {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(4), dp(10), 0, 0);
+            TextView sec = VeloTheme.text(ctx, "Công cụ", 12.5f, textSec, true);
+            row.addView(sec, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            resetLink = VeloTheme.text(ctx, "Mặc định", 12.5f, textSec, true);
+            resetLink.setGravity(Gravity.CENTER);
+            resetLink.setPadding(dp(10), 0, dp(10), 0);
+            resetLink.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 16f, dark));
+            resetLink.setVisibility(View.GONE);
+            resetLink.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    MenuTools.reset(ctx);
+                    tools.load();
+                    tools.render();
+                }
+            });
+            row.addView(resetLink, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+            editLink = VeloTheme.text(ctx, "Sắp xếp", 12.5f, accent, true);
+            editLink.setGravity(Gravity.CENTER);
+            editLink.setPadding(dp(10), 0, dp(6), 0);
+            editLink.setCompoundDrawablesRelativeWithIntrinsicBounds(VeloIcons.stroke(ctx, VeloIcons.EDIT, 13, accent),
+                    null, null, null);
+            editLink.setCompoundDrawablePadding(dp(5));
+            editLink.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 16f, dark));
+            editLink.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    tools.setEditing(!tools.editing);
+                }
+            });
+            row.addView(editLink, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)));
+            return row;
         }
 
-        final class Grid {
-            static final int COLUMNS = 4;
-            final LinearLayout root = new LinearLayout(ctx);
-            LinearLayout row;
-            int inRow;
+        final class ToolGrid {
+            /** 4 tiles a row on a phone; 5 when the sheet is wider (unfolded foldable, tablet, landscape). */
+            final int COLUMNS = VeloScreen.sheetWidthDp(VeloScreen.widthDp(ctx)) >= 480 ? 5 : 4;
+            final EditGrid root = new EditGrid(ctx);
+            List<String> order;
+            Set<String> hidden;
+            /** Keys of the cells now on screen, in cell order. */
+            final List<String> shown = new ArrayList<>();
+            final List<View> cells = new ArrayList<>();
+            boolean editing;
+            String dragKey;
 
-            Grid() {
+            ToolGrid() {
                 root.setOrientation(LinearLayout.VERTICAL);
+                root.grid = this;
+                load();
+                render();
             }
 
-            void add(String icon, String label, final int action, boolean on, String badge) {
-                if (row == null || inRow == COLUMNS) {
-                    row = new LinearLayout(ctx);
-                    row.setOrientation(LinearLayout.HORIZONTAL);
-                    row.setBaselineAligned(false);
-                    root.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT));
-                    inRow = 0;
+            void load() {
+                order = MenuTools.order(ctx);
+                hidden = MenuTools.hidden(ctx);
+            }
+
+            void save() {
+                MenuTools.save(ctx, order, hidden);
+            }
+
+            void setEditing(boolean on) {
+                editing = on;
+                dragKey = null;
+                editLink.setText(on ? "Xong" : "Sắp xếp");
+                editLink.setCompoundDrawablesRelativeWithIntrinsicBounds(on ? null
+                        : VeloIcons.stroke(ctx, VeloIcons.EDIT, 13, accent), null, null, null);
+                resetLink.setVisibility(on ? View.VISIBLE : View.GONE);
+                render();
+                if (on) {
+                    android.widget.Toast.makeText(ctx, "Kéo để đổi chỗ · chạm để ẩn / hiện", android.widget.Toast.LENGTH_SHORT).show();
                 }
+            }
+
+            boolean available(String k) {
+                return MenuTools.available(k, st.onWebPage, st.incognito, st.appName != null);
+            }
+
+            void render() {
+                root.removeAllViews();
+                shown.clear();
+                cells.clear();
+                for (String k : order) {
+                    if (editing ? available(k) : available(k) && !hidden.contains(k)) {
+                        shown.add(k);
+                    }
+                }
+                LinearLayout row = null;
+                for (int i = 0; i < shown.size(); i++) {
+                    if (i % COLUMNS == 0) {
+                        row = new LinearLayout(ctx);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setBaselineAligned(false);
+                        root.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT));
+                    }
+                    View c = cell(shown.get(i));
+                    cells.add(c);
+                    row.addView(c, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                }
+                if (row != null) {
+                    for (int n = shown.size() % COLUMNS; n != 0 && n < COLUMNS; n++) {
+                        row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
+                    }
+                }
+                if (shown.isEmpty()) {
+                    TextView none = VeloTheme.text(ctx, "Đã ẩn hết công cụ · chạm Sắp xếp để hiện lại", 12f, textSec, false);
+                    none.setPadding(dp(4), dp(10), dp(4), dp(6));
+                    root.addView(none);
+                }
+            }
+
+            View cell(final String key) {
+                boolean isHidden = hidden.contains(key);
+                int color = MenuTools.color(key);
+                String label = MenuTools.label(key, st.incognito, st.appName);
+                boolean on = (MenuTools.DESKTOP.equals(key) && st.desktop) || (MenuTools.WEB_DARK.equals(key) && st.webDark);
+
                 LinearLayout c = new LinearLayout(ctx);
                 c.setOrientation(LinearLayout.VERTICAL);
                 c.setGravity(Gravity.CENTER_HORIZONTAL);
-                c.setPadding(dp(2), dp(8), dp(2), dp(6));
+                c.setPadding(dp(2), dp(8), dp(2), dp(4));
                 c.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 16f, dark));
-                c.setContentDescription(badge != null ? label + ", " + badge : label);
 
                 FrameLayout tile = new FrameLayout(ctx);
-                tile.setBackground(VeloTheme.rounded(ctx, on ? accentSoft : tileBg, 16f, 0, 0));
+                int alpha = on ? (dark ? 0x55 : 0x40) : (dark ? 0x2E : 0x22);
+                tile.setBackground(VeloTheme.rounded(ctx, (color & 0x00FFFFFF) | (alpha << 24), 16f,
+                        key.equals(dragKey) ? dp(2) : 0, accent));
                 ImageView ic = new ImageView(ctx);
-                ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 22, on ? accent : textPri));
-                tile.addView(ic, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-                if (badge != null) {
-                    TextView b = VeloTheme.text(ctx, badge, 9.5f, 0xFFFFFFFF, true);
-                    b.setPadding(dp(5), dp(1), dp(5), dp(1));
-                    b.setBackground(VeloTheme.rounded(ctx, accent, 8f, 0, 0));
-                    tile.addView(b, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END));
+                ic.setImageDrawable(VeloIcons.stroke(ctx, MenuTools.icon(key, st.incognito), 22, color, 1.8f));
+                tile.addView(ic, new FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER));
+                String badge = null;
+                if (!editing && MenuTools.VIDEO.equals(key) && st.videoAvailable) {
+                    badge = "1";
                 }
-                c.addView(tile, new LinearLayout.LayoutParams(dp(50), dp(50)));
+                if (editing) {
+                    badge = isHidden ? "+" : "−";
+                }
+                if (badge != null) {
+                    TextView b = VeloTheme.text(ctx, badge, editing ? 12f : 10f, Color.WHITE, true);
+                    b.setGravity(Gravity.CENTER);
+                    b.setIncludeFontPadding(false);
+                    b.setBackground(VeloTheme.rounded(ctx, editing ? (isHidden ? 0xFF3FBF6F : 0xFF8A93A6) : color,
+                            9f, dp(2), VeloTheme.surfaceElevated(ctx, st.incognito)));
+                    FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP | Gravity.END);
+                    blp.topMargin = -dp(5);
+                    blp.rightMargin = -dp(5);
+                    tile.setClipChildren(false);
+                    tile.addView(b, blp);
+                }
+                LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(48), dp(48));
+                c.addView(tile, tl);
+                c.setClipChildren(false);
 
-                TextView tv = VeloTheme.text(ctx, label, 11.5f, on ? accent : textPri, false);
+                TextView tv = VeloTheme.text(ctx, label, 11.5f, textPri, false);
                 tv.setGravity(Gravity.CENTER_HORIZONTAL);
                 tv.setMaxLines(2);
                 tv.setEllipsize(TextUtils.TruncateAt.END);
@@ -937,25 +1059,174 @@ public final class SiteCardMenu {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 tlp.topMargin = dp(6);
                 c.addView(tv, tlp);
+                c.setAlpha(editing && isHidden ? 0.4f : 1f);
+                c.setContentDescription(editing ? label + (isHidden ? ", đang ẩn, chạm để hiện" : ", chạm để ẩn") : label);
                 c.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
-                        act(action);
+                        if (editing) {
+                            if (!hidden.remove(key)) {
+                                hidden.add(key);
+                            }
+                            save();
+                            render();
+                            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        } else {
+                            act(MenuTools.action(key));
+                        }
                     }
                 });
-                VeloMotion.pressFeedback(c);
-                row.addView(c, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                inRow++;
+                if (!editing) {
+                    VeloMotion.pressFeedback(c);
+                }
+                return c;
             }
 
-            View finish() {
-                if (row != null) {
-                    while (inRow < COLUMNS) {
-                        row.addView(new View(ctx), new LinearLayout.LayoutParams(0, 1, 1f));
-                        inRow++;
+            /** Index of the cell under (x, y) in {@link #root} coordinates, or -1. */
+            int cellAt(float x, float y) {
+                for (int i = 0; i < cells.size(); i++) {
+                    View c = cells.get(i);
+                    View row = (View) c.getParent();
+                    float l = row.getLeft() + c.getLeft();
+                    float t = row.getTop() + c.getTop();
+                    if (x >= l && x < l + c.getWidth() && y >= t && y < t + c.getHeight()) {
+                        return i;
                     }
                 }
-                return root;
+                return -1;
+            }
+
+            void dragStart(int cellIndex) {
+                if (cellIndex < 0 || cellIndex >= shown.size()) {
+                    return;
+                }
+                dragKey = shown.get(cellIndex);
+                render();
+                root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            }
+
+            void dragOver(int cellIndex) {
+                if (dragKey == null || cellIndex < 0 || cellIndex >= shown.size()) {
+                    return;
+                }
+                String target = shown.get(cellIndex);
+                if (target.equals(dragKey)) {
+                    return;
+                }
+                MenuTools.move(order, order.indexOf(dragKey), order.indexOf(target));
+                render(); // saved once on release
+
+                root.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            }
+
+            void dragEnd() {
+                if (dragKey != null) {
+                    dragKey = null;
+                    save();
+                    render();
+                }
+            }
+        }
+
+        // ---- footer: Lá chắn · DNS · Cài đặt
+
+        View footer() {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, dp(12), 0, 0);
+            row.addView(pillButton(VeloIcons.SHIELD, "Chặn quảng cáo", "Lá chắn", OverflowMenu.ACTION_SHIELDS), pillLp(1f, 0));
+            row.addView(pillButton(VeloIcons.DNS, "DNS bảo mật", "DNS", OverflowMenu.ACTION_SECURE_DNS), pillLp(1f, 8));
+            row.addView(pillButton(VeloIcons.SETTINGS, "Cài đặt", "Cài đặt", OverflowMenu.ACTION_SETTINGS), pillLp(1.2f, 8));
+            View divider = new View(ctx);
+            divider.setBackgroundColor(VeloTheme.divider(ctx, st.incognito));
+            LinearLayout wrap = new LinearLayout(ctx);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            dl.topMargin = dp(10);
+            wrap.addView(divider, dl);
+            wrap.addView(row);
+            return wrap;
+        }
+
+        LinearLayout.LayoutParams pillLp(float weight, int leftDp) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), weight);
+            lp.leftMargin = dp(leftDp);
+            return lp;
+        }
+
+        View pillButton(String icon, String description, String label, final int action) {
+            TextView b = VeloTheme.text(ctx, label, 12.5f, textPri, true);
+            b.setGravity(Gravity.CENTER);
+            b.setSingleLine(true);
+            b.setCompoundDrawablesRelativeWithIntrinsicBounds(VeloIcons.stroke(ctx, icon, 16, textPri), null, null, null);
+            b.setCompoundDrawablePadding(dp(7));
+            b.setPadding(dp(12), 0, dp(12), 0);
+            b.setContentDescription(description);
+            b.setBackground(VeloTheme.ripple(ctx, tileBg, 22f, dark));
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    act(action);
+                }
+            });
+            VeloMotion.pressFeedback(b);
+            return b;
+        }
+    }
+
+    /** Tool grid that, while "Sắp xếp" is on, takes a dragging finger to reorder the tiles. */
+    static final class EditGrid extends LinearLayout {
+        Builder.ToolGrid grid;
+        private float downX;
+        private float downY;
+        private boolean dragging;
+
+        EditGrid(Context ctx) {
+            super(ctx);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (grid == null || !grid.editing) {
+                return false;
+            }
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downX = ev.getX();
+                    downY = ev.getY();
+                    dragging = false;
+                    getParent().requestDisallowInterceptTouchEvent(true); // no sheet drag / scroll in edit mode
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (!dragging && Math.hypot(ev.getX() - downX, ev.getY() - downY)
+                            > VeloTheme.dp(getContext(), 8)) {
+                        dragging = true;
+                        grid.dragStart(grid.cellAt(downX, downY));
+                        return true;
+                    }
+                    return false;
+                default:
+                    return false;
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (grid == null || !grid.editing) {
+                return super.onTouchEvent(ev);
+            }
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_MOVE:
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    grid.dragOver(grid.cellAt(ev.getX(), ev.getY()));
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    dragging = false;
+                    grid.dragEnd();
+                    return true;
+                default:
+                    return true;
             }
         }
     }

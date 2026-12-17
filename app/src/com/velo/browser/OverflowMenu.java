@@ -38,41 +38,45 @@ public final class OverflowMenu {
     public static final int ACTION_OPEN_IN_APP = 28;
     /** 1.2.3: Trợ lý Velo (voice assistant). */
     public static final int ACTION_ASSISTANT = 29;
-
-    public interface Callback {
-        void onMenuAction(int actionId);
-    }
+    /** 1.3.0: share the page (site line of the sheet). */
+    public static final int ACTION_SHARE = 30;
+    /** 1.3.0: "Xoá dữ liệu duyệt web" sheet. */
+    public static final int ACTION_CLEAR_DATA = 31;
 
     /** Quick row of the 1.1.2 menu sheet ({@link SiteCardMenu}), in order. */
     private static final List<String> QUICK_LABELS = Collections.unmodifiableList(Arrays.asList(
             "Tiến tới",
             "Tải lại",
-            "Tìm trong trang",
-            "Tải xuống"
+            "Tìm",
+            "Tải xuống",
+            "Dịch"
     ));
 
-    /** Per-site switches on the site card. */
+    /** Per-site switches of the "Cho trang này" card (1.3.0: auto-translate = hold "Dịch"). */
     private static final List<String> SITE_TOGGLE_LABELS = Collections.unmodifiableList(Arrays.asList(
-            "Chặn quảng cáo",
-            "Bản máy tính",
-            "Tự dịch",
+            "Chặn QC",
+            "Bản PC",
             "Tối trang"
     ));
 
-    /** Tool grid (web page; the New Tab page swaps reader/zapper for desktop/dark tiles). */
+    /** Tool grid labels ({@link MenuTools}) plus the footer (Lá chắn · DNS · Cài đặt). */
     private static final List<String> ROW_LABELS = Collections.unmodifiableList(Arrays.asList(
             "Tab mới",
             "Tab ẩn danh",
             "Lịch sử",
             "Dấu trang",
-            "Chế độ đọc",
-            "Âm thanh & phát nhạc",
-            "Lưu trang & ngoại tuyến",
-            "Ẩn phần tử trên trang",
-            "Trang web cho máy tính",
+            "Đọc gọn",
+            "Đọc to trang",
+            "Hỏi về trang",
+            "Tải video",
+            "Lưu ngoại tuyến",
+            "Ẩn phần tử",
+            "Âm thanh",
+            "Trợ lý Velo",
+            "Bản máy tính",
             "Làm tối trang web",
-            "Chặn quảng cáo",
-            "DNS bảo mật",
+            "Lá chắn",
+            "DNS",
             "Cài đặt"
     ));
 

@@ -695,6 +695,9 @@ public final class VeloXhrRelay {
         if (request == null || request.getUrl() == null || request.isForMainFrame()) {
             return null;
         }
+        if (PENDING.isEmpty()) {
+            return null; // 1.3.0: the page registers a relay before sending it; most requests skip the header copy
+        }
         Map<String, String> headers = request.getRequestHeaders();
         String id = headerValue(headers, ID_HEADER);
         if (id == null) {

@@ -139,10 +139,6 @@ final class VeloActionLight {
             }
         }
 
-        int getColor() {
-            return color;
-        }
-
         void setFx(boolean on) {
             fx = on;
             invalidateSelf();

@@ -8,7 +8,6 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -30,7 +29,6 @@ public final class DoHClient {
 
     public interface SocketProtector {
         boolean protectSocket(Socket socket);
-        boolean protectDatagram(DatagramSocket socket);
     }
 
     private static final int CONNECT_TIMEOUT_MS = 2800;

@@ -12,9 +12,6 @@ public final class VeloDesktopMode {
 
     private static final String TAG = "VeloDesktopMode";
 
-    public static final String DESKTOP_UA =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
-
     /**
      * 1.2.4: the desktop UA carries the installed WebView's real major version. A fixed "Chrome/134" next
      * to client hints of the real engine is a mismatch that bot checks treat as a forged browser.

@@ -69,7 +69,6 @@ public final class VeloGemini {
     private static volatile String sCachedKey;
     private static final String KS_ALIAS = "velo_gemini_key";
     static final long MODELS_TTL_MS = 6L * 3600L * 1000L;
-    static final long MODELS_RETRY_HYDROGEN_MS = 30L * 60L * 1000L;
     static final long FALLBACK_STICKY_MS = 15L * 60L * 1000L;
     static final int MAX_MODEL_PAGES = 6;
     /** Characters of page text sent with a request (about 10k tokens): enough for long articles. */
@@ -88,13 +87,24 @@ public final class VeloGemini {
     private static final IdentityHashMap<AtomicBoolean, ActiveCall> ACTIVE =
             new IdentityHashMap<AtomicBoolean, ActiveCall>();
 
-    private static final ScheduledExecutorService WATCHDOG = Executors.newSingleThreadScheduledExecutor(
-            new ThreadFactory() {
-                @Override
-                public Thread newThread(Runnable r) {
-                    return VeloExecutors.newThread("VeloGeminiWatchdog", r);
-                }
-            });
+    private static volatile ScheduledExecutorService sWatchdog;
+
+    static boolean isWatchdogInitialized() {
+        return sWatchdog != null;
+    }
+
+    static synchronized ScheduledExecutorService ensureWatchdog() {
+        if (sWatchdog == null) {
+            sWatchdog = Executors.newSingleThreadScheduledExecutor(
+                    new ThreadFactory() {
+                        @Override
+                        public Thread newThread(Runnable r) {
+                            return VeloExecutors.newThread("VeloGeminiWatchdog", r);
+                        }
+                    });
+        }
+        return sWatchdog;
+    }
 
     /** Preferred models, best first. Anything else the account lists is ranked by {@link #heuristicRank}. */
     static final String[] PREFERRED = {
@@ -1150,7 +1160,7 @@ public final class VeloGemini {
                     final HttpURLConnection guardConn = c;
                     if (firstTokenDeadlineMs > 0) {
                         long guardDelayMs = (long) connectTimeoutMs + (long) firstTokenDeadlineMs + 250L;
-                        firstTokenGuard = WATCHDOG.schedule(new Runnable() {
+                        firstTokenGuard = ensureWatchdog().schedule(new Runnable() {
                             @Override
                             public void run() {
                                 if (!gotFirstVisible.get() && !cancelFlag.get()) {
@@ -1421,10 +1431,6 @@ public final class VeloGemini {
             }
         }
         return new ArrayList<String>();
-    }
-
-    private static HttpURLConnection open(String url, String key) throws IOException {
-        return open(url, key, sQueryAuth, 10_000, 20_000);
     }
 
     private static HttpURLConnection open(String url, String key, boolean query) throws IOException {

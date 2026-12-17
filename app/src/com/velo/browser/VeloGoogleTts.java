@@ -375,15 +375,6 @@ final class VeloGoogleTts {
         return (short) ((pcm[b] & 0xFF) | (pcm[b + 1] << 8));
     }
 
-    static byte[] synthesize(String text, String lang, VeloGeminiTts.Cancel cancel) throws IOException {
-        return synthesize(text, lang, false, cancel);
-    }
-
-    static byte[] synthesize(String text, String lang, boolean paragraphEnd,
-                             VeloGeminiTts.Cancel cancel) throws IOException {
-        return synthesizeFromEndpoints(text, lang, paragraphEnd, ENDPOINTS, cancel);
-    }
-
     static byte[] synthesizeFromEndpoints(String text, String lang, String[] endpoints,
                                           VeloGeminiTts.Cancel cancel) throws IOException {
         return synthesizeFromEndpoints(text, lang, false, endpoints, cancel);

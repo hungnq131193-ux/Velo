@@ -322,7 +322,8 @@ public final class OmniboxOverlay extends LinearLayout {
 
     public void show(String currentUrl, String currentTitle) {
         SuggestCache c = cache;
-        if (c != null) {
+        // 1.3.0: a cache from before history was cleared/changed must not show (fills in when reloaded)
+        if (c != null && c.generation == BrowserStorage.suggestionGeneration()) {
             adoptCache(c);
         } else {
             // First open before the preload finished: show the page row now, fill local rows when ready.

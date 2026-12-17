@@ -12,7 +12,6 @@ import android.os.ParcelFileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.util.List;
@@ -306,11 +305,6 @@ public class VeloDnsVpnService extends VpnService {
         return new DoHClient(new DoHClient.SocketProtector() {
             @Override
             public boolean protectSocket(Socket socket) {
-                return VeloDnsVpnService.this.protect(socket);
-            }
-
-            @Override
-            public boolean protectDatagram(DatagramSocket socket) {
                 return VeloDnsVpnService.this.protect(socket);
             }
         }, ep);

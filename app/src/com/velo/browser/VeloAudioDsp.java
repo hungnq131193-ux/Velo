@@ -57,7 +57,6 @@ public final class VeloAudioDsp {
     };
 
     public static final String[] SURROUND_MODES = {"wide", "cinema", "close"};
-    public static final String[] SURROUND_LABELS = {"Rộng", "Phim", "Gần"};
 
     // K90 Pro Max (dual symmetrical 1010 speaker / balanced tight bass)
     private static final float[][] K90_PRESETS = {
@@ -558,15 +557,29 @@ public final class VeloAudioDsp {
         if (ctx == null) {
             return;
         }
-        Context app = ctx.getApplicationContext();
+        final Context app = ctx.getApplicationContext();
         synchronized (LOCK) {
             appContextRef = app;
             if (appInForeground == foreground) {
                 return;
             }
             appInForeground = foreground;
-            syncHardwareLocked(app, false);
+            if (cachedState != null && !cachedState.enabled
+                    && globalBackend28 == null && extraBackend28 == null && globalLegacy == null) {
+                return;
+            }
         }
+        // Offload SharedPreferences load + AudioEffect binder IPC off the UI thread during cold start.
+        VeloExecutors.io(new Runnable() {
+            @Override
+            public void run() {
+                synchronized (LOCK) {
+                    if (appContextRef != null) {
+                        syncHardwareLocked(appContextRef, false);
+                    }
+                }
+            }
+        });
     }
 
     public static void onBackgroundMediaChanged(Context ctx, boolean active) {

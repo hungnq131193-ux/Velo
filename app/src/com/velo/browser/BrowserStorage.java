@@ -363,6 +363,53 @@ public final class BrowserStorage {
         }
     }
 
+    /**
+     * 1.3.0: clears history and searches newer than {@code sinceMs} (0 = everything). Each removed entry
+     * gets a tombstone so sync does not bring it back. Returns how many pages were removed.
+     */
+    public int clearHistorySince(long sinceMs) {
+        synchronized (LOCK) {
+            if (baseDir == null) {
+                return 0;
+            }
+            if (sinceMs <= 0L) {
+                int n = loadHistory().size();
+                clearHistory();
+                return n;
+            }
+            long now = System.currentTimeMillis();
+            List<HistoryItem> cur = loadHistory();
+            List<HistoryItem> kept = new ArrayList<HistoryItem>(cur.size());
+            List<Tombstone> gone = new ArrayList<Tombstone>();
+            for (HistoryItem it : cur) {
+                if (it.timestampMs >= sinceMs) {
+                    gone.add(new Tombstone(Tombstone.KIND_HISTORY, it.url, now));
+                } else {
+                    kept.add(it);
+                }
+            }
+            List<SearchItem> searches = loadSearches();
+            List<SearchItem> keptSearches = new ArrayList<SearchItem>(searches.size());
+            for (SearchItem s : searches) {
+                if (s.timestampMs >= sinceMs) {
+                    gone.add(new Tombstone(Tombstone.KIND_SEARCH, s.query.toLowerCase(java.util.Locale.ROOT), now));
+                } else {
+                    keptSearches.add(s);
+                }
+            }
+            if (kept.size() != cur.size()) {
+                saveHistoryList(kept);
+            }
+            if (keptSearches.size() != searches.size()) {
+                saveSearchList(keptSearches);
+            }
+            if (!gone.isEmpty()) {
+                mergeTombstones(gone);
+            }
+            return cur.size() - kept.size();
+        }
+    }
+
     /** One search query typed by the user (omnibox or a search results page). */
     public static final class SearchItem {
         public final String query;
@@ -923,12 +970,6 @@ public final class BrowserStorage {
             cur.add(0, item);
             saveNormalDownloadsList(cur);
         }
-    }
-
-    public void updateDownloadCompletion(long timestampMs, String fileName,
-                                                      long finalSizeBytes, String finalLocalUri,
-                                                      boolean incognito) {
-        updateDownloadCompletion(timestampMs, fileName, fileName, finalSizeBytes, finalLocalUri, incognito);
     }
 
     /** (1.1.8) Same, renaming the entry (an HLS stream recorded as .ts and saved as .mp4). */

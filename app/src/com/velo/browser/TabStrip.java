@@ -130,11 +130,13 @@ final class TabStrip extends View {
     private int collapseFrom = -1;
     private long collapseStart = 0L;
     private float collapse = 0f;
+    private int maxSpanPx;
 
     TabStrip(Context ctx, Host host) {
         super(ctx);
         this.host = host;
         density = ctx.getResources().getDisplayMetrics().density;
+        maxSpanPx = VeloScreen.contentMaxWidthPx(ctx);
         cardW = 96f * density;
         imgH = cardW * 338f / 270f;
         cardH = imgH + 26f * density;
@@ -224,6 +226,7 @@ final class TabStrip extends View {
             bringToFront(); // something was added above it since last time
         }
         setVisibility(VISIBLE);
+        maxSpanPx = VeloScreen.contentMaxWidthPx(getContext());
         scroll = targetScroll(parent.getWidth());
         if (!wasFading) {
             appear = 0f;
@@ -445,19 +448,56 @@ final class TabStrip extends View {
 
     // ------------------------------------------------------------------ geometry
 
+    /** Width of the active tab-strip band: full width on phones, capped to maxContentPx on tablets/foldables. */
+    static int stripSpanPx(int viewWidthPx, int maxContentPx) {
+        return viewWidthPx <= 0 ? 0 : Math.min(viewWidthPx, Math.max(1, maxContentPx));
+    }
+
+    /** Left/right inset from the view edge to the first/last card slot when centered on a wide screen. */
+    static float stripSideInsetPx(int viewWidthPx, int maxContentPx, float baseMarginPx) {
+        int span = stripSpanPx(viewWidthPx, maxContentPx);
+        return (viewWidthPx - span) / 2f + baseMarginPx;
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        maxSpanPx = VeloScreen.contentMaxWidthPx(getContext());
+        if (isShowing() && w > 0) {
+            if (direction < 0 && oh > 0 && h != oh) {
+                anchorY += (h - oh);
+            }
+            if (w != ow) {
+                scroll = targetScroll(w);
+            }
+            invalidate();
+        }
+    }
+
+    @Override
+    protected void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        maxSpanPx = VeloScreen.contentMaxWidthPx(getContext());
+        if (isShowing() && getWidth() > 0) {
+            scroll = targetScroll(getWidth());
+            invalidate();
+        }
+    }
+
     private float rowWidth() {
         return count * cardW + Math.max(0, count - 1) * gap;
     }
 
-    /** Scroll that centres the picked card, clamped so the row never leaves a margin empty. */
+    /** Scroll that centres the picked card, clamped so the row never leaves the centered strip band empty. */
     private float targetScroll(int width) {
         float row = rowWidth();
-        if (row + 2 * margin <= width) {
+        float inset = stripSideInsetPx(width, maxSpanPx, margin);
+        if (row + 2f * inset <= width) {
             return -(width - row) / 2f;
         }
         float centre = Math.max(0, selected) * (cardW + gap) + cardW / 2f;
         float s = centre - width / 2f;
-        return Math.max(-margin, Math.min(row + margin - width, s));
+        return Math.max(-inset, Math.min(row + inset - width, s));
     }
 
     private float rowTop() {
@@ -477,7 +517,18 @@ final class TabStrip extends View {
         return x;
     }
 
+    static boolean inStripBand(float x, int viewWidthPx, int maxSpanPx) {
+        if (viewWidthPx <= 0) {
+            return true;
+        }
+        float bandPad = Math.max(0f, (viewWidthPx - stripSpanPx(viewWidthPx, maxSpanPx)) / 2f);
+        return x >= bandPad && x <= viewWidthPx - bandPad;
+    }
+
     private int cardAt(float x, float y) {
+        if (!inStripBand(x, getWidth(), maxSpanPx)) {
+            return -1;
+        }
         float top = rowTop();
         if (y < top - 12f * density || y > top + cardH + 12f * density) {
             return -1;
@@ -533,7 +584,8 @@ final class TabStrip extends View {
             return;
         }
         int w = getWidth();
-        int i = VeloMotionSpec.stripIndexForX(x - margin, Math.max(1f, w - 2 * margin), count);
+        float inset = stripSideInsetPx(w, maxSpanPx, margin);
+        int i = VeloMotionSpec.stripIndexForX(x - inset, Math.max(1f, w - 2f * inset), count);
         setSelected(i);
     }
 
@@ -702,7 +754,9 @@ final class TabStrip extends View {
                 }
                 if (downOnCards && Math.abs(dx) > 12f * density) {
                     dragIdx = -1; // sideways: pick instead
-                    int i = VeloMotionSpec.stripIndexForX(ev.getX() - margin, Math.max(1f, getWidth() - 2 * margin), count);
+                    int w = getWidth();
+                    float inset = stripSideInsetPx(w, maxSpanPx, margin);
+                    int i = VeloMotionSpec.stripIndexForX(ev.getX() - inset, Math.max(1f, w - 2f * inset), count);
                     setSelected(i);
                 }
                 return true;
@@ -763,14 +817,24 @@ final class TabStrip extends View {
         if (count == 0 && !ghostOn) {
             return;
         }
+        int w = getWidth();
+        int h = getHeight();
         scrim.setAlpha(Math.round(0x73 * appear));
-        canvas.drawRect(0f, 0f, getWidth(), getHeight(), scrim);
+        canvas.drawRect(0f, 0f, w, h, scrim);
         float top = rowTop();
         int alpha = Math.round(255 * Math.min(1f, appear * 1.4f));
         int bg = host.pageBackground();
+        int span = stripSpanPx(w, maxSpanPx);
+        float bandPad = Math.max(0f, (w - span) / 2f);
+        float minX = bandPad;
+        float maxX = w - bandPad;
+        int bandSave = bandPad > 0f ? canvas.save() : -1;
+        if (bandSave >= 0) {
+            canvas.clipRect(minX, 0f, maxX, h);
+        }
         for (int i = 0; i < count; i++) {
             float left = cardLeft(i);
-            if (left > getWidth() || left + cardW < 0f) {
+            if (left > maxX || left + cardW < minX) {
                 continue;
             }
             float dy = i == dragIdx ? dragDy : 0f;
@@ -781,9 +845,12 @@ final class TabStrip extends View {
             float a = VeloMotionSpec.stripDragAlpha(ghostDy, cardH);
             drawCard(canvas, ghostX, top + ghostDy, ghostThumb, ghostLabel, false, Math.round(alpha * a), bg);
         }
+        if (bandSave >= 0) {
+            canvas.restoreToCount(bandSave);
+        }
         hint.setAlpha(Math.round(0xE6 * appear));
         float hy = direction < 0 ? top - 14f * density : top + cardH + 24f * density;
-        canvas.drawText(hintText, getWidth() / 2f, hy, hint);
+        canvas.drawText(hintText, w / 2f, hy, hint);
     }
 
     private void drawCard(Canvas canvas, float left, float top, Bitmap b, String text, boolean sel, int alpha, int bg) {

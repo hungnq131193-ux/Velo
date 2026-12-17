@@ -408,10 +408,6 @@ public final class VeloYoutubeExtractor {
      * serve bytes. visionOS and iOS Producer first (no PO token or JS player needed), then the signed-in
      * TVHTML5 tcl client (both in-page Chromium fetch and native HTTPS), then legacy app fallbacks.
      */
-    private static ExtractionResult fetchYoutubeStreamsSync(String videoId) {
-        return fetchYoutubeStreamsSync(videoId, null);
-    }
-
     private static ExtractionResult fetchYoutubeStreamsSync(String videoId, Session session) {
         lastFailureReason = null;
         String vd = session != null ? session.visitorData : "";
@@ -489,10 +485,6 @@ public final class VeloYoutubeExtractor {
             this.visitorData = visitorData == null ? "" : visitorData;
             this.cookies = cookies == null ? "" : cookies;
             this.page = page;
-        }
-
-        static Session capture(java.lang.ref.WeakReference<android.webkit.WebView> ref, Context app) {
-            return capture(ref, app, null);
         }
 
         /** Runs on the extraction thread; reads ytcfg auth/visitor context (≤ 1.5 s) and www + m.youtube cookies. */

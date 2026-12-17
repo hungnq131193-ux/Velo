@@ -1,5 +1,6 @@
 package com.velo.browser;
 
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.webkit.CookieManager;
@@ -47,6 +48,48 @@ public final class VeloIncognitoActivity extends VeloBrowserActivity {
             }
         }
         super.onCreate(savedInstanceState);
+        // 1.3.0: fingerprint / face / screen lock before the tabs show
+        lock = new IncognitoLock(this);
+        lock.onCreate(new Runnable() {
+            @Override
+            public void run() {
+                switchToNormalTabs();
+            }
+        });
+    }
+
+    private IncognitoLock lock;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (lock != null) {
+            lock.onResume();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (lock != null) {
+            lock.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (lock != null && lock.onBackPressed()) {
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (lock != null && lock.onActivityResult(requestCode, resultCode)) {
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     /** The user closed the incognito tabs: everything of the session goes. */

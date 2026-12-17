@@ -320,6 +320,8 @@ final class FullscreenVideoLayer extends FrameLayout {
     private final TextView hudText;
     private final ProgressBar hudBar;
     private final LinearLayout controls;
+    // 1.3.0: "Tùy chỉnh các cử chỉ" panel (built on first open)
+    private FrameLayout gesturePanel;
     private final TextView speedChip;
     private final View playerChip;
     private final LinearLayout unlockChip;
@@ -405,7 +407,8 @@ final class FullscreenVideoLayer extends FrameLayout {
     private final Runnable longPress = new Runnable() {
         @Override
         public void run() {
-            if (mode != MODE_NONE || !candidate || !playerMode || paused || ended || locked) {
+            if (mode != MODE_NONE || !candidate || !playerMode || paused || ended || locked
+                    || !VideoGestures.hold(act)) {
                 return;
             }
             mode = MODE_HOLD;
@@ -516,6 +519,12 @@ final class FullscreenVideoLayer extends FrameLayout {
             @Override
             public void onClick(View v) {
                 usePageControls(true);
+            }
+        }));
+        topBar.addView(iconBtn(VideoGestures.ICON, VideoGestures.TITLE, 44, 22, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showGesturePanel();
             }
         }));
         topBar.addView(iconBtn(VeloIcons.DOWNLOAD, "Tải video", 44, 22, new OnClickListener() {
@@ -861,6 +870,12 @@ final class FullscreenVideoLayer extends FrameLayout {
                 rotate();
             }
         }));
+        controls.addView(chip(VideoGestures.ICON, VideoGestures.TITLE, new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showGesturePanel();
+            }
+        }));
         speedChip = new TextView(act);
         speedChip.setTextColor(Color.WHITE);
         speedChip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
@@ -961,6 +976,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         removeCallbacks(autoHideDeck);
         removeCallbacks(longPress);
         removeCallbacks(hideTapLabels);
+        hideGesturePanel();
         controls.setVisibility(GONE);
         unlockChip.setVisibility(GONE);
         hud.setVisibility(GONE);
@@ -1017,10 +1033,6 @@ final class FullscreenVideoLayer extends FrameLayout {
         speedBtn.setText("1x");
         refreshPlayButton();
         refreshTimes();
-    }
-
-    boolean hasVideo() {
-        return videoView != null;
     }
 
     // ------------------------------------------------------------------ 1.2.0 PiP keeps playing
@@ -1597,6 +1609,49 @@ final class FullscreenVideoLayer extends FrameLayout {
         }
     }
 
+    /** 1.3.0: switches for swipe-seek, swipe volume / brightness and hold-for-2x (per-gesture switches). */
+    private void showGesturePanel() {
+        removeCallbacks(autoHideDeck);
+        removeCallbacks(hideControls);
+        speedPanel.setVisibility(GONE);
+        if (gesturePanel == null) {
+            gesturePanel = VideoGestures.buildPanel(act, new Runnable() {
+                @Override
+                public void run() {
+                    hideGesturePanel();
+                    if (playerMode && !pageControls) {
+                        bumpDeck();
+                    } else if (controls.getVisibility() == VISIBLE) {
+                        postDelayed(hideControls, CONTROLS_SHOW_MS);
+                    }
+                }
+            });
+            gesturePanel.setVisibility(GONE);
+            addView(gesturePanel, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            gesturePanel.bringToFront();
+        }
+        fade(gesturePanel, true);
+    }
+
+    /** Back while the gesture panel is open closes only the panel. */
+    boolean closeGesturePanel() {
+        if (gesturePanel == null) {
+            return false;
+        }
+        hideGesturePanel();
+        bumpDeck();
+        return true;
+    }
+
+    private void hideGesturePanel() {
+        if (gesturePanel != null) {
+            removeView(gesturePanel); // rebuilt next time so the switches show the saved values
+            gesturePanel = null;
+        }
+    }
+
     private void showDeck(boolean show) {
         removeCallbacks(autoHideDeck);
         if (show && (pipMode || locked || !playerMode)) {
@@ -2036,6 +2091,9 @@ final class FullscreenVideoLayer extends FrameLayout {
             return super.dispatchTouchEvent(ev);
         }
         int a = ev.getActionMasked();
+        if (gesturePanel != null && gesturePanel.getVisibility() == VISIBLE) {
+            return super.dispatchTouchEvent(ev); // the gesture panel owns every touch while open
+        }
         if (locked) {
             if (isInside(unlockChip, ev) && unlockChip.getVisibility() == VISIBLE) {
                 return super.dispatchTouchEvent(ev);
@@ -2111,7 +2169,7 @@ final class FullscreenVideoLayer extends FrameLayout {
                     return true;
                 }
                 doubleTapCount = 0;
-                if (candidate) {
+                if (candidate && VideoGestures.hold(act)) {
                     postDelayed(longPress, LONG_PRESS_MS);
                 }
                 return true;
@@ -2271,6 +2329,10 @@ final class FullscreenVideoLayer extends FrameLayout {
             int slop = dp(16);
             if (Math.abs(dy) > slop && Math.abs(dy) > Math.abs(dx) * 1.2f) {
                 removeCallbacks(longPress);
+                if (!VideoGestures.vertical(act)) {
+                    mode = MODE_PASS; // switched off in "Tùy chỉnh các cử chỉ": the page keeps the swipe
+                    return player || super.dispatchTouchEvent(ev);
+                }
                 mode = downX < getWidth() / 2f ? MODE_BRIGHTNESS : MODE_VOLUME;
                 if (!player) {
                     cancelPage(ev);
@@ -2278,6 +2340,10 @@ final class FullscreenVideoLayer extends FrameLayout {
                 startVertical();
             } else if (Math.abs(dx) > dp(22) && Math.abs(dx) > Math.abs(dy) * 1.35f) {
                 removeCallbacks(longPress);
+                if (!VideoGestures.seek(act)) {
+                    mode = MODE_PASS;
+                    return player || super.dispatchTouchEvent(ev);
+                }
                 if (!player) {
                     VeloVideoBridge.TabMediaState st = VeloVideoBridge.stateFor(host.activeWebView());
                     if (st != null && st.jsSeekClaimed) {

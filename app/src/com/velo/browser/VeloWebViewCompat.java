@@ -266,11 +266,6 @@ public final class VeloWebViewCompat {
         }
     }
 
-    /** Full sign-in compatibility setup for a WebView that may open Google account pages. */
-    public static void prepareForGoogleSignIn(WebView wv, String userAgent) {
-        prepareForGoogleSignIn(wv, userAgent, false);
-    }
-
     /** Same, for the Gecko identity used when Google refuses the Chromium one. */
     public static void prepareForGoogleSignIn(WebView wv, String userAgent, boolean gecko) {
         applyBrowserIdentity(wv, userAgent, false, !gecko);

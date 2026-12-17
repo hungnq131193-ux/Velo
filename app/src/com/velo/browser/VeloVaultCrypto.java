@@ -74,17 +74,6 @@ public final class VeloVaultCrypto {
         return out;
     }
 
-    public static boolean constantTimeEquals(byte[] a, byte[] b) {
-        if (a == null || b == null || a.length != b.length) {
-            return false;
-        }
-        int d = 0;
-        for (int i = 0; i < a.length; i++) {
-            d |= a[i] ^ b[i];
-        }
-        return d == 0;
-    }
-
     // ------------------------------------------------------------------ AES-256-GCM
 
     /** Encrypts with a new random IV; returns IV || ciphertext || tag. */

@@ -68,6 +68,10 @@ final class BarsAutoHider {
         this.host = host;
     }
 
+    boolean isHidden() {
+        return hidden;
+    }
+
     /** While hidden: the bottom bar is the one that went away (the island sits at the bottom). */
     boolean bottomHidden() {
         return bottomHidden;
@@ -88,6 +92,8 @@ final class BarsAutoHider {
     private boolean topContentOff = false;
     private long lastMoveMs = 0L;
     private boolean layoutWatch = false;
+    /** Bumped by each stretch(): a queued column-height fix from an older stretch is dropped. */
+    private int stretchGen = 0;
     private static final long SETTLE_MS = 700L;
 
     /**
@@ -211,6 +217,7 @@ final class BarsAutoHider {
         }
         watchLayout();
         stretched = true;
+        stretchGen++;
         ignoreScrollUntil = SystemClock.uptimeMillis() + 300; // the page may re-anchor after the resize
         stretchTop = top;
         stretchBottom = bottom;
@@ -298,11 +305,13 @@ final class BarsAutoHider {
                 if (!stretched || delta == 0 || ob == ot) {
                     return;
                 }
+                final int gen = stretchGen;
                 v.post(new Runnable() {
                     @Override
                     public void run() {
                         View box = pageBox();
-                        if (!stretched || box == null || !(box.getLayoutParams() instanceof LinearLayout.LayoutParams)) {
+                        // 1.3.0: an unstretch + stretch in between measured a new base already
+                        if (!stretched || gen != stretchGen || box == null || !(box.getLayoutParams() instanceof LinearLayout.LayoutParams)) {
                             return;
                         }
                         boxBaseH += delta;
@@ -340,6 +349,10 @@ final class BarsAutoHider {
             }
             v.setLayoutParams(lp);
         }
+    }
+
+    boolean isFingerDown() {
+        return fingerDown;
     }
 
     /** Finger on the screen (from the activity's touch dispatch): the box never shrinks under a finger. */

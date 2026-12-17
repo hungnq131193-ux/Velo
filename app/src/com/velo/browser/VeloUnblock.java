@@ -81,10 +81,6 @@ final class VeloUnblock {
         }
     }
 
-    static int siteCount() {
-        return SITES.size();
-    }
-
     /** Called once per process start (browser activity onCreate). Re-applies remembered blocked sites. */
     static synchronized void init(Context ctx, boolean incognitoWindow) {
         if (ctx == null) {
@@ -245,6 +241,10 @@ final class VeloUnblock {
             return false;
         }
         if (isIpLiteral(host) || isLocalName(host) || CHECKED.containsKey(host)) {
+            return false;
+        }
+        if (VeloDnsVpnService.isRunning()) {
+            // 1.3.0: Velo's own DNS tunnel answers over DoH (it covers only Velo), so no carrier answer to test
             return false;
         }
         CHECKED.put(host, Boolean.FALSE);

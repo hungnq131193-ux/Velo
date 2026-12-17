@@ -345,12 +345,6 @@ public final class VeloVideoBridge {
         return VeloVideoScriptBuilder.buildFrameScript(VeloConfig.isVideoBarEnabled(ctx), VeloConfig.isBgPlayEnabled(ctx));
     }
 
-    /** Referer to send when fetching {@code mediaUrl}: the one the page used, else the page URL. */
-    static String refererFor(WebView webView, String mediaUrl, String pageUrl) {
-        TabMediaState st = webView != null ? STATES.get(webView) : null;
-        return refererFor(st, mediaUrl, pageUrl);
-    }
-
     private static String refererFor(TabMediaState st, String mediaUrl, String pageUrl) {
         if (st != null && !TextUtils.isEmpty(mediaUrl)) {
             String r = st.mediaReferers.get(mediaUrl);

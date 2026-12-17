@@ -88,7 +88,7 @@ public class Velo121FeaturesTest {
                 : "target=_blank links checked before a new tab is made";
         String links = src("VeloAppLinks.java");
         assert links.contains("FLAG_ACTIVITY_REQUIRE_NON_BROWSER") : "Android 11+: only real app owners";
-        assert src("SiteCardMenu.java").contains("OverflowMenu.ACTION_OPEN_IN_APP");
+        assert src("MenuTools.java").contains("OverflowMenu.ACTION_OPEN_IN_APP");
         assert src("VeloSettingsActivity.java").contains("VeloConfig.setOpenAppLinksEnabled(");
     }
 

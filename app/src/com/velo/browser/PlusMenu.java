@@ -37,9 +37,6 @@ final class PlusMenu {
         }
     }
 
-    interface OnClosed {
-        void onClosed();
-    }
 
     private final Context ctx;
     private final FrameLayout parent;
@@ -48,18 +45,16 @@ final class PlusMenu {
     private final List<View> rows = new ArrayList<View>();
     private final List<Item> items;
     private final boolean dark;
-    private final OnClosed onClosed;
     private int hovered = -1;
     private boolean closed = false;
     private final int[] loc = new int[2];
 
     private PlusMenu(Context ctx, FrameLayout parent, List<Item> items, boolean dark, int surface, int text,
-                     int secondary, OnClosed onClosed) {
+                     int secondary) {
         this.ctx = ctx;
         this.parent = parent;
         this.items = items;
         this.dark = dark;
-        this.onClosed = onClosed;
         scrim = new FrameLayout(ctx);
         scrim.setClickable(true);
         scrim.setOnClickListener(new View.OnClickListener() {
@@ -121,8 +116,8 @@ final class PlusMenu {
      * menu opens above the button.
      */
     static PlusMenu show(Context ctx, FrameLayout parent, View anchor, boolean above, List<Item> items,
-                         boolean dark, int surface, int text, int secondary, OnClosed onClosed) {
-        PlusMenu m = new PlusMenu(ctx, parent, items, dark, surface, text, secondary, onClosed);
+                         boolean dark, int surface, int text, int secondary) {
+        PlusMenu m = new PlusMenu(ctx, parent, items, dark, surface, text, secondary);
         m.attach(anchor, above);
         return m;
     }
@@ -244,9 +239,6 @@ final class PlusMenu {
                             parent.removeView(s);
                         }
                     }).start();
-        }
-        if (onClosed != null) {
-            onClosed.onClosed();
         }
     }
 }

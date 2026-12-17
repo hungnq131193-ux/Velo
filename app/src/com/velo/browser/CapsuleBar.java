@@ -18,6 +18,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -39,6 +40,17 @@ import java.util.Locale;
  * </ul>
  */
 final class CapsuleBar {
+
+    private static Typeface cachedBold;
+
+    static Typeface boldTypeface() {
+        Typeface tf = cachedBold;
+        if (tf == null) {
+            tf = Typeface.create(Typeface.DEFAULT, Typeface.BOLD);
+            cachedBold = tf;
+        }
+        return tf;
+    }
 
     private CapsuleBar() {
     }
@@ -85,6 +97,17 @@ final class CapsuleBar {
     static boolean shouldShowMediaIsland(boolean hasBackgroundMedia, boolean fullscreenVideo,
                                          boolean inPip, boolean keyboardVisible, boolean overlayCoveringPage) {
         return hasBackgroundMedia && !fullscreenVideo && !inPip && !keyboardVisible && !overlayCoveringPage;
+    }
+
+    /** Stable screen-reader description for the media island (changes only on play/pause, not every second). */
+    static String mediaAccessibilityDescription(boolean playing) {
+        return (playing ? "\u0110ang ph\u00e1t n\u1ec1n" : "T\u1ea1m d\u1eebng ph\u00e1t n\u1ec1n")
+                + ", ch\u1ea1m \u0111\u1ec3 \u0111i\u1ec1u khi\u1ec3n, vu\u1ed1t ngang \u0111\u1ec3 t\u1eaft";
+    }
+
+    /** Reserves the wider of the play/pause prefixes so toggling playback never jitters pill width. */
+    static float stableMediaTextWidth(float playPrefixWidth, float pausePrefixWidth, float timeBodyWidth) {
+        return Math.max(playPrefixWidth, pausePrefixWidth) + Math.max(0f, timeBodyWidth);
     }
 
     static int mix(int a, int b, float t) {
@@ -375,16 +398,18 @@ final class CapsuleBar {
         private final Bitmap icon;
         private final String letter;
         private final BitmapShader shader;
+        private final int baseRingAlpha;
 
         Badge(Context ctx, Bitmap icon, String letter, int color, boolean dark) {
             this.icon = icon != null && !icon.isRecycled() ? icon : null;
             this.letter = letter != null && !letter.isEmpty() ? letter : "?";
             fill.setColor(this.icon != null ? (dark ? 0xFF2A2F3B : 0xFFFFFFFF) : color);
             text.setColor(Color.WHITE);
-            text.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+            text.setTypeface(boldTypeface());
             text.setTextAlign(Paint.Align.CENTER);
             ring.setStyle(Paint.Style.STROKE);
             ring.setStrokeWidth(Math.max(1f, ctx.getResources().getDisplayMetrics().density * 0.8f));
+            baseRingAlpha = dark ? 0x33 : 0x1F;
             ring.setColor(dark ? 0x33FFFFFF : 0x1F000000);
             shader = this.icon != null ? new BitmapShader(this.icon, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) : null;
             image.setShader(shader);
@@ -427,9 +452,15 @@ final class CapsuleBar {
 
         @Override
         public void setAlpha(int a) {
-            fill.setAlpha(a);
-            text.setAlpha(a);
-            image.setAlpha(a);
+            int clamped = Math.max(0, Math.min(255, a));
+            if (fill.getAlpha() == clamped) {
+                return;
+            }
+            fill.setAlpha(clamped);
+            text.setAlpha(clamped);
+            image.setAlpha(clamped);
+            ring.setAlpha(Math.round(baseRingAlpha * clamped / 255f));
+            invalidateSelf();
         }
 
         @Override
@@ -452,13 +483,23 @@ final class CapsuleBar {
         }
 
         private final float density;
-        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dim = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF waveRect = new RectF();
+        private final RectF arcRect = new RectF();
         private final GradientDrawable bg = new GradientDrawable();
         private String host = "";
         private String position = "";
+        private String appliedDesc = "";
+        private int fillColor = 0;
+        private int textColor = 0;
+        private float hostWidth = 0f;
+        private float posWidth = 0f;
+        private float mediaPlayPrefixW = 0f;
+        private float mediaPausePrefixW = 0f;
+        private float mediaPrefixOffset = 0f;
+        private int motionMode = VeloMotionSpec.MODE_FULL;
         private boolean mediaMode = false;
         private boolean mediaPlaying = false;
         private float touchDownRawX = 0f;
@@ -472,14 +513,16 @@ final class CapsuleBar {
         private final android.graphics.Path rimPart = new android.graphics.Path();
         private final android.graphics.PathMeasure rimMeasure = new android.graphics.PathMeasure();
         private float rimLen;
+        private boolean rimDirty = true;
 
         Island(Context ctx) {
             super(ctx);
             density = ctx.getResources().getDisplayMetrics().density;
             text.setTextSize(12.5f * density);
-            text.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+            text.setTypeface(boldTypeface());
             dim.setTextSize(12f * density);
-            bg.setCornerRadius(14f * density);
+            dim.setFontFeatureSettings("tnum");
+            bg.setCornerRadius(15f * density);
             setBackground(bg);
             setElevation(3f * density);
             setClickable(true);
@@ -491,42 +534,56 @@ final class CapsuleBar {
             rimTrack.setStrokeWidth(2f * density);
         }
 
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            motionMode = VeloMotion.mode(getContext());
+        }
+
         /** Reading progress of the page (0..1), or a negative value to hide the rim light. */
         void setProgress(float p) {
             float v = p < 0f ? -1f : Math.min(1f, p);
             if (Math.abs(v - progress) >= 0.004f || (v < 0f) != (progress < 0f)) {
                 progress = v;
+                rimDirty = true;
                 invalidate();
             }
-        }
-
-        float progress() {
-            return progress;
         }
 
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
+            bg.setCornerRadius(h / 2f);
             float in = 1f * density;
-            float r = Math.min(14f * density, h / 2f) - in;
+            float r = Math.max(1f, h / 2f - in);
             // starts at the top centre and runs clockwise round the pill
             rimPath.reset();
             float cx = w / 2f;
             rimPath.moveTo(cx, in);
             rimPath.lineTo(w - in - r, in);
-            rimPath.arcTo(new android.graphics.RectF(w - in - 2 * r, in, w - in, in + 2 * r), -90f, 90f);
+            arcRect.set(w - in - 2 * r, in, w - in, in + 2 * r);
+            rimPath.arcTo(arcRect, -90f, 90f);
             rimPath.lineTo(w - in, h - in - r);
-            rimPath.arcTo(new android.graphics.RectF(w - in - 2 * r, h - in - 2 * r, w - in, h - in), 0f, 90f);
+            arcRect.set(w - in - 2 * r, h - in - 2 * r, w - in, h - in);
+            rimPath.arcTo(arcRect, 0f, 90f);
             rimPath.lineTo(in + r, h - in);
-            rimPath.arcTo(new android.graphics.RectF(in, h - in - 2 * r, in + 2 * r, h - in), 90f, 90f);
+            arcRect.set(in, h - in - 2 * r, in + 2 * r, h - in);
+            rimPath.arcTo(arcRect, 90f, 90f);
             rimPath.lineTo(in, in + r);
-            rimPath.arcTo(new android.graphics.RectF(in, in, in + 2 * r, in + 2 * r), 180f, 90f);
+            arcRect.set(in, in, in + 2 * r, in + 2 * r);
+            rimPath.arcTo(arcRect, 180f, 90f);
             rimPath.lineTo(cx, in);
             rimMeasure.setPath(rimPath, false);
             rimLen = rimMeasure.getLength();
+            rimDirty = true;
         }
 
         void setColors(int fillColor, int textColor) {
+            if (fillColor == this.fillColor && textColor == this.textColor) {
+                return;
+            }
+            this.fillColor = fillColor;
+            this.textColor = textColor;
             bg.setColor(fillColor);
             rimTrack.setColor(alpha(textColor, 0x22));
             text.setColor(textColor);
@@ -535,40 +592,80 @@ final class CapsuleBar {
         }
 
         void setContent(String host, int index, int count, int dotColor) {
+            motionMode = VeloMotion.mode(getContext());
             boolean modeChanged = mediaMode;
             mediaMode = false;
             mediaPlaying = false;
             text.setFontFeatureSettings(null);
-            String h = host != null ? host : "";
+            String raw = host != null ? host : "";
+            String h = raw.isEmpty() ? ""
+                    : TextUtils.ellipsize(raw, text, maxHostWidth(), TextUtils.TruncateAt.END).toString();
             String p = count > 1 ? " \u00b7 " + (index + 1) + "/" + count : "";
-            dotPaint.setColor(dotColor);
-            rimPaint.setColor(dotColor);
-            setContentDescription(h.isEmpty() ? "Hi\u1ec7n thanh \u0111\u1ecba ch\u1ec9" : h + ", hi\u1ec7n thanh \u0111\u1ecba ch\u1ec9");
+            boolean dotChanged = dotPaint.getColor() != dotColor;
+            if (dotChanged) {
+                dotPaint.setColor(dotColor);
+                rimPaint.setColor(dotColor);
+            }
+            String desc = raw.isEmpty() ? "Hi\u1ec7n thanh \u0111\u1ecba ch\u1ec9" : raw + ", hi\u1ec7n thanh \u0111\u1ecba ch\u1ec9";
+            if (!desc.equals(appliedDesc)) {
+                appliedDesc = desc;
+                setContentDescription(desc);
+            }
             if (modeChanged || !h.equals(this.host) || !p.equals(this.position)) {
                 this.host = h;
                 this.position = p;
+                this.mediaPrefixOffset = 0f;
+                this.hostWidth = Math.min(maxHostWidth(), text.measureText(h));
+                this.posWidth = p.isEmpty() ? 0f : dim.measureText(p);
                 requestLayout();
+                invalidate();
+            } else if (dotChanged) {
+                invalidate();
             }
-            invalidate();
         }
 
         /** 1.2.1 F2: switches the island into background-media mode with live soundwave + time pill. */
         void setMediaContent(boolean playing, int seconds, int accentColor, float progressFrac) {
+            motionMode = VeloMotion.mode(getContext());
             boolean modeChanged = !mediaMode;
+            boolean playChanged = mediaPlaying != playing;
             mediaMode = true;
             mediaPlaying = playing;
             text.setFontFeatureSettings("tnum");
+            if (mediaPlayPrefixW <= 0f) {
+                mediaPlayPrefixW = text.measureText("\u25B6 ");
+                mediaPausePrefixW = text.measureText("\u2016 ");
+            }
             String h = mediaPillLabel(playing, seconds);
-            dotPaint.setColor(accentColor);
-            rimPaint.setColor(accentColor);
-            setContentDescription("\u0110ang ph\u00e1t n\u1ec1n " + h + ", ch\u1ea1m \u0111\u1ec3 \u0111i\u1ec1u khi\u1ec3n, vu\u1ed1t ngang \u0111\u1ec3 t\u1eaft");
+            boolean dotChanged = dotPaint.getColor() != accentColor;
+            if (dotChanged) {
+                dotPaint.setColor(accentColor);
+                rimPaint.setColor(accentColor);
+            }
+            String desc = mediaAccessibilityDescription(playing);
+            if (!desc.equals(appliedDesc)) {
+                appliedDesc = desc;
+                setContentDescription(desc);
+            }
             setProgress(progressFrac);
             if (modeChanged || !h.equals(this.host) || !this.position.isEmpty()) {
+                String timePart = h.length() > 2 ? h.substring(2) : "";
+                float newHostW = stableMediaTextWidth(mediaPlayPrefixW, mediaPausePrefixW, text.measureText(timePart));
+                float curPrefixW = playing ? mediaPlayPrefixW : mediaPausePrefixW;
+                float maxPrefixW = Math.max(mediaPlayPrefixW, mediaPausePrefixW);
+                boolean widthChanged = modeChanged || Math.abs(newHostW - this.hostWidth) >= 0.5f || !this.position.isEmpty();
                 this.host = h;
                 this.position = "";
-                requestLayout();
+                this.hostWidth = newHostW;
+                this.posWidth = 0f;
+                this.mediaPrefixOffset = (maxPrefixW - curPrefixW) * 0.5f;
+                if (widthChanged) {
+                    requestLayout();
+                }
+                invalidate();
+            } else if (playChanged || dotChanged) {
+                invalidate();
             }
-            invalidate();
         }
 
         boolean isMediaMode() {
@@ -583,11 +680,7 @@ final class CapsuleBar {
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             float pad = 12f * density;
             float lead = mediaMode ? 15f * density : 8f * density;
-            float w = pad + lead + 7f * density + Math.min(maxHostWidth(), text.measureText(host));
-            if (!position.isEmpty()) {
-                w += dim.measureText(position);
-            }
-            w += pad;
+            float w = pad + lead + 7f * density + hostWidth + posWidth + pad;
             setMeasuredDimension(resolveSize(Math.round(w), widthMeasureSpec),
                     resolveSize(Math.round((mediaMode ? 30f : 28f) * density), heightMeasureSpec));
         }
@@ -652,7 +745,7 @@ final class CapsuleBar {
             float cy = getHeight() / 2f;
             float x;
             if (mediaMode) {
-                int mm = VeloMotion.mode(getContext());
+                int mm = motionMode;
                 long now = SystemClock.uptimeMillis();
                 float bw = 2.4f * density;
                 float bgap = 1.8f * density;
@@ -674,24 +767,19 @@ final class CapsuleBar {
                 x = pad + 2 * r + 7f * density;
             }
             float base = cy - (text.descent() + text.ascent()) / 2f;
-            float hw = text.measureText(host);
-            if (hw > maxHostWidth()) {
-                canvas.save();
-                canvas.clipRect(x, 0, x + maxHostWidth(), getHeight());
-                canvas.drawText(host, x + maxHostWidth() - hw, base, text);
-                canvas.restore();
-                hw = maxHostWidth();
-            } else {
-                canvas.drawText(host, x, base, text);
-            }
+            canvas.drawText(host, x + (mediaMode ? mediaPrefixOffset : 0f), base, text);
             if (!position.isEmpty()) {
-                canvas.drawText(position, x + hw, base, dim);
+                canvas.drawText(position, x + hostWidth, base, dim);
             }
             if (progress >= 0f && rimLen > 0f) {
                 canvas.drawPath(rimPath, rimTrack);
-                rimPart.rewind();
-                float end = Math.max(rimPaint.getStrokeWidth(), rimLen * progress);
-                rimMeasure.getSegment(0f, end, rimPart, true);
+                if (rimDirty) {
+                    rimDirty = false;
+                    rimPart.rewind();
+                    float end = Math.max(rimPaint.getStrokeWidth(), rimLen * progress);
+                    rimMeasure.getSegment(0f, end, rimPart, true);
+                    rimPart.rLineTo(0f, 0f);
+                }
                 canvas.drawPath(rimPart, rimPaint);
             }
         }

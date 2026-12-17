@@ -328,10 +328,6 @@ final class VeloAssistantFx {
             kick();
         }
 
-        int getState() {
-            return state;
-        }
-
         /** Voice level 0..1 while listening. */
         void setLevel(float l) {
             levelTarget = Math.max(0f, Math.min(1f, l));
@@ -748,10 +744,6 @@ final class VeloAssistantFx {
             } else {
                 super.getOutline(outline);
             }
-        }
-
-        int fillColor() {
-            return fill;
         }
     }
 

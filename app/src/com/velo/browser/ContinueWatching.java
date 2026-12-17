@@ -211,6 +211,11 @@ final class ContinueWatching {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** 1.3.0: "Xoá dữ liệu duyệt web" › history forgets these too. */
+    static void clearAll(Context ctx) {
+        prefs(ctx).edit().clear().apply();
+    }
+
     static void record(Context ctx, String pageUrl, String title, double posS, double durS) {
         if (ctx == null) {
             return;

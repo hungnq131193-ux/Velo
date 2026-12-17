@@ -366,11 +366,6 @@ final class VeloYtSolver {
         return maps;
     }
 
-    /** Files of the solver page: explicit HTTP 200 OK on the private host, nothing from the network. */
-    static WebResourceResponse serve(Context app, String url, File playerFile) {
-        return serve(app, url, playerFile, preprocessedFile(playerFile));
-    }
-
     static WebResourceResponse serve(Context app, String url, File playerFile, File preFile) {
         Map<String, String> hdr = Collections.singletonMap("Access-Control-Allow-Origin", "*");
         try {

@@ -46,10 +46,6 @@ public final class VeloExecutors {
         return NET;
     }
 
-    public static Executor idle() {
-        return IDLE;
-    }
-
     public static void io(Runnable r) {
         IO.execute(guard(r));
     }

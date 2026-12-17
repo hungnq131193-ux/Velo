@@ -77,6 +77,16 @@ public final class TabSwitcherView extends LinearLayout {
         return out;
     }
 
+    /** 2 columns on phones, 3 on unfolded foldables / small tablets (>= 600 dp), 4 on wide tablets (>= 960 dp). */
+    static int gridColumnsForWidthDp(int widthDp) {
+        return VeloScreen.gridColumns(widthDp, 2);
+    }
+
+    /** Scales preview height proportionally with column width so wide-screen cards never squash flat. */
+    static int cardThumbHeightPx(int colWidthPx, int minPx, int maxPx) {
+        return Math.max(minPx, Math.min(maxPx, Math.round(colWidthPx * 0.96f)));
+    }
+
     public interface Listener {
         void onSelectTab(int index);
         void onCloseTab(int index);
@@ -278,6 +288,46 @@ public final class TabSwitcherView extends LinearLayout {
         scroll.addView(body);
         addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         styleSearch(ctx);
+        syncWidePadding(0);
+    }
+
+    private void syncWidePadding(int viewWidthPx) {
+        Context ctx = getContext();
+        int w = viewWidthPx > 0 ? viewWidthPx : VeloTheme.dp(ctx, VeloScreen.widthDp(ctx));
+        int gp = VeloTheme.dp(ctx, 10);
+        int maxGridPx = VeloTheme.dp(ctx, 1080);
+        int gridSide = gp + Math.max(0, (w - maxGridPx) / 2);
+        int gridBottom = VeloTheme.dp(ctx, 24);
+        if (grid.getPaddingLeft() != gridSide || grid.getPaddingRight() != gridSide) {
+            grid.setPadding(gridSide, gp, gridSide, gridBottom);
+        }
+        if (searchField.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) searchField.getLayoutParams();
+            int searchSide = gp + Math.max(0, (w - VeloScreen.contentMaxWidthPx(ctx)) / 2);
+            if (slp.leftMargin != searchSide || slp.rightMargin != searchSide) {
+                slp.leftMargin = searchSide;
+                slp.rightMargin = searchSide;
+                searchField.setLayoutParams(slp);
+            }
+        }
+    }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
+            int w = MeasureSpec.getSize(widthSpec);
+            if (w > 0) {
+                syncWidePadding(w);
+            }
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    @Override
+    protected void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        requestLayout();
+        grid.requestLayout();
     }
 
     private final android.widget.EditText searchField;
@@ -1010,7 +1060,7 @@ public final class TabSwitcherView extends LinearLayout {
         }
     }
 
-    /** Two-column grid: children are laid out in order, row height = taller card of the row. */
+    /** Responsive 2/3/4-column grid: children are laid out in order, row height = taller card of the row. */
     private static final class CardGrid extends ViewGroup {
         CardGrid(Context ctx) {
             super(ctx);
@@ -1035,22 +1085,40 @@ public final class TabSwitcherView extends LinearLayout {
             return k;
         }
 
+        private int columnsFor(int innerWidthPx) {
+            Context ctx = getContext();
+            int effPx = innerWidthPx + VeloTheme.dp(ctx, 20);
+            int wDp = Math.round(effPx / Math.max(0.5f, getResources().getDisplayMetrics().density));
+            return Math.max(2, gridColumnsForWidthDp(wDp));
+        }
+
         @Override
         protected void onMeasure(int widthSpec, int heightSpec) {
+            Context ctx = getContext();
             int w = MeasureSpec.getSize(widthSpec);
-            int gap = VeloTheme.dp(getContext(), 10);
-            int colW = Math.max(0, (w - getPaddingLeft() - getPaddingRight() - gap) / 2);
+            int gap = VeloTheme.dp(ctx, 10);
+            int innerW = Math.max(0, w - getPaddingLeft() - getPaddingRight());
+            int cols = columnsFor(innerW);
+            int colW = Math.max(0, (innerW - gap * (cols - 1)) / cols);
+            int wantThumbH = cardThumbHeightPx(colW, VeloTheme.dp(ctx, 148), VeloTheme.dp(ctx, 224));
             int cs = MeasureSpec.makeMeasureSpec(colW, MeasureSpec.EXACTLY);
             int h = getPaddingTop();
             int n = visible();
-            for (int i = 0; i < n; i += 2) {
+            for (int i = 0; i < n; i += cols) {
                 int rowH = 0;
-                for (int j = i; j < Math.min(n, i + 2); j++) {
+                for (int j = i; j < Math.min(n, i + cols); j++) {
                     View c = shown[j];
+                    Object tag = c.getTag();
+                    if (tag instanceof CardHolder) {
+                        ViewGroup.LayoutParams tlp = ((CardHolder) tag).thumbFrame.getLayoutParams();
+                        if (tlp != null && tlp.height != wantThumbH) {
+                            tlp.height = wantThumbH;
+                        }
+                    }
                     c.measure(cs, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
                     rowH = Math.max(rowH, c.getMeasuredHeight());
                 }
-                h += rowH + (i + 2 < n ? gap : 0);
+                h += rowH + (i + cols < n ? gap : 0);
             }
             h += getPaddingBottom();
             setMeasuredDimension(w, resolveSize(h, heightSpec));
@@ -1059,12 +1127,14 @@ public final class TabSwitcherView extends LinearLayout {
         @Override
         protected void onLayout(boolean changed, int l, int t, int r, int b) {
             int gap = VeloTheme.dp(getContext(), 10);
-            int colW = Math.max(0, (r - l - getPaddingLeft() - getPaddingRight() - gap) / 2);
+            int innerW = Math.max(0, r - l - getPaddingLeft() - getPaddingRight());
+            int cols = columnsFor(innerW);
+            int colW = Math.max(0, (innerW - gap * (cols - 1)) / cols);
             int y = getPaddingTop();
             int n = visible();
-            for (int i = 0; i < n; i += 2) {
+            for (int i = 0; i < n; i += cols) {
                 int rowH = 0;
-                for (int j = i; j < Math.min(n, i + 2); j++) {
+                for (int j = i; j < Math.min(n, i + cols); j++) {
                     View c = shown[j];
                     int x = getPaddingLeft() + (j - i) * (colW + gap);
                     c.layout(x, y, x + colW, y + c.getMeasuredHeight());

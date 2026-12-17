@@ -324,9 +324,11 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         body.addView(hero, blockLp(12));
 
         buildDrawers();
-        for (SettingsKit.Drawer d : drawers) {
-            body.addView(d, blockLp(10));
-        }
+        drawerArea = new LinearLayout(this);
+        drawerArea.setOrientation(LinearLayout.VERTICAL);
+        body.addView(drawerArea, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        layoutDrawers(true);
 
         emptyView = VeloTheme.text(this, "Không có cài đặt nào khớp", 14f, VeloTheme.textSecondary(this, incognito), false);
         emptyView.setGravity(Gravity.CENTER);
@@ -340,7 +342,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         about.setPadding(0, dp(22), 0, dp(4));
         body.addView(about);
 
-        scroll.addView(body);
+        scroll.addView(body, new android.widget.FrameLayout.LayoutParams(bodyWidth(),
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
         root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Snackbar ("Đã bật … · Hoàn tác") floats over the list.
@@ -637,17 +640,15 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         }
         SettingsKit.Drawer open = openDrawer();
         String openKey = open != null ? open.key : null;
-        int at = bodyRef.indexOfChild(drawers.get(0));
         for (SettingsKit.Drawer d : drawers) {
-            bodyRef.removeView(d);
+            detach(d);
         }
         drawers.clear();
         refreshers.clear();
         gAccount = null;
         buildDrawers();
-        for (int i = 0; i < drawers.size(); i++) {
-            SettingsKit.Drawer d = drawers.get(i);
-            bodyRef.addView(d, at + i, blockLp(10));
+        layoutDrawers(true);
+        for (SettingsKit.Drawer d : drawers) {
             if (d.key.equals(openKey)) {
                 d.settle(true, false);
             }
@@ -723,6 +724,31 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         SettingsKit.Drawer d = new SettingsKit.Drawer(this, incognito, key, icon, title, hue, this);
         drawers.add(d);
         return d;
+    }
+
+    private SettingsKit.Row backRow;
+    private boolean syncingBack;
+
+    /** Shows the Back switch's current value without writing it (it follows the bar layout by default). */
+    private void syncBackSwitch() {
+        if (backRow == null) {
+            return;
+        }
+        for (int i = backRow.getChildCount() - 1; i >= 0; i--) {
+            View c = backRow.getChildAt(i);
+            if (c instanceof CompoundButton) {
+                boolean want = VeloConfig.isShowBackButton(this);
+                if (((CompoundButton) c).isChecked() != want) {
+                    syncingBack = true;
+                    try {
+                        ((CompoundButton) c).setChecked(want);
+                    } finally {
+                        syncingBack = false;
+                    }
+                }
+                return;
+            }
+        }
     }
 
     private SettingsKit.Row toggle(SettingsKit.Drawer d, String title, String sub, boolean on,
@@ -943,6 +969,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                             @Override
                             public void pick(int i) {
                                 VeloConfig.setToolbarLayout(a, i);
+                                syncBackSwitch(); // 1.3.0: Back follows the layout until set by hand
                                 refreshSummaries();
                             }
                         }));
@@ -953,11 +980,20 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloConfig.setAutoHideBars(a, checked);
                     }
                 });
-        toggle(gBars, "Hiện nút Quay lại trên thanh địa chỉ", "Tắt: dùng cử chỉ Quay lại của máy; giữ ô địa chỉ để xem lịch sử tab.",
+        toggle(gBars, "Chế độ tay trái", "Các nút trên thanh đảo chiều: nút 3 chấm ở góc trái, dễ bấm bằng ngón cái trái (mọi bố cục thanh).",
+                VeloConfig.isLeftHanded(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VeloConfig.setLeftHanded(a, checked);
+                    }
+                });
+        backRow = toggle(gBars, "Hiện nút Quay lại trên thanh địa chỉ", "Giữ nút Quay lại hoặc ô địa chỉ để xem các trang đã qua. Tắt: dùng cử chỉ Quay lại của máy.",
                 VeloConfig.isShowBackButton(this), new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean checked) {
-                        VeloConfig.setShowBackButton(a, checked);
+                        if (!syncingBack) {
+                            VeloConfig.setShowBackButton(a, checked);
+                        }
                     }
                 });
 
@@ -1019,6 +1055,27 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloConfig.setBgPlayEnabled(a, checked);
                     }
                 });
+        toggle(gVideo, VideoGestures.LABEL_SEEK, "Khi xem video toàn màn hình: kéo sang trái / phải để lùi / tới.",
+                VideoGestures.seek(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VideoGestures.set(a, VideoGestures.KEY_SEEK, checked);
+                    }
+                });
+        toggle(gVideo, VideoGestures.LABEL_VERTICAL, "Nửa trái: độ sáng · nửa phải: âm lượng.",
+                VideoGestures.vertical(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VideoGestures.set(a, VideoGestures.KEY_VERTICAL, checked);
+                    }
+                });
+        toggle(gVideo, VideoGestures.LABEL_HOLD, "Giữ ngón tay trên video, thả ra là về tốc độ cũ.",
+                VideoGestures.hold(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        VideoGestures.set(a, VideoGestures.KEY_HOLD, checked);
+                    }
+                });
         final TextView[] dspSubRef = {null};
         dspSubRef[0] = link(gVideo, VeloIcons.EQ, "Chỉnh âm XDPER DSP", VeloAudioDsp.summaryLine(this),
                 new View.OnClickListener() {
@@ -1053,6 +1110,18 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloShieldsActivity.launch(a, incognito ? null : url);
                     }
                 });
+        toggle(gPrivacy, "Khoá tab ẩn danh", IncognitoLock.isDeviceSecure(this)
+                        ? "Mở tab ẩn danh bằng vân tay, khuôn mặt hoặc mã khoá máy. Rời Velo quá 30 giây sẽ khoá lại."
+                        : "Cần đặt khoá màn hình của máy (vân tay, khuôn mặt, mã PIN) để dùng.",
+                IncognitoLock.isEnabled(this), new CompoundButton.OnCheckedChangeListener() {
+                    @Override
+                    public void onCheckedChanged(CompoundButton b, boolean checked) {
+                        IncognitoLock.setEnabled(a, checked);
+                        if (checked && !IncognitoLock.isDeviceSecure(a)) {
+                            android.widget.Toast.makeText(a, "Máy chưa đặt khoá màn hình", android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
         toggle(gPrivacy, "Chặn cửa sổ bật lên", "Ngăn trang tự mở tab quảng cáo (popup / popunder).",
                 VeloConfig.isBlockPopupsEnabled(this), new CompoundButton.OnCheckedChangeListener() {
                     @Override
@@ -1081,6 +1150,27 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloUnblock.setEnabled(a, checked);
                     }
                 });
+        if (!incognito) {
+            // 1.3.0: pick what to clear + time range; and clearing when Velo closes
+            link(gPrivacy, VeloIcons.DELETE, "Xoá dữ liệu duyệt web", "Lịch sử, cookie, bộ nhớ đệm, tab, quyền trang",
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            VeloClearData.show(a, false, null);
+                        }
+                    });
+            choice(gPrivacy, "Xoá dữ liệu khi thoát", "Khi đóng hẳn Velo (thoát hoặc vuốt khỏi đa nhiệm). Tab đang mở luôn được giữ.", VeloClearData.EXIT_LABELS,
+                    new SettingsKit.Segmented(this, incognito, VeloClearData.EXIT_LABELS, VeloClearData.exitMode(this),
+                            new SettingsKit.OnPick() {
+                                @Override
+                                public void pick(int i) {
+                                    VeloClearData.setExitMode(a, i);
+                                    android.widget.Toast.makeText(a, VeloClearData.exitSubtitle(a),
+                                            android.widget.Toast.LENGTH_SHORT).show();
+                                    refreshSummaries();
+                                }
+                            }));
+        }
         final TextView dnsSub = link(gPrivacy, VeloIcons.DNS, "DNS bảo mật (DoH)", dnsLine(), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1144,6 +1234,17 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloHomeShortcut.requestPin(a);
                     }
                 });
+        link(gApp, VeloIcons.SPEED, "Tốc độ mở ứng dụng", VeloStartupStats.summary(this), new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Velo",
+                            "Velo v" + VeloUpdateManager.getCurrentInstalledVersion(a) + " · mở app: " + VeloStartupStats.summary(a)));
+                    android.widget.Toast.makeText(a, "Đã chép số đo", android.widget.Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
         link(gApp, VeloIcons.REFRESH, "Cập nhật ứng dụng", "Đang dùng v" + VeloUpdateManager.getCurrentInstalledVersion(this)
                 + " • chạm để kiểm tra bản mới", new View.OnClickListener() {
             @Override
@@ -1439,8 +1540,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         int margin = dp(12);
         int viewTop = scroll.getScrollY();
         int viewH = scroll.getHeight() - scroll.getPaddingBottom();
-        int top = d.getTop() - margin;
-        int bottom = d.getBottom() + margin;
+        int top = topInScroll(d) - margin;
+        int bottom = top + margin + d.getHeight() + margin;
         int target = viewTop;
         if (bottom > viewTop + viewH) {
             target = Math.min(top, bottom - viewH);
@@ -1455,6 +1556,95 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                 scroll.scrollTo(0, Math.max(0, target));
             }
         }
+    }
+
+    // ---- 1.3.0 foldables / tablets: drawers in two columns on a wide window, content never wider than it reads well
+
+    private LinearLayout drawerArea;
+    private int drawerCols = -1;
+
+    /** 2 columns from 760 dp (unfolded foldable, tablet, landscape); the body stays readable (≤ 720 / 1120 dp). */
+    static int settingsColumns(int widthDp) {
+        return widthDp >= 760 ? 2 : 1;
+    }
+
+    private int bodyWidth() {
+        int w = VeloScreen.widthDp(this);
+        int maxDp = settingsColumns(w) == 2 ? 1120 : VeloScreen.CONTENT_MAX_DP;
+        return w > maxDp ? dp(maxDp) : ViewGroup.LayoutParams.MATCH_PARENT;
+    }
+
+    private static void detach(View v) {
+        if (v.getParent() instanceof ViewGroup) {
+            ((ViewGroup) v.getParent()).removeView(v);
+        }
+    }
+
+    /** Puts the drawers in one or two columns (first half left, rest right, in order). */
+    private void layoutDrawers(boolean force) {
+        if (drawerArea == null) {
+            return;
+        }
+        int cols = settingsColumns(VeloScreen.widthDp(this));
+        if (!force && cols == drawerCols) {
+            return;
+        }
+        drawerCols = cols;
+        for (SettingsKit.Drawer d : drawers) {
+            detach(d);
+        }
+        drawerArea.removeAllViews();
+        if (cols == 1) {
+            for (SettingsKit.Drawer d : drawers) {
+                drawerArea.addView(d, blockLp(10));
+            }
+            return;
+        }
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBaselineAligned(false);
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        int half = (drawers.size() + 1) / 2;
+        for (int i = 0; i < drawers.size(); i++) {
+            (i < half ? left : right).addView(drawers.get(i), blockLp(10));
+        }
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        llp.rightMargin = dp(6);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        rlp.leftMargin = dp(6);
+        row.addView(left, llp);
+        row.addView(right, rlp);
+        drawerArea.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** Top of {@code v} inside the scrolled body (drawers may sit in a column now). */
+    private int topInScroll(View v) {
+        int y = 0;
+        View cur = v;
+        while (cur != null && cur != bodyRef) {
+            y += cur.getTop();
+            cur = cur.getParent() instanceof View ? (View) cur.getParent() : null;
+        }
+        return y;
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // 1.3.0: fold / unfold / rotate without a restart: re-flow the columns and the readable width
+        if (bodyRef != null && bodyRef.getLayoutParams() != null) {
+            ViewGroup.LayoutParams lp = bodyRef.getLayoutParams();
+            int w = bodyWidth();
+            if (lp.width != w) {
+                lp.width = w;
+                bodyRef.setLayoutParams(lp);
+            }
+        }
+        layoutDrawers(false);
     }
 
     private int dp(float v) {

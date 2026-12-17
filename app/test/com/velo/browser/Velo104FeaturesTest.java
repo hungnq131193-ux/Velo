@@ -189,8 +189,9 @@ public class Velo104FeaturesTest {
 
     private static void testMenuAndManifest() throws Exception {
         List<String> rows = OverflowMenu.menuRowLabels();
-        assert rows.contains("Chế độ đọc") && rows.contains("Âm thanh & phát nhạc")
-                && rows.contains("Lưu trang & ngoại tuyến") && rows.contains("Ẩn phần tử trên trang");
+        // 1.3.0 short labels
+        assert rows.contains("Đọc gọn") && rows.contains("Âm thanh")
+                && rows.contains("Lưu ngoại tuyến") && rows.contains("Ẩn phần tử");
         String mf = file("app/AndroidManifest.xml");
         assert mf.contains("com.velo.browser.VeloReaderActivity");
         int inc = mf.indexOf("com.velo.browser.VeloIncognitoReaderActivity");

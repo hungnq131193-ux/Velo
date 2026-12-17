@@ -212,7 +212,9 @@ public class Velo114FeaturesTest {
     static void capsuleWiring() throws Exception {
         String act = src("VeloBrowserActivity.java");
         String merged = Velo113FeaturesTest.body(act, act.indexOf("private void addMergedBarItems(LinearLayout bar)"));
-        assert merged.contains("bar.addView(tabSplitBtn") && merged.contains("bar.addView(capsuleFrame") : "[capsule][count | +]";
+        // 1.3.0: Back | capsule | tab box | menu (one tab button, mirrored for the left hand)
+        assert merged.contains("items.add(capsuleFrame)") && merged.contains("items.add(tabCounterBtn)")
+                && merged.contains("items.add(menuBtn)") && merged.contains("placeTabCounter(false)");
         assert !merged.contains("homeBtn") : "Home left the bar";
         assert merged.contains("if (VeloConfig.isShowBackButton(this)) {") : "Back only when chosen";
         String place = Velo113FeaturesTest.body(act, act.indexOf("private void applyToolbarPlacement()"));
