@@ -871,7 +871,7 @@ final class CapsuleBar {
             sp.rightMargin = VeloTheme.dp(ctx, 4);
             row.addView(speedChip, sp);
 
-            dspBtn = deckIcon(ctx, VeloIcons.EQ, "Chỉnh âm XDPER DSP", new OnClickListener() {
+            dspBtn = deckIcon(ctx, VeloIcons.EQ, "Âm thanh Velo", new OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     listener.onOpenDsp();

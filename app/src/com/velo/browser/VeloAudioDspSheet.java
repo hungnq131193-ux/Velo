@@ -2,10 +2,13 @@ package com.velo.browser;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -14,6 +17,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -31,16 +36,20 @@ import java.util.Arrays;
 import java.util.Locale;
 
 /**
- * 1.2.3 "Âm thanh Velo" studio sheet (XDPER 10-band DSP), redesigned in Velo's aurora style:
+ * Velo 1.3.3 "Âm thanh Velo" XEQ Studio Sheet:
  * <ul>
- *   <li>Hero: a sound orb that pulses while the engine runs, gradient title, live status chips and a glowing
- *   power switch.</li>
- *   <li>Sliding segmented tabs: Cân bằng (preset carousel with curve previews + the Aurora EQ: drag the light
- *   points on the curve), Âm trầm (bass meter, engine tiles, punch), Không gian (3D surround, mode cards,
- *   intensity, detail tiles), Tinh chỉnh (speaker profile, pre-gain, reset).</li>
+ *   <li>Hero: pulsing sound orb, gradient title, live XEQ pipeline status chips, and glowing master switch.</li>
+ *   <li>Tab 1 (EQ): GEQ / PEQ switcher, 5/10/13/21-band GEQ selector, all 28 official XEQ preset cards with
+ *       curve sparklines, interactive multi-band XEQ curve editor, and 2D logarithmic 4-band RBJ Biquad PEQ editor.</li>
+ *   <li>Tab 2 (Bộ nén MBC): XEQ 3-band Multiband Compressor (Low / Mid / High) with quick profiles, crossovers,
+ *       and per-band Threshold, Ratio, Attack, Release, In Gain, Out Gain.</li>
+ *   <li>Tab 3 (Giới hạn): XEQ Master Limiter (Threshold, Post-Gain, Ratio, Attack, Release).</li>
+ *   <li>Tab 4 (Chuỗi &amp; Kênh): XEQ Dual-Stage Pipeline modes (Tối đa 2x / Kiểm soát / Trong trẻo),
+ *       Extended Dynamic Range (+/-10 dB vs +/-5 dB), Input Gain, Dry Mix, L/R Stereo Balance, DSP Frame Buffer,
+ *       and direct clipboard import of {@code .xeq.json} / {@code .xeq.cjson} presets.</li>
  * </ul>
- * Every custom view draws without allocating in {@code onDraw}; dragging updates the picture at once and
- * applies the DSP at most every 70 ms (the final value on release).
+ * Every custom view draws with zero allocations in {@code onDraw}; dragging updates visuals at 60/120fps and
+ * throttles hardware DSP commits to at most once every 70 ms.
  */
 public final class VeloAudioDspSheet {
 
@@ -51,27 +60,39 @@ public final class VeloAudioDspSheet {
     private static final int COL_RED = 0xFFFF6B81;
     private static final long APPLY_THROTTLE_MS = 70L;
 
-    // Pre-built [-15.0 .. +15.0] labels in 0.5 dB steps (61 entries) for zero-allocation onDraw
-    private static final String[] DB_STEP_LABELS = new String[61];
-    private static final String[] DB_STEP_BUBBLES = new String[61];
+    // Pre-built [-15.0 .. +15.0] labels in 0.1 dB steps (301 entries) for zero-allocation onDraw
+    private static final String[] DB_TENTH_LABELS = new String[301];
+    private static final String[] DB_TENTH_BUBBLES = new String[301];
+
+    private static final float[] PEQ_AXIS_FREQS = {
+            20f, 50f, 100f, 200f, 500f, 1000f, 2000f, 5000f, 10000f, 20000f
+    };
+    private static final String[] PEQ_AXIS_LABELS = {
+            "20", "50", "100", "200", "500", "1K", "2K", "5K", "10K", "20K"
+    };
+    private static final String[] PEQ_NODE_TAGS = {"LF", "LMF", "HMF", "HF"};
+    private static final int[] PEQ_NODE_COLORS = {COL_RED, COL_AMBER, COL_TEAL, COL_VIOLET};
 
     static {
-        for (int i = 0; i <= 60; i++) {
-            float v = (i - 30) * 0.5f;
-            if (Math.abs(v) < 0.01f) {
-                DB_STEP_LABELS[i] = "0";
-            } else if (Math.abs(v - Math.round(v)) < 0.01f) {
-                int iv = Math.round(v);
-                DB_STEP_LABELS[i] = (iv > 0 ? "+" : "") + iv;
+        for (int i = 0; i <= 300; i++) {
+            int tenths = i - 150;
+            if (tenths == 0) {
+                DB_TENTH_LABELS[i] = "0";
+                DB_TENTH_BUBBLES[i] = "0.0 dB";
+            } else if (tenths % 10 == 0) {
+                int iv = tenths / 10;
+                DB_TENTH_LABELS[i] = (iv > 0 ? "+" : "") + iv;
+                DB_TENTH_BUBBLES[i] = String.format(Locale.ROOT, "%+.1f dB", tenths / 10f);
             } else {
-                DB_STEP_LABELS[i] = String.format(Locale.ROOT, "%+.1f", v);
+                String s = String.format(Locale.ROOT, "%+.1f", tenths / 10f);
+                DB_TENTH_LABELS[i] = s;
+                DB_TENTH_BUBBLES[i] = s + " dB";
             }
-            DB_STEP_BUBBLES[i] = (Math.abs(v) < 0.01f ? "0" : String.format(Locale.ROOT, "%+.1f", v)) + " dB";
         }
     }
 
-    static int stepIndex(float db) {
-        return Math.max(0, Math.min(60, Math.round(db * 2f) + 30));
+    static int dbIndex(float db) {
+        return Math.max(0, Math.min(300, Math.round(db * 10f) + 150));
     }
 
     private VeloAudioDspSheet() {
@@ -84,52 +105,104 @@ public final class VeloAudioDspSheet {
         new Studio(act, incognito, onChanged).show();
     }
 
-    // ================================================================== the studio
+    // ================================================================== XEQ Studio Controller
 
     private static final class Studio {
         final Activity act;
         final boolean incognito;
         final boolean dark;
         final Runnable onChanged;
-        final String detectedProfile;
         VeloAudioDsp.State st;
         final Handler main = new Handler(Looper.getMainLooper());
         boolean applyPending;
         boolean syncing;
         int activeTab;
+        int selectedPeqBand = 0;
+        int selectedMbcBand = 0;
 
         VeloSheet sheet;
         VeloAssistantFx.Orb heroOrb;
         TextView heroSub;
         TextView statPreset;
-        TextView statBass;
-        TextView statSpace;
-        TextView statProfile;
+        TextView statMode;
+        TextView statPipeline;
+        TextView statDynamics;
         GlowSwitch master;
         SegmentBar tabs;
         LinearLayout[] pages = new LinearLayout[4];
         ScrollView scroll;
+
+        // Tab 0: EQ (GEQ + PEQ)
+        TextView chipEqActive;
+        TextView chipModeGeq;
+        TextView chipModePeq;
+        LinearLayout geqWrap;
+        LinearLayout peqWrap;
+        TextView[] bandModeChips = new TextView[4];
+        static final int[] BAND_MODES = {5, 10, 13, 21};
         PresetCard[] presetCards;
-        AuroraEq eq;
-        TextView bassBig;
-        Tile tBassEnh;
-        Tile tDynBass;
-        Tile tAdapt;
-        Tile tSub;
-        Tile tWoofer;
-        Slider punch;
-        TextView punchVal;
-        Tile tSurround;
-        ModeCard[] modes = new ModeCard[3];
-        Slider surroundAmt;
-        TextView surroundVal;
-        Tile tAir;
-        Tile tVocal;
-        Tile tWide;
-        Tile tLoud;
-        ModeCard[] profiles = new ModeCard[3];
-        Slider preamp;
-        TextView preampVal;
+        XeqGraphView geqGraph;
+        XeqPeqCurveView peqCurve;
+        TextView[] peqBandChips = new TextView[4];
+        Slider peqFreqSlider;
+        TextView peqFreqVal;
+        TextView peqFreqMin;
+        TextView peqFreqMax;
+        Slider peqGainSlider;
+        TextView peqGainVal;
+        TextView peqGainMin;
+        TextView peqGainMax;
+        LinearLayout peqQCard;
+        Slider peqQSlider;
+        TextView peqQVal;
+        TextView peqQMax;
+
+        // Tab 1: 3-Band MBC
+        Tile tMbcMaster;
+        TextView[] mbcProfileChips = new TextView[4];
+        Slider mbcXover0;
+        TextView mbcXover0Val;
+        Slider mbcXover1;
+        TextView mbcXover1Val;
+        TextView[] mbcBandTabs = new TextView[3];
+        TextView mbcBandActiveChip;
+        Slider mbcThresh;
+        TextView mbcThreshVal;
+        Slider mbcRatio;
+        TextView mbcRatioVal;
+        Slider mbcAttack;
+        TextView mbcAttackVal;
+        Slider mbcRelease;
+        TextView mbcReleaseVal;
+        Slider mbcPreGain;
+        TextView mbcPreGainVal;
+        Slider mbcPostGain;
+        TextView mbcPostGainVal;
+
+        // Tab 2: Master Limiter
+        Tile tLimiterMaster;
+        Slider limThresh;
+        TextView limThreshVal;
+        Slider limPostGain;
+        TextView limPostGainVal;
+        Slider limRatio;
+        TextView limRatioVal;
+        Slider limAttack;
+        TextView limAttackVal;
+        Slider limRelease;
+        TextView limReleaseVal;
+
+        // Tab 3: Pipeline & Channels
+        ModeCard[] pipelineCards = new ModeCard[3];
+        Tile tExtendedDyn;
+        Slider inGainSlider;
+        TextView inGainVal;
+        Slider dryMixSlider;
+        TextView dryMixVal;
+        Slider balanceSlider;
+        TextView balanceVal;
+        TextView[] bufferChips = new TextView[4];
+        static final int[] BUFFER_VALUES = {0, 2048, 4096, 8192};
 
         final Runnable applyNow = new Runnable() {
             @Override
@@ -147,7 +220,6 @@ public final class VeloAudioDspSheet {
             this.incognito = incognito;
             this.dark = VeloTheme.isDark(act, incognito);
             this.onChanged = onChanged;
-            this.detectedProfile = VeloAudioDsp.getDetectedProfile();
             this.st = VeloAudioDsp.getState(act);
         }
 
@@ -163,7 +235,6 @@ public final class VeloAudioDspSheet {
             return VeloTheme.textSecondary(act, incognito);
         }
 
-        /** Picture now; DSP now ({@code immediate}) or at most every {@link #APPLY_THROTTLE_MS}. */
         void commit(boolean immediate) {
             refresh();
             if (immediate) {
@@ -192,7 +263,7 @@ public final class VeloAudioDspSheet {
             LinearLayout root = sheet.body();
             root.addView(buildHero());
 
-            tabs = new SegmentBar(act, dark, new String[]{"Cân bằng", "Âm trầm", "Không gian", "Tinh chỉnh"});
+            tabs = new SegmentBar(act, dark, new String[]{"EQ", "Bộ nén MBC", "Giới hạn", "Chuỗi & Kênh"});
             tabs.listener = new SegmentBar.Listener() {
                 @Override
                 public void onSelect(int index) {
@@ -228,22 +299,20 @@ public final class VeloAudioDspSheet {
                 wrap.addView(pages[i]);
             }
             scroll.addView(wrap);
-            int screenH = act.getResources().getDisplayMetrics().heightPixels;
-            int screenW = act.getResources().getDisplayMetrics().widthPixels;
-            boolean landscape = screenW > screenH;
-            // landscape (fullscreen video): the hero drops its stat row and the pages get 42 % of the height
-            int maxScrollH = Math.round(screenH * (landscape ? 0.42f : 0.56f));
+            DisplayMetrics dm = act.getResources().getDisplayMetrics();
+            boolean landscape = dm.widthPixels > dm.heightPixels;
+            int maxScrollH = Math.round(dm.heightPixels * (landscape ? 0.44f : 0.58f));
             root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxScrollH));
 
             buildEqPage(pages[0]);
-            buildBassPage(pages[1]);
-            buildSpacePage(pages[2]);
-            buildTunePage(pages[3]);
+            buildMbcPage(pages[1]);
+            buildLimiterPage(pages[2]);
+            buildPipelinePage(pages[3]);
             refresh();
             sheet.show();
         }
 
-        // ---------------------------------------------------------------- hero
+        // ---------------------------------------------------------------- Hero
 
         View buildHero() {
             LinearLayout hero = new LinearLayout(act);
@@ -256,14 +325,14 @@ public final class VeloAudioDspSheet {
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
             heroOrb = new VeloAssistantFx.Orb(act, VeloAssistantFx.PALETTE_SOUND, false);
-            heroOrb.setContentDescription("Bật hoặc tắt chỉnh âm");
+            heroOrb.setContentDescription("Bật hoặc tắt Âm thanh Velo XEQ");
             heroOrb.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     toggleMaster();
                 }
             });
-            top.addView(heroOrb, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            top.addView(heroOrb, new LinearLayout.LayoutParams(dp(54), dp(54)));
 
             LinearLayout col = new LinearLayout(act);
             col.setOrientation(LinearLayout.VERTICAL);
@@ -275,12 +344,12 @@ public final class VeloAudioDspSheet {
             col.addView(title);
             heroSub = VeloTheme.text(act, "", 12f, fg2(), false);
             heroSub.setSingleLine(true);
-            heroSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            heroSub.setEllipsize(TextUtils.TruncateAt.END);
             col.addView(heroSub);
             top.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             master = new GlowSwitch(act, dark, true);
-            master.setContentDescription("Công tắc chỉnh âm");
+            master.setContentDescription("Công tắc Âm thanh Velo XEQ");
             master.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -294,29 +363,27 @@ public final class VeloAudioDspSheet {
             hs.setHorizontalScrollBarEnabled(false);
             LinearLayout stats = new LinearLayout(act);
             stats.setOrientation(LinearLayout.HORIZONTAL);
-            statPreset = stat();
-            statBass = stat();
-            statSpace = stat();
-            statProfile = stat();
+            statPreset = statChip();
+            statMode = statChip();
+            statPipeline = statChip();
+            statDynamics = statChip();
             stats.addView(statPreset);
-            stats.addView(statBass);
-            stats.addView(statSpace);
-            stats.addView(statProfile);
+            stats.addView(statMode);
+            stats.addView(statPipeline);
+            stats.addView(statDynamics);
             hs.addView(stats);
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             slp.topMargin = dp(10);
             hero.addView(hs, slp);
-            {
-                android.util.DisplayMetrics dm = act.getResources().getDisplayMetrics();
-                if (dm.widthPixels > dm.heightPixels) {
-                    hs.setVisibility(View.GONE);
-                }
+            DisplayMetrics dm = act.getResources().getDisplayMetrics();
+            if (dm.widthPixels > dm.heightPixels) {
+                hs.setVisibility(View.GONE);
             }
             return hero;
         }
 
-        TextView stat() {
+        TextView statChip() {
             TextView t = VeloTheme.text(act, "", 11.5f, fg(), true);
             t.setPadding(dp(10), dp(5), dp(10), dp(5));
             t.setBackground(VeloTheme.rounded(act, dark ? 0x26FFFFFF : 0xB3FFFFFF, 99f, 1,
@@ -332,17 +399,763 @@ public final class VeloAudioDspSheet {
         void toggleMaster() {
             st.enabled = !st.enabled;
             commit(true);
-            Toast.makeText(act, st.enabled ? "Đã bật Âm thanh Velo" : "Đã tắt chỉnh âm", Toast.LENGTH_SHORT).show();
+            Toast.makeText(act, st.enabled ? "Đã bật Âm thanh Velo (XEQ)" : "Đã tắt chỉnh âm XEQ",
+                    Toast.LENGTH_SHORT).show();
         }
 
-        // ---------------------------------------------------------------- pages
+        // ---------------------------------------------------------------- Tab 0: EQ (GEQ + PEQ)
+
+        void buildEqPage(LinearLayout page) {
+            LinearLayout topBar = new LinearLayout(act);
+            topBar.setOrientation(LinearLayout.HORIZONTAL);
+            topBar.setGravity(Gravity.CENTER_VERTICAL);
+            topBar.setPadding(0, dp(2), 0, dp(8));
+
+            chipEqActive = pillChip("EQ Bật", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    st.enabled = true;
+                    st.eqActive = !st.eqActive;
+                    commit(true);
+                }
+            });
+            topBar.addView(chipEqActive, rightMarginWrap(6));
+
+            chipModeGeq = pillChip("GEQ Đồ họa", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    st.enabled = true;
+                    st.eqType = VeloAudioDsp.EQ_TYPE_GEQ;
+                    commit(true);
+                }
+            });
+            topBar.addView(chipModeGeq, rightMarginWrap(6));
+
+            chipModePeq = pillChip("PEQ Tham số", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    st.enabled = true;
+                    st.eqType = VeloAudioDsp.EQ_TYPE_PEQ;
+                    commit(true);
+                }
+            });
+            topBar.addView(chipModePeq, rightMarginWrap(6));
+
+            View spacer = new View(act);
+            topBar.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+            TextView flat = VeloTheme.text(act, "Về 0 dB", 12f, dark ? 0xFF7FF0E6 : 0xFF00897F, true);
+            flat.setPadding(dp(11), dp(6), dp(11), dp(6));
+            flat.setBackground(VeloTheme.ripple(act, dark ? 0x2200D4C8 : 0x1600A89E, 99f, dark));
+            flat.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    st.enabled = true;
+                    if (VeloAudioDsp.EQ_TYPE_PEQ.equals(st.eqType)) {
+                        st.peq.lfGainDb = 0f;
+                        st.peq.lmfGainDb = 0f;
+                        st.peq.hmfGainDb = 0f;
+                        st.peq.hfGainDb = 0f;
+                    } else {
+                        st.preset = "flat";
+                        st.importedName = "";
+                        Arrays.fill(st.gains, 0f);
+                    }
+                    commit(true);
+                }
+            });
+            topBar.addView(flat);
+            page.addView(topBar);
+
+            // --- GEQ sub-container ---
+            geqWrap = new LinearLayout(act);
+            geqWrap.setOrientation(LinearLayout.VERTICAL);
+
+            // 28 Official XEQ Presets carousel
+            heading(geqWrap, "27 Preset chuẩn XEQ", "Vuốt ngang để chọn");
+            HorizontalScrollView hs = new HorizontalScrollView(act);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.setClipToPadding(false);
+            LinearLayout strip = new LinearLayout(act);
+            strip.setOrientation(LinearLayout.HORIZONTAL);
+            strip.setPadding(0, dp(2), 0, dp(6));
+            presetCards = new PresetCard[VeloAudioDsp.PRESET_IDS.length];
+            for (int i = 0; i < presetCards.length; i++) {
+                final String pid = VeloAudioDsp.PRESET_IDS[i];
+                float[] curve10 = "custom".equals(pid)
+                        ? VeloAudioDsp.resampleBands(st.gains, VeloAudioDsp.freqsForBandMode(st.bandMode), VeloAudioDsp.BANDS_10)
+                        : VeloAudioDsp.presetCurve10(pid);
+                PresetCard pc = new PresetCard(act, dark, VeloAudioDsp.PRESET_NAMES[i], VeloAudioDsp.PRESET_TAGS[i], curve10);
+                pc.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.enabled = true;
+                        st.eqActive = true;
+                        st.eqType = VeloAudioDsp.EQ_TYPE_GEQ;
+                        st.preset = pid;
+                        if (!"custom".equals(pid)) {
+                            st.importedName = "";
+                            st.gains = VeloAudioDsp.resampleBands(
+                                    VeloAudioDsp.presetCurve10(pid),
+                                    VeloAudioDsp.BANDS_10,
+                                    VeloAudioDsp.freqsForBandMode(st.bandMode));
+                        }
+                        commit(true);
+                    }
+                });
+                VeloMotion.pressFeedback(pc);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(94), dp(92));
+                lp.rightMargin = dp(8);
+                strip.addView(pc, lp);
+                presetCards[i] = pc;
+            }
+            hs.addView(strip);
+            geqWrap.addView(hs);
+
+            // Band resolution selector (5 / 10 / 13 / 21 bands)
+            LinearLayout bandRow = new LinearLayout(act);
+            bandRow.setOrientation(LinearLayout.HORIZONTAL);
+            bandRow.setGravity(Gravity.CENTER_VERTICAL);
+            bandRow.setPadding(0, dp(4), 0, dp(8));
+            bandRow.addView(VeloTheme.text(act, "Số dải tần", 13.5f, fg(), true),
+                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            for (int i = 0; i < 4; i++) {
+                final int bm = BAND_MODES[i];
+                TextView ch = pillChip(bm + " dải", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.enabled = true;
+                        st.setBandMode(bm);
+                        commit(true);
+                    }
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i < 3) clp.rightMargin = dp(6);
+                bandRow.addView(ch, clp);
+                bandModeChips[i] = ch;
+            }
+            geqWrap.addView(bandRow);
+
+            geqGraph = new XeqGraphView(act, dark);
+            geqGraph.listener = new XeqGraphView.Listener() {
+                @Override
+                public void onBandChanged(int band, float gainDb, boolean finished) {
+                    if (band < 0 || band >= st.gains.length) {
+                        return;
+                    }
+                    st.enabled = true;
+                    st.eqActive = true;
+                    st.preset = "custom";
+                    st.gains[band] = VeloAudioDsp.clampGain(gainDb, st.gainRangeDb());
+                    commit(finished);
+                }
+            };
+            geqWrap.addView(geqGraph, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(238)));
+            TextView legend = VeloTheme.text(act,
+                    "Đường sáng: mức dải EQ của bạn  \u2022  Nét đứt: đáp tuyến thực tế sau Dry Mix",
+                    11f, fg2(), false);
+            legend.setPadding(dp(4), dp(8), dp(4), dp(4));
+            geqWrap.addView(legend);
+            page.addView(geqWrap);
+
+            // --- PEQ sub-container (4-band RBJ Biquad -> 35-band PEQ_35) ---
+            peqWrap = new LinearLayout(act);
+            peqWrap.setOrientation(LinearLayout.VERTICAL);
+            heading(peqWrap, "Đáp tuyến PEQ 4 tầng \u2192 35 dải", "Kéo điểm theo Tần số & dB");
+            peqCurve = new XeqPeqCurveView(act, dark);
+            peqCurve.listener = new XeqPeqCurveView.Listener() {
+                @Override
+                public void onNodeDragged(int bandIdx, float freqHz, float gainDb, boolean finished) {
+                    selectedPeqBand = bandIdx;
+                    st.enabled = true;
+                    st.eqActive = true;
+                    st.peq.setBandFreqGain(bandIdx, freqHz, gainDb, st.gainRangeDb());
+                    commit(finished);
+                }
+
+                @Override
+                public void onNodeSelected(int bandIdx) {
+                    selectedPeqBand = bandIdx;
+                    refresh();
+                }
+            };
+            peqWrap.addView(peqCurve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(216)));
+
+            LinearLayout peqTabs = new LinearLayout(act);
+            peqTabs.setOrientation(LinearLayout.HORIZONTAL);
+            peqTabs.setPadding(0, dp(10), 0, dp(8));
+            String[] pNames = {"LF Trầm", "LMF Trung trầm", "HMF Trung cao", "HF Cao"};
+            for (int i = 0; i < 4; i++) {
+                final int idx = i;
+                TextView ch = pillChip(pNames[i], new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        selectedPeqBand = idx;
+                        refresh();
+                    }
+                });
+                ch.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 3) lp.rightMargin = dp(6);
+                peqTabs.addView(ch, lp);
+                peqBandChips[i] = ch;
+            }
+            peqWrap.addView(peqTabs);
+
+            // PEQ Frequency slider (log-mapped 0..200)
+            LinearLayout fc = sliderCard(peqWrap, "Tần số cắt / tâm (Hz)", "31 Hz", "141 Hz");
+            peqFreqVal = (TextView) fc.getTag();
+            LinearLayout fcCap = (LinearLayout) fc.getChildAt(1);
+            peqFreqMin = (TextView) fcCap.getChildAt(0);
+            peqFreqMax = (TextView) fcCap.getChildAt(1);
+            peqFreqSlider = new Slider(act, dark, 200, false);
+            peqFreqSlider.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    float lo = VeloAudioDsp.PEQ_FREQ_BOUNDS[selectedPeqBand][0];
+                    float hi = VeloAudioDsp.PEQ_FREQ_BOUNDS[selectedPeqBand][1];
+                    float hz = (float) (lo * Math.pow(hi / lo, v / 200.0d));
+                    st.peq.setBandFreqGain(selectedPeqBand, hz, st.peq.bandGain(selectedPeqBand), st.gainRangeDb());
+                    commit(finished);
+                }
+            };
+            fc.addView(peqFreqSlider, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            // PEQ Gain slider (0..200 bipolar -> -range..+range in 0.1 dB)
+            LinearLayout gc = sliderCard(peqWrap, "Độ lợi tầng (Gain)", "-10 dB", "+10 dB");
+            peqGainVal = (TextView) gc.getTag();
+            LinearLayout gcCap = (LinearLayout) gc.getChildAt(1);
+            peqGainMin = (TextView) gcCap.getChildAt(0);
+            peqGainMax = (TextView) gcCap.getChildAt(1);
+            peqGainSlider = new Slider(act, dark, 200, true);
+            peqGainSlider.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    float range = st.gainRangeDb();
+                    float db = ((v / 200.0f) * 2.0f - 1.0f) * range;
+                    st.peq.setBandFreqGain(selectedPeqBand, st.peq.bandFreq(selectedPeqBand), db, range);
+                    commit(finished);
+                }
+            };
+            gc.addView(peqGainSlider, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            // PEQ Q slider (only for LMF 0.4..2.0 & HMF 0.4..4.0)
+            peqQCard = sliderCard(peqWrap, "Độ rộng băng tần (Q)", "0.40 (Rộng)", "2.00 (Hẹp)");
+            peqQVal = (TextView) peqQCard.getTag();
+            LinearLayout qcCap = (LinearLayout) peqQCard.getChildAt(1);
+            peqQMax = (TextView) qcCap.getChildAt(1);
+            peqQSlider = new Slider(act, dark, 180, false);
+            peqQSlider.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    float qMax = selectedPeqBand == 2 ? 4.0f : 2.0f;
+                    float q = 0.4f + (qMax - 0.4f) * (v / 180.0f);
+                    q = Math.round(q * 20f) / 20f;
+                    if (selectedPeqBand == 1) {
+                        st.peq.lmfQ = q;
+                    } else if (selectedPeqBand == 2) {
+                        st.peq.hmfQ = q;
+                    }
+                    commit(finished);
+                }
+            };
+            peqQCard.addView(peqQSlider, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+            page.addView(peqWrap);
+        }
+
+        // ---------------------------------------------------------------- Tab 1: 3-Band MBC
+
+        void buildMbcPage(LinearLayout page) {
+            tMbcMaster = new Tile(act, dark, VeloIcons.EQ,
+                    "Bộ nén đa dải MBC (3 tầng)",
+                    "Nén động độc lập Trầm / Trung / Cao chuẩn XEQ (-14 dB \u2022 8:1)");
+            page.addView(tMbcMaster, marginBottom(8));
+            bindTile(tMbcMaster, new Runnable() {
+                @Override
+                public void run() {
+                    st.mbcEnabled = !st.mbcEnabled;
+                }
+            });
+
+            heading(page, "Cấu hình MBC nhanh", null);
+            HorizontalScrollView hs = new HorizontalScrollView(act);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout profRow = new LinearLayout(act);
+            profRow.setOrientation(LinearLayout.HORIZONTAL);
+            final String[] pIds = {"default", "fast_loud", "bass", "vocal"};
+            String[] pLabels = {"Mặc định XEQ", "Nhanh & To", "Đầm Bass", "Rõ Vocal"};
+            for (int i = 0; i < 4; i++) {
+                final String pid = pIds[i];
+                final String plb = pLabels[i];
+                TextView ch = pillChip(plb, new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.enabled = true;
+                        VeloAudioDsp.applyMbcProfile(st, pid);
+                        commit(true);
+                        Toast.makeText(act, "Đã nạp MBC: " + plb, Toast.LENGTH_SHORT).show();
+                    }
+                });
+                profRow.addView(ch, rightMarginWrap(6));
+                mbcProfileChips[i] = ch;
+            }
+            hs.addView(profRow);
+            page.addView(hs, marginBottom(8));
+
+            // Crossovers: Xover 0 (60..1200 Hz, step 10 -> 114 steps) & Xover 1 (1200..6000 Hz, step 50 -> 96 steps)
+            LinearLayout x0c = sliderCard(page, "Phân tần Trầm / Trung (Xover 1)", "60 Hz", "1200 Hz");
+            mbcXover0Val = (TextView) x0c.getTag();
+            mbcXover0 = new Slider(act, dark, 114, false);
+            mbcXover0.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[0].cutoffHz = 60f + v * 10f;
+                    if (st.mbcBands[1].cutoffHz <= st.mbcBands[0].cutoffHz) {
+                        st.mbcBands[1].cutoffHz = Math.min(6000f, st.mbcBands[0].cutoffHz + 50f);
+                    }
+                    commit(finished);
+                }
+            };
+            x0c.addView(mbcXover0, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout x1c = sliderCard(page, "Phân tần Trung / Cao (Xover 2)", "1.20 kHz", "6.00 kHz");
+            mbcXover1Val = (TextView) x1c.getTag();
+            mbcXover1 = new Slider(act, dark, 96, false);
+            mbcXover1.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[1].cutoffHz = Math.max(st.mbcBands[0].cutoffHz + 10f, 1200f + v * 50f);
+                    commit(finished);
+                }
+            };
+            x1c.addView(mbcXover1, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            heading(page, "Thông số từng tầng MBC", null);
+            LinearLayout bRow = new LinearLayout(act);
+            bRow.setOrientation(LinearLayout.HORIZONTAL);
+            bRow.setGravity(Gravity.CENTER_VERTICAL);
+            String[] bLabels = {"Trầm (Low)", "Trung (Mid)", "Cao (High)"};
+            for (int i = 0; i < 3; i++) {
+                final int bi = i;
+                TextView ch = pillChip(bLabels[i], new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        selectedMbcBand = bi;
+                        refresh();
+                    }
+                });
+                ch.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.rightMargin = dp(6);
+                bRow.addView(ch, lp);
+                mbcBandTabs[i] = ch;
+            }
+            mbcBandActiveChip = pillChip("Đang bật", new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    st.enabled = true;
+                    VeloAudioDsp.MbcBand b = st.mbcBands[selectedMbcBand];
+                    b.active = !b.active;
+                    commit(true);
+                }
+            });
+            bRow.addView(mbcBandActiveChip);
+            page.addView(bRow, marginBottom(8));
+
+            LinearLayout tc = sliderCard(page, "Ngưỡng nén (Threshold)", "-20 dB", "0 dB");
+            mbcThreshVal = (TextView) tc.getTag();
+            mbcThresh = new Slider(act, dark, 20, false);
+            mbcThresh.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[selectedMbcBand].thresholdDb = -20f + v;
+                    commit(finished);
+                }
+            };
+            tc.addView(mbcThresh, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout rc = sliderCard(page, "Tỷ lệ nén (Ratio)", "1:1", "20:1");
+            mbcRatioVal = (TextView) rc.getTag();
+            mbcRatio = new Slider(act, dark, 19, false);
+            mbcRatio.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[selectedMbcBand].ratio = 1f + v;
+                    commit(finished);
+                }
+            };
+            rc.addView(mbcRatio, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout ac = sliderCard(page, "Tốc độ bắt (Attack)", "1 ms", "200 ms");
+            mbcAttackVal = (TextView) ac.getTag();
+            mbcAttack = new Slider(act, dark, 199, false);
+            mbcAttack.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[selectedMbcBand].attackMs = 1f + v;
+                    commit(finished);
+                }
+            };
+            ac.addView(mbcAttack, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout rlc = sliderCard(page, "Tốc độ nhả (Release)", "10 ms", "1000 ms");
+            mbcReleaseVal = (TextView) rlc.getTag();
+            mbcRelease = new Slider(act, dark, 99, false);
+            mbcRelease.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[selectedMbcBand].releaseMs = 10f + v * 10f;
+                    commit(finished);
+                }
+            };
+            rlc.addView(mbcRelease, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout igc = sliderCard(page, "Tiền khuếch đại tầng (In Gain)", "-10 dB", "+10 dB");
+            mbcPreGainVal = (TextView) igc.getTag();
+            mbcPreGain = new Slider(act, dark, 40, true);
+            mbcPreGain.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[selectedMbcBand].preGainDb = (v - 20) * 0.5f;
+                    commit(finished);
+                }
+            };
+            igc.addView(mbcPreGain, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout ogc = sliderCard(page, "Bù đầu ra tầng (Out Gain)", "-10 dB", "+10 dB");
+            mbcPostGainVal = (TextView) ogc.getTag();
+            mbcPostGain = new Slider(act, dark, 40, true);
+            mbcPostGain.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.mbcBands[selectedMbcBand].postGainDb = (v - 20) * 0.5f;
+                    commit(finished);
+                }
+            };
+            ogc.addView(mbcPostGain, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+        }
+
+        // ---------------------------------------------------------------- Tab 2: Master Limiter
+
+        void buildLimiterPage(LinearLayout page) {
+            tLimiterMaster = new Tile(act, dark, VeloIcons.SHIELD,
+                    "Bộ giới hạn đỉnh (Master Limiter)",
+                    "Giữ âm lượng sạch, không méo vỡ tiếng khi cộng hưởng EQ + MBC");
+            page.addView(tLimiterMaster, marginBottom(8));
+            bindTile(tLimiterMaster, new Runnable() {
+                @Override
+                public void run() {
+                    st.limiterEnabled = !st.limiterEnabled;
+                }
+            });
+
+            LinearLayout tc = sliderCard(page, "Ngưỡng giới hạn (Threshold)", "-30 dB", "0 dB");
+            limThreshVal = (TextView) tc.getTag();
+            limThresh = new Slider(act, dark, 30, false);
+            limThresh.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.limThresholdDb = -30f + v;
+                    commit(finished);
+                }
+            };
+            tc.addView(limThresh, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout pgc = sliderCard(page, "Hậu khuếch đại (Post-Gain)", "0.0 dB", "+10.0 dB");
+            limPostGainVal = (TextView) pgc.getTag();
+            limPostGain = new Slider(act, dark, 20, false);
+            limPostGain.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.limPostGainDb = v * 0.5f;
+                    commit(finished);
+                }
+            };
+            pgc.addView(limPostGain, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout rc = sliderCard(page, "Tỷ lệ giới hạn (Ratio)", "1:1", "10:1");
+            limRatioVal = (TextView) rc.getTag();
+            limRatio = new Slider(act, dark, 9, false);
+            limRatio.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.limRatio = 1f + v;
+                    commit(finished);
+                }
+            };
+            rc.addView(limRatio, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout ac = sliderCard(page, "Tốc độ bắt đỉnh (Attack)", "1 ms", "100 ms");
+            limAttackVal = (TextView) ac.getTag();
+            limAttack = new Slider(act, dark, 99, false);
+            limAttack.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.limAttackMs = 1f + v;
+                    commit(finished);
+                }
+            };
+            ac.addView(limAttack, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout rlc = sliderCard(page, "Tốc độ nhả đỉnh (Release)", "10 ms", "1000 ms");
+            limReleaseVal = (TextView) rlc.getTag();
+            limRelease = new Slider(act, dark, 99, false);
+            limRelease.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.limReleaseMs = 10f + v * 10f;
+                    commit(finished);
+                }
+            };
+            rlc.addView(limRelease, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            TextView resetLim = actionBtn("Về mặc định Limiter XEQ (-4 dB \u2022 3:1 \u2022 30/300 ms)", false,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            st.enabled = true;
+                            st.limiterEnabled = true;
+                            st.limThresholdDb = -4f;
+                            st.limPostGainDb = 0f;
+                            st.limRatio = 3f;
+                            st.limAttackMs = 30f;
+                            st.limReleaseMs = 300f;
+                            commit(true);
+                        }
+                    });
+            page.addView(resetLim, marginBottom(4));
+        }
+
+        // ---------------------------------------------------------------- Tab 3: Pipeline & Channels
+
+        void buildPipelinePage(LinearLayout page) {
+            heading(page, "Chuỗi xử lý âm thanh XEQ", null);
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            final String[] modes = {
+                    VeloAudioDsp.PIPELINE_STANDARD,
+                    VeloAudioDsp.PIPELINE_PRE_ONLY,
+                    VeloAudioDsp.PIPELINE_POST_ONLY
+            };
+            String[][] cards = {
+                    {VeloIcons.SPARK, "Tối đa", "2x Pre+Post"},
+                    {VeloIcons.SPEED, "Kiểm soát", "Pre \u2192 MBC"},
+                    {VeloIcons.VOLUME, "Trong trẻo", "MBC \u2192 Post"}
+            };
+            for (int i = 0; i < 3; i++) {
+                final String pm = modes[i];
+                pipelineCards[i] = new ModeCard(act, dark, cards[i][0], cards[i][1], cards[i][2]);
+                pipelineCards[i].setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.enabled = true;
+                        st.pipelineMode = pm;
+                        commit(true);
+                    }
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 2) lp.rightMargin = dp(8);
+                row.addView(pipelineCards[i], lp);
+            }
+            page.addView(row, marginBottom(8));
+
+            tExtendedDyn = new Tile(act, dark, VeloIcons.ASPECT,
+                    "Biên độ mở rộng (\u00B110 dB)",
+                    "Bật để mở hết biên độ 26 preset XEQ; tắt để chỉnh mịn \u00B15 dB");
+            page.addView(tExtendedDyn, marginBottom(8));
+            bindTile(tExtendedDyn, new Runnable() {
+                @Override
+                public void run() {
+                    st.extendedDynamic = !st.extendedDynamic;
+                }
+            });
+
+            LinearLayout igc = sliderCard(page, "Khuếch đại đầu vào (In Gain)", "-10 dB", "+10 dB");
+            inGainVal = (TextView) igc.getTag();
+            inGainSlider = new Slider(act, dark, 40, true);
+            inGainSlider.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.inputGainDb = (v - 20) * 0.5f;
+                    commit(finished);
+                }
+            };
+            igc.addView(inGainSlider, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout dmc = sliderCard(page, "Pha trộn âm gốc (Dry Mix)", "0% (Đầy EQ)", "100% (Phẳng)");
+            dryMixVal = (TextView) dmc.getTag();
+            dryMixSlider = new Slider(act, dark, 20, false);
+            dryMixSlider.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.dryMixPct = v * 5f;
+                    commit(finished);
+                }
+            };
+            dmc.addView(dryMixSlider, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            LinearLayout bc = sliderCard(page, "Cân bằng kênh Trái / Phải (Balance)", "L 100", "R 100");
+            balanceVal = (TextView) bc.getTag();
+            balanceSlider = new Slider(act, dark, 40, true);
+            balanceSlider.listener = new Slider.Listener() {
+                @Override
+                public void onValue(int v, boolean finished) {
+                    if (syncing) return;
+                    st.enabled = true;
+                    st.balancePct = (v - 20) * 5f;
+                    commit(finished);
+                }
+            };
+            bc.addView(balanceSlider, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+
+            heading(page, "Kích thước bộ đệm khung DSP", null);
+            LinearLayout bufRow = new LinearLayout(act);
+            bufRow.setOrientation(LinearLayout.HORIZONTAL);
+            String[] bufLabels = {"Tự động", "2048 mẫu", "4096 mẫu", "8192 mẫu"};
+            for (int i = 0; i < 4; i++) {
+                final int bf = BUFFER_VALUES[i];
+                TextView ch = pillChip(bufLabels[i], new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        st.enabled = true;
+                        st.bufferFrames = bf;
+                        commit(true);
+                    }
+                });
+                ch.setGravity(Gravity.CENTER);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 3) lp.rightMargin = dp(6);
+                bufRow.addView(ch, lp);
+                bufferChips[i] = ch;
+            }
+            page.addView(bufRow, marginBottom(10));
+
+            TextView importBtn = actionBtn("Dán Preset XEQ từ bộ nhớ tạm (.xeq.json / .cjson)", false,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            importFromClipboard();
+                        }
+                    });
+            page.addView(importBtn, marginBottom(8));
+
+            TextView resetAll = actionBtn("Khôi phục mặc định XEQ", true, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean wasOn = st.enabled;
+                    st = VeloAudioDsp.State.defaults();
+                    st.enabled = wasOn;
+                    commit(true);
+                    Toast.makeText(act, "Đã khôi phục mặc định XEQ (Vpower)", Toast.LENGTH_SHORT).show();
+                }
+            });
+            page.addView(resetAll, marginBottom(4));
+        }
+
+        void importFromClipboard() {
+            ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData clip = cm != null ? cm.getPrimaryClip() : null;
+            CharSequence text = (clip != null && clip.getItemCount() > 0)
+                    ? clip.getItemAt(0).coerceToText(act) : null;
+            VeloAudioDsp.State imported = text != null
+                    ? VeloAudioDsp.importXeqPresetPayload(text.toString(), st) : null;
+            if (imported == null) {
+                Toast.makeText(act, "Không tìm thấy preset XEQ hợp lệ trong bộ nhớ tạm", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            st = imported;
+            commit(true);
+            String label = !st.importedName.isEmpty() ? st.importedName : "Tùy chỉnh";
+            Toast.makeText(act, "Đã nhập preset XEQ: " + label, Toast.LENGTH_SHORT).show();
+        }
+
+        // ---------------------------------------------------------------- UI Building Helpers
+
+        TextView pillChip(String text, View.OnClickListener click) {
+            TextView t = VeloTheme.text(act, text, 12f, fg(), true);
+            t.setSingleLine(true);
+            t.setPadding(dp(11), dp(6), dp(11), dp(6));
+            t.setOnClickListener(click);
+            VeloMotion.pressFeedback(t);
+            styleChip(t, false);
+            return t;
+        }
+
+        void styleChip(TextView chip, boolean selected) {
+            if (selected) {
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{COL_VIOLET, COL_TEAL});
+                g.setCornerRadius(dp(99));
+                chip.setBackground(g);
+                chip.setTextColor(0xFFFFFFFF);
+            } else {
+                chip.setBackground(VeloTheme.rounded(act, dark ? 0xFF1D2030 : 0xFFECEFF7, 99f, 1,
+                        dark ? 0x1FFFFFFF : 0x14000000));
+                chip.setTextColor(fg());
+            }
+        }
+
+        TextView actionBtn(String label, boolean danger, View.OnClickListener click) {
+            int col = danger ? COL_RED : (dark ? 0xFF7FF0E6 : 0xFF00897F);
+            int bg = danger ? (dark ? 0x1FFF6B81 : 0x12FF4D6A) : (dark ? 0x2200D4C8 : 0x1400A89E);
+            TextView btn = VeloTheme.text(act, label, 13f, col, true);
+            btn.setGravity(Gravity.CENTER);
+            btn.setPadding(dp(12), dp(11), dp(12), dp(11));
+            btn.setBackground(VeloTheme.ripple(act, bg, 16f, dark));
+            btn.setOnClickListener(click);
+            return btn;
+        }
+
+        LinearLayout.LayoutParams rightMarginWrap(int dpv) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = dp(dpv);
+            return lp;
+        }
 
         TextView heading(LinearLayout page, String title, String hint) {
             LinearLayout row = new LinearLayout(act);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(2), dp(8), dp(2), dp(8));
-            row.addView(VeloTheme.text(act, title, 14f, fg(), true),
+            row.setPadding(dp(2), dp(6), dp(2), dp(6));
+            row.addView(VeloTheme.text(act, title, 13.5f, fg(), true),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             TextView h = null;
             if (hint != null) {
@@ -353,305 +1166,7 @@ public final class VeloAudioDspSheet {
             return h;
         }
 
-        void buildEqPage(LinearLayout page) {
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(2), dp(2), dp(2), dp(8));
-            row.addView(VeloTheme.text(act, "Chế độ âm thanh", 14f, fg(), true),
-                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView flat = VeloTheme.text(act, "Về 0 dB", 12f, dark ? 0xFF7FF0E6 : 0xFF00897F, true);
-            flat.setPadding(dp(12), dp(5), dp(12), dp(5));
-            flat.setBackground(VeloTheme.ripple(act, dark ? 0x2200D4C8 : 0x1600A89E, 99f, dark));
-            flat.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    st.enabled = true;
-                    st.preset = "custom";
-                    Arrays.fill(st.customGains, 0f);
-                    commit(true);
-                }
-            });
-            row.addView(flat);
-            page.addView(row);
-
-            HorizontalScrollView hs = new HorizontalScrollView(act);
-            hs.setHorizontalScrollBarEnabled(false);
-            hs.setClipToPadding(false);
-            LinearLayout strip = new LinearLayout(act);
-            strip.setOrientation(LinearLayout.HORIZONTAL);
-            strip.setPadding(0, dp(2), 0, dp(4));
-            String prof = VeloAudioDsp.resolveProfile(st, detectedProfile);
-            presetCards = new PresetCard[VeloAudioDsp.PRESET_IDS.length];
-            for (int i = 0; i < presetCards.length; i++) {
-                final String pid = VeloAudioDsp.PRESET_IDS[i];
-                PresetCard pc = new PresetCard(act, dark, VeloAudioDsp.PRESET_NAMES[i], VeloAudioDsp.PRESET_TAGS[i],
-                        "custom".equals(pid) ? st.customGains : VeloAudioDsp.presetCurve(prof, pid), i);
-                pc.setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        st.enabled = true;
-                        st.preset = pid;
-                        if (!"custom".equals(pid)) {
-                            st.customGains = VeloAudioDsp.presetCurve(VeloAudioDsp.resolveProfile(st, detectedProfile), pid);
-                        }
-                        commit(true);
-                    }
-                });
-                VeloMotion.pressFeedback(pc);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(92), dp(96));
-                lp.rightMargin = dp(8);
-                strip.addView(pc, lp);
-                presetCards[i] = pc;
-            }
-            hs.addView(strip);
-            page.addView(hs);
-
-            heading(page, "Bộ cân bằng 10 dải", "Kéo các điểm sáng");
-            eq = new AuroraEq(act, dark);
-            eq.listener = new AuroraEq.Listener() {
-                @Override
-                public void onBandChanged(int band, float gainDb, boolean finished) {
-                    if (!"custom".equals(st.preset)) {
-                        st.customGains = VeloAudioDsp.baseCurve(st, detectedProfile);
-                        st.preset = "custom";
-                    }
-                    st.enabled = true;
-                    st.customGains[band] = VeloAudioDsp.clampGain(gainDb);
-                    commit(finished);
-                }
-            };
-            page.addView(eq, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(236)));
-            TextView legend = VeloTheme.text(act, "Đường sáng: bộ cân bằng của bạn  •  Nét đứt: âm thanh thực tế sau Engine",
-                    11f, fg2(), false);
-            legend.setPadding(dp(4), dp(8), dp(4), dp(4));
-            page.addView(legend);
-        }
-
-        void buildBassPage(LinearLayout page) {
-            LinearLayout meter = new LinearLayout(act);
-            meter.setOrientation(LinearLayout.HORIZONTAL);
-            meter.setGravity(Gravity.CENTER_VERTICAL);
-            meter.setPadding(dp(14), dp(12), dp(14), dp(12));
-            meter.setBackground(cardBg(false));
-            LinearLayout mc = new LinearLayout(act);
-            mc.setOrientation(LinearLayout.VERTICAL);
-            mc.addView(VeloTheme.text(act, "Độ đậm dải trầm", 12.5f, fg2(), true));
-            mc.addView(VeloTheme.text(act, "Trung bình 20 – 250 Hz sau Engine", 11f, fg2(), false));
-            meter.addView(mc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            bassBig = VeloTheme.text(act, "", 26f, fg(), true);
-            bassBig.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            bassBig.setFontFeatureSettings("tnum");
-            VeloAssistantFx.gradientText(bassBig, new int[]{COL_VIOLET, COL_BLUE, COL_TEAL});
-            meter.addView(bassBig);
-            page.addView(meter, marginBottom(10));
-
-            heading(page, "Engine âm trầm", null);
-            tBassEnh = new Tile(act, dark, VeloIcons.VOLUME, "Tăng âm trầm", "Đậm, dứt khoát (+4 dB)");
-            tDynBass = new Tile(act, dark, VeloIcons.EQ, "Âm trầm ảo", "Nén động < 120 Hz, rõ cả khi mở nhỏ");
-            tAdapt = new Tile(act, dark, VeloIcons.SPEED, "Thích ứng âm lượng", "Tự bù bass khi nhỏ, gọn khi lớn");
-            tSub = new Tile(act, dark, VeloIcons.TARGET, "Xung kích siêu trầm", "Hạ sâu 20–45 Hz kiểu rạp phim");
-            tWoofer = new Tile(act, dark, VeloIcons.POWER, "Chế độ loa sub (Max)",
-                    "Đường cong V cực đại, liên động âm trầm ảo và siêu trầm");
-            grid(page, tBassEnh, tDynBass);
-            grid(page, tAdapt, tSub);
-            page.addView(tWoofer, marginBottom(8));
-            bindTile(tBassEnh, new Runnable() {
-                @Override
-                public void run() {
-                    st.bassEnh = !st.bassEnh;
-                }
-            });
-            bindTile(tDynBass, new Runnable() {
-                @Override
-                public void run() {
-                    st.dynBass = !st.dynBass;
-                }
-            });
-            bindTile(tAdapt, new Runnable() {
-                @Override
-                public void run() {
-                    st.adaptBass = !st.adaptBass;
-                }
-            });
-            bindTile(tSub, new Runnable() {
-                @Override
-                public void run() {
-                    st.subImpact = !st.subImpact;
-                }
-            });
-            bindTile(tWoofer, new Runnable() {
-                @Override
-                public void run() {
-                    st.setWoofer(!st.woofer);
-                }
-            });
-
-            LinearLayout pc = sliderCard(page, "Tốc độ xung kích trầm", "Mềm", "Dứt khoát");
-            punchVal = (TextView) pc.getTag();
-            punch = new Slider(act, dark, 20, false);
-            punch.listener = new Slider.Listener() {
-                @Override
-                public void onValue(int v, boolean finished) {
-                    st.punch = v * 5;
-                    commit(finished);
-                }
-            };
-            pc.addView(punch, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
-        }
-
-        void buildSpacePage(LinearLayout page) {
-            tSurround = new Tile(act, dark, VeloIcons.GLOBE, "Hiệu ứng vòm 3D",
-                    "Mở rộng âm trường khi xem video, nghe nhạc");
-            page.addView(tSurround, marginBottom(8));
-            bindTile(tSurround, new Runnable() {
-                @Override
-                public void run() {
-                    st.surroundOn = !st.surroundOn;
-                }
-            });
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            String[][] m = {{VeloIcons.VOLUME, "Rộng", "Nhạc"}, {VeloIcons.VIDEO, "Phim", "Điện ảnh"},
-                    {VeloIcons.MIC, "Gần", "Giọng hát"}};
-            for (int i = 0; i < 3; i++) {
-                final String mode = VeloAudioDsp.SURROUND_MODES[i];
-                modes[i] = new ModeCard(act, dark, m[i][0], m[i][1], m[i][2]);
-                modes[i].setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        st.enabled = true;
-                        st.surroundOn = true;
-                        st.surroundMode = mode;
-                        commit(true);
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (i < 2) {
-                    lp.rightMargin = dp(8);
-                }
-                row.addView(modes[i], lp);
-            }
-            page.addView(row, marginBottom(8));
-
-            LinearLayout sc = sliderCard(page, "Cường độ vòm", "Nhẹ", "Bao trùm");
-            surroundVal = (TextView) sc.getTag();
-            surroundAmt = new Slider(act, dark, 20, false);
-            surroundAmt.listener = new Slider.Listener() {
-                @Override
-                public void onValue(int v, boolean finished) {
-                    st.enabled = true;
-                    st.surroundOn = v > 0;
-                    st.surroundAmt = v * 5;
-                    commit(finished);
-                }
-            };
-            sc.addView(surroundAmt, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
-
-            heading(page, "Chi tiết không gian & giọng hát", null);
-            tAir = new Tile(act, dark, VeloIcons.SUN, "Không khí tần cao", "Harmonic 8–16 kHz thoáng đãng");
-            tVocal = new Tile(act, dark, VeloIcons.MIC, "Rõ giọng & lời thoại", "Sáng dải 500 Hz – 2 kHz");
-            tWide = new Tile(act, dark, VeloIcons.ASPECT, "Âm trường rộng", "Tách bạch nhạc cụ hai bên");
-            tLoud = new Tile(act, dark, VeloIcons.MOON, "Bù ban đêm", "Đủ chi tiết khi nghe nhỏ lúc khuya");
-            grid(page, tAir, tVocal);
-            grid(page, tWide, tLoud);
-            bindTile(tAir, new Runnable() {
-                @Override
-                public void run() {
-                    st.air = !st.air;
-                }
-            });
-            bindTile(tVocal, new Runnable() {
-                @Override
-                public void run() {
-                    st.vocalClarity = !st.vocalClarity;
-                }
-            });
-            bindTile(tWide, new Runnable() {
-                @Override
-                public void run() {
-                    st.wideStage = !st.wideStage;
-                }
-            });
-            bindTile(tLoud, new Runnable() {
-                @Override
-                public void run() {
-                    st.loudnessComp = !st.loudnessComp;
-                }
-            });
-        }
-
-        void buildTunePage(LinearLayout page) {
-            heading(page, "Hồ sơ loa", "Máy: " + detectedProfile.toUpperCase(Locale.ROOT));
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            final String[] ids = {VeloAudioDsp.PROFILE_AUTO, VeloAudioDsp.PROFILE_K90PM, VeloAudioDsp.PROFILE_K100PM};
-            String[][] labels = {{VeloIcons.SPARK, "Tự động", "Theo máy"}, {VeloIcons.VOLUME, "K90 ProMax", "2 màng loa"},
-                    {VeloIcons.EQ, "K100 ProMax", "3 màng loa"}};
-            for (int i = 0; i < 3; i++) {
-                final String pf = ids[i];
-                profiles[i] = new ModeCard(act, dark, labels[i][0], labels[i][1], labels[i][2]);
-                profiles[i].setOnClickListener(new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        st.profile = pf;
-                        if (!"custom".equals(st.preset)) {
-                            st.customGains = VeloAudioDsp.presetCurve(VeloAudioDsp.resolveProfile(st, detectedProfile),
-                                    st.preset);
-                        }
-                        rebuildPresetCurves();
-                        commit(true);
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (i < 2) {
-                    lp.rightMargin = dp(8);
-                }
-                row.addView(profiles[i], lp);
-            }
-            page.addView(row, marginBottom(10));
-
-            LinearLayout pc = sliderCard(page, "Khuếch đại đầu vào (Pre-gain)", "-6 dB", "+6 dB");
-            preampVal = (TextView) pc.getTag();
-            preamp = new Slider(act, dark, 24, true);
-            preamp.listener = new Slider.Listener() {
-                @Override
-                public void onValue(int v, boolean finished) {
-                    st.preamp = (v * 0.5f) - 6.0f;
-                    commit(finished);
-                }
-            };
-            pc.addView(preamp, 1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
-
-            TextView reset = VeloTheme.text(act, "Khôi phục mặc định", 13.5f, COL_RED, true);
-            reset.setGravity(Gravity.CENTER);
-            reset.setPadding(dp(12), dp(12), dp(12), dp(12));
-            reset.setBackground(VeloTheme.ripple(act, dark ? 0x1FFF6B81 : 0x12FF4D6A, 16f, dark));
-            reset.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    boolean wasOn = st.enabled;
-                    st = VeloAudioDsp.State.defaults(detectedProfile);
-                    st.enabled = wasOn;
-                    rebuildPresetCurves();
-                    commit(true);
-                    Toast.makeText(act, "Đã khôi phục mặc định", Toast.LENGTH_SHORT).show();
-                }
-            });
-            LinearLayout.LayoutParams rlp = marginBottom(4);
-            rlp.topMargin = dp(6);
-            page.addView(reset, rlp);
-        }
-
-        void rebuildPresetCurves() {
-            String prof = VeloAudioDsp.resolveProfile(st, detectedProfile);
-            for (int i = 0; i < presetCards.length; i++) {
-                String pid = VeloAudioDsp.PRESET_IDS[i];
-                presetCards[i].setCurve("custom".equals(pid) ? st.customGains : VeloAudioDsp.presetCurve(prof, pid));
-            }
-        }
-
-        android.graphics.drawable.Drawable cardBg(boolean on) {
+        android.graphics.drawable.Drawable cardBg() {
             return VeloTheme.rounded(act, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1, dark ? 0x1AFFFFFF : 0x12000000);
         }
 
@@ -660,16 +1175,6 @@ public final class VeloAudioDspSheet {
                     ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = dp(dpv);
             return lp;
-        }
-
-        void grid(LinearLayout page, View a, View b) {
-            LinearLayout row = new LinearLayout(act);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-            la.rightMargin = dp(8);
-            row.addView(a, la);
-            row.addView(b, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-            page.addView(row, marginBottom(8));
         }
 
         void bindTile(Tile t, final Runnable flip) {
@@ -684,18 +1189,17 @@ public final class VeloAudioDspSheet {
             VeloMotion.pressFeedback(t);
         }
 
-        /** Card with a header (label + value) and a min/max caption row; the slider goes at index 1. */
         LinearLayout sliderCard(LinearLayout page, String label, String min, String max) {
             LinearLayout card = new LinearLayout(act);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(14), dp(10), dp(14), dp(8));
-            card.setBackground(cardBg(false));
+            card.setBackground(cardBg());
             LinearLayout top = new LinearLayout(act);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(VeloTheme.text(act, label, 13.5f, fg(), true),
+            top.addView(VeloTheme.text(act, label, 13f, fg(), true),
                     new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView val = VeloTheme.text(act, "", 13f, dark ? 0xFF7FF0E6 : 0xFF00897F, true);
+            TextView val = VeloTheme.text(act, "", 12.5f, dark ? 0xFF7FF0E6 : 0xFF00897F, true);
             val.setFontFeatureSettings("tnum");
             top.addView(val);
             card.addView(top);
@@ -710,76 +1214,199 @@ public final class VeloAudioDspSheet {
             return card;
         }
 
-        // ---------------------------------------------------------------- state → views
+        // ---------------------------------------------------------------- State -> Views
 
         void refresh() {
             syncing = true;
-            String prof = VeloAudioDsp.resolveProfile(st, detectedProfile);
-            float[] base = VeloAudioDsp.baseCurve(st, detectedProfile);
-            float[] fin = VeloAudioDsp.calcFinalGains(st, detectedProfile, 0f);
-            float bass = VeloAudioDsp.averageBassDb(fin);
+            boolean isPeq = VeloAudioDsp.EQ_TYPE_PEQ.equals(st.eqType);
+            float rangeDb = st.gainRangeDb();
 
             heroOrb.setState(st.enabled ? VeloAssistantFx.Orb.SPEAK : VeloAssistantFx.Orb.OFF);
             master.setChecked(st.enabled);
             if (st.enabled) {
-                heroSub.setText("Đang chạy cho video & nhạc trong Velo");
+                heroSub.setText("XEQ Engine đang chạy cho video & nhạc trong Velo");
                 heroSub.setTextColor(dark ? 0xFF7FF0E6 : 0xFF00897F);
             } else {
-                heroSub.setText("Đang tắt • chạm quả cầu để bật");
+                heroSub.setText("Đang tắt \u2022 chạm quả cầu để bật XEQ");
                 heroSub.setTextColor(fg2());
             }
-            statPreset.setText(VeloAudioDsp.presetName(st.preset));
-            statBass.setText(String.format(Locale.ROOT, "Trầm %+.1f dB", bass));
-            statSpace.setText(st.surroundOn ? "Vòm " + st.surroundAmt + "%" : "Vòm tắt");
-            statProfile.setText(prof.toUpperCase(Locale.ROOT));
+
+            String pLabel = ("custom".equals(st.preset) && !st.importedName.isEmpty())
+                    ? st.importedName : VeloAudioDsp.presetName(st.preset);
+            statPreset.setText(isPeq ? "PEQ Tham số" : pLabel);
+            statMode.setText(isPeq ? "4 tầng \u2192 35 dải" : ("GEQ " + st.bandMode + " dải"));
+            statPipeline.setText(VeloAudioDsp.pipelineLabel(st.pipelineMode));
+            String dynText = (st.mbcEnabled && st.limiterEnabled) ? "MBC + Limiter"
+                    : st.mbcEnabled ? "MBC bật"
+                    : st.limiterEnabled ? "Limiter bật" : "Dynamics tắt";
+            statDynamics.setText(dynText);
             float a = st.enabled ? 1f : 0.55f;
             statPreset.setAlpha(a);
-            statBass.setAlpha(a);
-            statSpace.setAlpha(a);
-            statProfile.setAlpha(a);
+            statMode.setAlpha(a);
+            statPipeline.setAlpha(a);
+            statDynamics.setAlpha(a);
 
+            // Tab 0: EQ
+            chipEqActive.setText(st.eqActive ? "EQ Bật" : "EQ Tắt");
+            styleChip(chipEqActive, st.eqActive);
+            styleChip(chipModeGeq, !isPeq);
+            styleChip(chipModePeq, isPeq);
+            geqWrap.setVisibility(isPeq ? View.GONE : View.VISIBLE);
+            peqWrap.setVisibility(isPeq ? View.VISIBLE : View.GONE);
+
+            for (int i = 0; i < 4; i++) {
+                styleChip(bandModeChips[i], BAND_MODES[i] == st.bandMode);
+            }
             for (int i = 0; i < presetCards.length; i++) {
-                presetCards[i].setSelectedCard(VeloAudioDsp.PRESET_IDS[i].equals(st.preset), st.enabled);
+                presetCards[i].setSelectedCard(!isPeq && VeloAudioDsp.PRESET_IDS[i].equals(st.preset), st.enabled);
             }
-            if ("custom".equals(st.preset)) {
-                presetCards[presetCards.length - 1].setCurve(st.customGains);
-            }
-            eq.setCurves(base, fin, st.enabled);
+            float[] custom10 = VeloAudioDsp.resampleBands(
+                    st.gains, VeloAudioDsp.freqsForBandMode(st.bandMode), VeloAudioDsp.BANDS_10);
+            presetCards[presetCards.length - 1].setCurve(custom10);
 
-            bassBig.setText(String.format(Locale.ROOT, "%+.1f dB", bass));
-            tBassEnh.setChecked(st.bassEnh, st.enabled);
-            tDynBass.setChecked(st.dynBass, st.enabled);
-            tAdapt.setChecked(st.adaptBass, st.enabled);
-            tSub.setChecked(st.subImpact, st.enabled);
-            tWoofer.setChecked(st.woofer, st.enabled);
-            if (!punch.dragging) {
-                punch.setValue(Math.max(0, Math.min(20, st.punch / 5)));
+            String[] bandLabels = VeloAudioDsp.labelsForBandMode(st.bandMode);
+            float[] effGains = new float[st.gains.length];
+            for (int i = 0; i < st.gains.length; i++) {
+                effGains[i] = VeloAudioDsp.effectiveBandGain(st.gains[i], st.dryMixPct, st.eqActive, rangeDb);
             }
-            punchVal.setText(st.punch + "%");
+            geqGraph.setCurves(st.gains, effGains, bandLabels, rangeDb, st.enabled && st.eqActive);
 
-            tSurround.setChecked(st.surroundOn, st.enabled);
+            // PEQ views
+            peqCurve.setState(st.peq, rangeDb, selectedPeqBand, st.enabled && st.eqActive, st.dryMixPct);
+            for (int i = 0; i < 4; i++) {
+                styleChip(peqBandChips[i], i == selectedPeqBand);
+            }
+            float fLo = VeloAudioDsp.PEQ_FREQ_BOUNDS[selectedPeqBand][0];
+            float fHi = VeloAudioDsp.PEQ_FREQ_BOUNDS[selectedPeqBand][1];
+            float curF = st.peq.bandFreq(selectedPeqBand);
+            float curG = st.peq.bandGain(selectedPeqBand);
+            peqFreqMin.setText(formatHz(fLo));
+            peqFreqMax.setText(formatHz(fHi));
+            peqFreqVal.setText(formatHz(curF));
+            if (!peqFreqSlider.dragging) {
+                int fv = (int) Math.round(200.0d * Math.log(curF / fLo) / Math.log(fHi / fLo));
+                peqFreqSlider.setValue(fv);
+            }
+            int rangeInt = Math.round(rangeDb);
+            peqGainMin.setText("-" + rangeInt + " dB");
+            peqGainMax.setText("+" + rangeInt + " dB");
+            peqGainVal.setText(String.format(Locale.ROOT, "%+.1f dB", curG));
+            if (!peqGainSlider.dragging) {
+                int gv = Math.round(((curG / rangeDb) + 1.0f) * 100.0f);
+                peqGainSlider.setValue(gv);
+            }
+            boolean hasQ = selectedPeqBand == 1 || selectedPeqBand == 2;
+            peqQCard.setVisibility(hasQ ? View.VISIBLE : View.GONE);
+            if (hasQ) {
+                float qMax = selectedPeqBand == 2 ? 4.0f : 2.0f;
+                float curQ = selectedPeqBand == 2 ? st.peq.hmfQ : st.peq.lmfQ;
+                peqQMax.setText(String.format(Locale.ROOT, "%.2f (Hẹp)", qMax));
+                peqQVal.setText(String.format(Locale.ROOT, "Q %.2f", curQ));
+                if (!peqQSlider.dragging) {
+                    peqQSlider.setValue(Math.round(((curQ - 0.4f) / (qMax - 0.4f)) * 180f));
+                }
+            }
+
+            // Tab 1: MBC
+            tMbcMaster.setChecked(st.mbcEnabled, st.enabled);
+            if (!mbcXover0.dragging) {
+                mbcXover0.setValue(Math.round((st.mbcBands[0].cutoffHz - 60f) / 10f));
+            }
+            mbcXover0Val.setText(Math.round(st.mbcBands[0].cutoffHz) + " Hz");
+            if (!mbcXover1.dragging) {
+                mbcXover1.setValue(Math.round((st.mbcBands[1].cutoffHz - 1200f) / 50f));
+            }
+            mbcXover1Val.setText(formatHz(st.mbcBands[1].cutoffHz));
             for (int i = 0; i < 3; i++) {
-                modes[i].setSelectedCard(st.surroundOn && VeloAudioDsp.SURROUND_MODES[i].equals(st.surroundMode), st.enabled);
+                styleChip(mbcBandTabs[i], i == selectedMbcBand);
             }
-            if (!surroundAmt.dragging) {
-                surroundAmt.setValue(Math.max(0, Math.min(20, st.surroundAmt / 5)));
+            VeloAudioDsp.MbcBand mb = st.mbcBands[selectedMbcBand];
+            mbcBandActiveChip.setText(mb.active ? "Tầng Bật" : "Tầng Tắt");
+            styleChip(mbcBandActiveChip, mb.active);
+            if (!mbcThresh.dragging) {
+                mbcThresh.setValue(Math.round(mb.thresholdDb + 20f));
             }
-            surroundVal.setText(st.surroundOn ? st.surroundAmt + "%" : "Tắt");
-            tAir.setChecked(st.air, st.enabled);
-            tVocal.setChecked(st.vocalClarity, st.enabled);
-            tWide.setChecked(st.wideStage, st.enabled);
-            tLoud.setChecked(st.loudnessComp, st.enabled);
+            mbcThreshVal.setText(Math.round(mb.thresholdDb) + " dB");
+            if (!mbcRatio.dragging) {
+                mbcRatio.setValue(Math.round(mb.ratio - 1f));
+            }
+            mbcRatioVal.setText(Math.round(mb.ratio) + ":1");
+            if (!mbcAttack.dragging) {
+                mbcAttack.setValue(Math.round(mb.attackMs - 1f));
+            }
+            mbcAttackVal.setText(Math.round(mb.attackMs) + " ms");
+            if (!mbcRelease.dragging) {
+                mbcRelease.setValue(Math.round((mb.releaseMs - 10f) / 10f));
+            }
+            mbcReleaseVal.setText(Math.round(mb.releaseMs) + " ms");
+            if (!mbcPreGain.dragging) {
+                mbcPreGain.setValue(Math.round(mb.preGainDb * 2f) + 20);
+            }
+            mbcPreGainVal.setText(String.format(Locale.ROOT, "%+.1f dB", mb.preGainDb));
+            if (!mbcPostGain.dragging) {
+                mbcPostGain.setValue(Math.round(mb.postGainDb * 2f) + 20);
+            }
+            mbcPostGainVal.setText(String.format(Locale.ROOT, "%+.1f dB", mb.postGainDb));
 
-            String[] ids = {VeloAudioDsp.PROFILE_AUTO, VeloAudioDsp.PROFILE_K90PM, VeloAudioDsp.PROFILE_K100PM};
+            // Tab 2: Limiter
+            tLimiterMaster.setChecked(st.limiterEnabled, st.enabled);
+            if (!limThresh.dragging) {
+                limThresh.setValue(Math.round(st.limThresholdDb + 30f));
+            }
+            limThreshVal.setText(Math.round(st.limThresholdDb) + " dB");
+            if (!limPostGain.dragging) {
+                limPostGain.setValue(Math.round(st.limPostGainDb * 2f));
+            }
+            limPostGainVal.setText(String.format(Locale.ROOT, "%+.1f dB", st.limPostGainDb));
+            if (!limRatio.dragging) {
+                limRatio.setValue(Math.round(st.limRatio - 1f));
+            }
+            limRatioVal.setText(Math.round(st.limRatio) + ":1");
+            if (!limAttack.dragging) {
+                limAttack.setValue(Math.round(st.limAttackMs - 1f));
+            }
+            limAttackVal.setText(Math.round(st.limAttackMs) + " ms");
+            if (!limRelease.dragging) {
+                limRelease.setValue(Math.round((st.limReleaseMs - 10f) / 10f));
+            }
+            limReleaseVal.setText(Math.round(st.limReleaseMs) + " ms");
+
+            // Tab 3: Pipeline & Channels
+            String[] pModes = {
+                    VeloAudioDsp.PIPELINE_STANDARD,
+                    VeloAudioDsp.PIPELINE_PRE_ONLY,
+                    VeloAudioDsp.PIPELINE_POST_ONLY
+            };
             for (int i = 0; i < 3; i++) {
-                profiles[i].setSelectedCard(ids[i].equals(st.profile), true);
+                pipelineCards[i].setSelectedCard(pModes[i].equals(st.pipelineMode), st.enabled);
             }
-            if (!preamp.dragging) {
-                preamp.setValue(Math.max(0, Math.min(24, Math.round((st.preamp + 6f) * 2f))));
+            tExtendedDyn.setChecked(st.extendedDynamic, st.enabled);
+            if (!inGainSlider.dragging) {
+                inGainSlider.setValue(Math.round(st.inputGainDb * 2f) + 20);
             }
-            preampVal.setText(String.format(Locale.ROOT, "%+.1f dB", st.preamp));
+            inGainVal.setText(String.format(Locale.ROOT, "%+.1f dB", st.inputGainDb));
+            if (!dryMixSlider.dragging) {
+                dryMixSlider.setValue(Math.round(st.dryMixPct / 5f));
+            }
+            dryMixVal.setText(Math.round(st.dryMixPct) + "%");
+            if (!balanceSlider.dragging) {
+                balanceSlider.setValue(Math.round(st.balancePct / 5f) + 20);
+            }
+            int bal = Math.round(st.balancePct);
+            balanceVal.setText(bal == 0 ? "Giữa (0)" : (bal < 0 ? ("L " + (-bal)) : ("R " + bal)));
+            for (int i = 0; i < 4; i++) {
+                styleChip(bufferChips[i], BUFFER_VALUES[i] == st.bufferFrames);
+            }
+
             syncing = false;
         }
+    }
+
+    static String formatHz(float hz) {
+        if (hz >= 1000f) {
+            return String.format(Locale.ROOT, "%.2f kHz", hz / 1000f);
+        }
+        return Math.round(hz) + " Hz";
     }
 
     private static void disallowParent(View v) {
@@ -793,15 +1420,13 @@ public final class VeloAudioDspSheet {
         return VeloTheme.dp(ctx, v);
     }
 
-    // ================================================================== feature tile
+    // ================================================================== Feature Tile
 
-    /** Toggle tile: icon chip, title, one-line description and a small glowing switch. */
     static final class Tile extends LinearLayout {
         private final boolean dark;
         private final ImageView icon;
         private final String iconPath;
         private final GlowSwitch sw;
-        private final TextView title;
         private Boolean lastOn;
         private Boolean lastEnabled;
 
@@ -824,7 +1449,7 @@ public final class VeloAudioDspSheet {
             sw.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             top.addView(sw, new LayoutParams(dpx(ctx, 34), dpx(ctx, 20)));
             addView(top);
-            title = VeloTheme.text(ctx, titleText, 13.5f, (dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT), true);
+            TextView title = VeloTheme.text(ctx, titleText, 13.5f, (dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT), true);
             title.setPadding(0, dpx(ctx, 9), 0, 0);
             addView(title);
             TextView d = VeloTheme.text(ctx, desc, 11f, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY), false);
@@ -858,13 +1483,15 @@ public final class VeloAudioDspSheet {
                 setBackground(VeloTheme.rounded(ctx, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1,
                         dark ? 0x1AFFFFFF : 0x12000000));
                 icon.setBackground(VeloTheme.rounded(ctx, dark ? 0xFF242734 : 0xFFE9EBF3, 10f, 0, 0));
-                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 17, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
+                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 17,
+                        (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
             }
             setAlpha(enabled || !on ? 1f : 0.7f);
         }
     }
 
-    /** Selectable card: icon, label and caption (surround mode, speaker profile). */
+    // ================================================================== Mode Card
+
     static final class ModeCard extends LinearLayout {
         private final boolean dark;
         private final ImageView icon;
@@ -887,7 +1514,8 @@ public final class VeloAudioDspSheet {
             label.setSingleLine(true);
             label.setGravity(Gravity.CENTER);
             addView(label);
-            TextView c = VeloTheme.text(ctx, caption, 10.5f, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY), false);
+            TextView c = VeloTheme.text(ctx, caption, 10.5f,
+                    (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY), false);
             c.setSingleLine(true);
             c.setGravity(Gravity.CENTER);
             addView(c);
@@ -921,18 +1549,17 @@ public final class VeloAudioDspSheet {
                 chip.setShape(GradientDrawable.OVAL);
                 chip.setColor(dark ? 0xFF242734 : 0xFFE9EBF3);
                 icon.setBackground(chip);
-                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 16, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
+                icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 16,
+                        (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
                 label.setTextColor((dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT));
             }
             setAlpha(enabled ? 1f : 0.75f);
         }
     }
 
-    // ================================================================== glow switch
+    // ================================================================== Glow Switch
 
-    /** Pill switch: gradient track (violet → teal) fades in, white knob slides with a soft glow. */
     static final class GlowSwitch extends View {
-        private final boolean dark;
         private final boolean big;
         private final Paint off = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint on = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -946,7 +1573,6 @@ public final class VeloAudioDspSheet {
 
         GlowSwitch(Context ctx, boolean dark, boolean big) {
             super(ctx);
-            this.dark = dark;
             this.big = big;
             off.setColor(dark ? 0xFF343747 : 0xFFD7DAE4);
             knob.setColor(0xFFFFFFFF);
@@ -974,7 +1600,7 @@ public final class VeloAudioDspSheet {
             anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator a) {
-                    progress = (Float) a.getAnimatedValue();
+                    progress = ((Float) a.getAnimatedValue()).floatValue();
                     invalidate();
                 }
             });
@@ -1018,16 +1644,14 @@ public final class VeloAudioDspSheet {
         }
     }
 
-    // ================================================================== segmented tabs
+    // ================================================================== Segmented Tabs
 
-    /** Segmented tabs with a gradient pill that slides to the chosen tab. */
     static final class SegmentBar extends View {
         interface Listener {
             void onSelect(int index);
         }
 
         private final String[] labels;
-        private final boolean dark;
         private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1043,17 +1667,16 @@ public final class VeloAudioDspSheet {
         SegmentBar(Context ctx, boolean dark, String[] labels) {
             super(ctx);
             this.labels = labels;
-            this.dark = dark;
             density = ctx.getResources().getDisplayMetrics().density;
             bg.setColor(dark ? 0xFF181A24 : 0xFFF0F2F8);
-            float ts = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12.5f, ctx.getResources().getDisplayMetrics());
+            float ts = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, ctx.getResources().getDisplayMetrics());
             text.setTextSize(ts);
             text.setTypeface(VeloTheme.medium());
             text.setTextAlign(Paint.Align.CENTER);
             text.setColor(dark ? 0xFFA3A8B8 : 0xFF5F6578);
             textOn.set(text);
             textOn.setColor(0xFFFFFFFF);
-            setContentDescription("Thẻ chỉnh âm");
+            setContentDescription("Thẻ chỉnh âm XEQ");
         }
 
         @Override
@@ -1130,7 +1753,7 @@ public final class VeloAudioDspSheet {
                 anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                     @Override
                     public void onAnimationUpdate(ValueAnimator a) {
-                        pos = (Float) a.getAnimatedValue();
+                        pos = ((Float) a.getAnimatedValue()).floatValue();
                         invalidate();
                     }
                 });
@@ -1142,9 +1765,8 @@ public final class VeloAudioDspSheet {
         }
     }
 
-    // ================================================================== slider
+    // ================================================================== Slider
 
-    /** Gradient slider with a glowing thumb; {@code bipolar} fills from the centre (pre-gain). */
     static final class Slider extends View {
         interface Listener {
             void onValue(int value, boolean finished);
@@ -1211,7 +1833,8 @@ public final class VeloAudioDspSheet {
             if (bipolar) {
                 float mid = tr.centerX();
                 fr.set(Math.min(mid, x), tr.top, Math.max(mid, x), tr.bottom);
-                c.drawRect(mid - 0.75f * density, tr.top - 3f * density, mid + 0.75f * density, tr.bottom + 3f * density, tick);
+                c.drawRect(mid - 0.75f * density, tr.top - 3f * density, mid + 0.75f * density,
+                        tr.bottom + 3f * density, tick);
             } else {
                 fr.set(tr.left, tr.top, x, tr.bottom);
             }
@@ -1263,9 +1886,8 @@ public final class VeloAudioDspSheet {
         }
     }
 
-    // ================================================================== preset card
+    // ================================================================== XEQ Preset Card
 
-    /** Preset card: the curve as a small glowing sparkline, the name and the tag. */
     static final class PresetCard extends View {
         private final boolean dark;
         private final String name;
@@ -1283,14 +1905,12 @@ public final class VeloAudioDspSheet {
         private final Path fillPath = new Path();
         private boolean sel;
         private boolean enabled = true;
-        private final int index;
 
-        PresetCard(Context ctx, boolean dark, String name, String tag, float[] gains, int index) {
+        PresetCard(Context ctx, boolean dark, String name, String tag, float[] gains) {
             super(ctx);
             this.dark = dark;
             this.name = name;
             this.tag = tag;
-            this.index = index;
             density = ctx.getResources().getDisplayMetrics().density;
             if (gains != null && gains.length == 10) {
                 System.arraycopy(gains, 0, curve, 0, 10);
@@ -1300,7 +1920,7 @@ public final class VeloAudioDspSheet {
             line.setStrokeWidth(2f * density);
             line.setStrokeCap(Paint.Cap.ROUND);
             float sp = ctx.getResources().getDisplayMetrics().scaledDensity;
-            namePaint.setTextSize(12.5f * sp);
+            namePaint.setTextSize(12f * sp);
             namePaint.setTypeface(VeloTheme.medium());
             tagPaint.setTextSize(9f * sp);
             tagPaint.setTypeface(VeloTheme.medium());
@@ -1351,7 +1971,7 @@ public final class VeloAudioDspSheet {
             rect.set(in, in, w - in, h - in);
             line.setShader(new LinearGradient(0, 0, w, 0, new int[]{COL_VIOLET, COL_BLUE, COL_TEAL}, null,
                     Shader.TileMode.CLAMP));
-            area.setShader(new LinearGradient(0, h * 0.12f, 0, h * 0.55f, 0x557C5CFF, 0x0000D4C8, Shader.TileMode.CLAMP));
+            area.setShader(new LinearGradient(0, h * 0.12f, 0, h * 0.54f, 0x557C5CFF, 0x0000D4C8, Shader.TileMode.CLAMP));
             style();
             rebuild(w, h);
         }
@@ -1369,13 +1989,13 @@ public final class VeloAudioDspSheet {
             path.reset();
             fillPath.reset();
             float px = left;
-            float py = mid - curve[0] / 15f * half;
+            float py = mid - Math.max(-10f, Math.min(10f, curve[0])) / 10f * half;
             path.moveTo(px, py);
             fillPath.moveTo(px, bottom);
             fillPath.lineTo(px, py);
             for (int i = 1; i < 10; i++) {
                 float x = left + (right - left) * i / 9f;
-                float y = mid - curve[i] / 15f * half;
+                float y = mid - Math.max(-10f, Math.min(10f, curve[i])) / 10f * half;
                 float mx = (px + x) / 2f;
                 path.cubicTo(mx, py, mx, y, x, y);
                 fillPath.cubicTo(mx, py, mx, y, x, y);
@@ -1396,39 +2016,38 @@ public final class VeloAudioDspSheet {
             line.setAlpha(sel ? a : 170);
             c.drawPath(fillPath, area);
             c.drawPath(path, line);
-            float x = 10f * density;
+            float x = 9f * density;
             c.save();
             c.clipRect(rect.left, rect.top, rect.right - 6f * density, rect.bottom);
-            c.drawText(name, x, getHeight() - 24f * density, namePaint);
-            c.drawText(tag, x, getHeight() - 10f * density, tagPaint);
+            c.drawText(name, x, getHeight() - 23f * density, namePaint);
+            c.drawText(tag, x, getHeight() - 9f * density, tagPaint);
             c.restore();
         }
     }
 
-    // ================================================================== Aurora EQ
+    // ================================================================== Multi-Band XEQ Graphic EQ View (5/10/13/21)
 
-    /**
-     * The 10-band EQ as one glowing curve with a light point per band: drag a point up or down. While dragging,
-     * a beam drops from the point and a bubble shows the exact value. A preset change morphs the curve.
-     * The dashed line is the real response after the bass/space engines.
-     */
-    static final class AuroraEq extends View {
+    static final class XeqGraphView extends View {
         interface Listener {
             void onBandChanged(int band, float gainDb, boolean finished);
         }
 
+        private static final int MAX_BANDS = 21;
+
         private final boolean dark;
         private final float density;
-        private final float[] base = new float[10];
-        private final float[] fin = new float[10];
-        private final float[] fromBase = new float[10];
-        private final float[] toBase = new float[10];
-        private final float[] shown = new float[10];
-        private final float[] ptX = new float[10];
-        private final float[] ptY = new float[10];
-        private final float[] finY = new float[10];
-        private float morph = 1f;
-        private ValueAnimator morphAnim;
+        private final float sp;
+        private int bandCount = 10;
+        private float maxDb = 10f;
+        private String maxScaleTop = "+10";
+        private String maxScaleBot = "-10";
+        private String activeBubble = "0.0 dB";
+        private final float[] base = new float[MAX_BANDS];
+        private final float[] eff = new float[MAX_BANDS];
+        private final String[] labels = new String[MAX_BANDS];
+        private final float[] ptX = new float[MAX_BANDS];
+        private final float[] ptY = new float[MAX_BANDS];
+        private final float[] effY = new float[MAX_BANDS];
         private boolean enabledDsp = true;
         private int drag = -1;
         Listener listener;
@@ -1437,7 +2056,7 @@ public final class VeloAudioDspSheet {
         private final RectF bubble = new RectF();
         private final Path curve = new Path();
         private final Path areaPath = new Path();
-        private final Path finPath = new Path();
+        private final Path effPath = new Path();
         private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1445,7 +2064,7 @@ public final class VeloAudioDspSheet {
         private final Paint glowLine = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mainLine = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint area = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint finLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint effLine = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint beam = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint nodeGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint nodeFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1456,7 +2075,7 @@ public final class VeloAudioDspSheet {
         private final Paint bubbleText = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint scalePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private LinearGradient beamShader;
-        private final android.graphics.Matrix beamMatrix = new android.graphics.Matrix();
+        private final Matrix beamMatrix = new Matrix();
 
         private float padX;
         private float top;
@@ -1464,10 +2083,14 @@ public final class VeloAudioDspSheet {
         private float zeroY;
         private float half;
 
-        AuroraEq(Context ctx, boolean dark) {
+        XeqGraphView(Context ctx, boolean dark) {
             super(ctx);
             this.dark = dark;
             density = ctx.getResources().getDisplayMetrics().density;
+            sp = ctx.getResources().getDisplayMetrics().scaledDensity;
+            for (int i = 0; i < MAX_BANDS; i++) {
+                labels[i] = "";
+            }
             border.setStyle(Paint.Style.STROKE);
             border.setStrokeWidth(density);
             border.setColor(dark ? 0x1FFFFFFF : 0x14000000);
@@ -1479,90 +2102,59 @@ public final class VeloAudioDspSheet {
             zero.setColor(dark ? 0x33FFFFFF : 0x2A000000);
             zero.setPathEffect(new DashPathEffect(new float[]{4f * density, 4f * density}, 0f));
             glowLine.setStyle(Paint.Style.STROKE);
-            glowLine.setStrokeWidth(9f * density);
+            glowLine.setStrokeWidth(8.5f * density);
             glowLine.setStrokeCap(Paint.Cap.ROUND);
             mainLine.setStyle(Paint.Style.STROKE);
-            mainLine.setStrokeWidth(2.8f * density);
+            mainLine.setStrokeWidth(2.6f * density);
             mainLine.setStrokeCap(Paint.Cap.ROUND);
-            finLine.setStyle(Paint.Style.STROKE);
-            finLine.setStrokeWidth(1.5f * density);
-            finLine.setColor(dark ? 0xAA5FF0D8 : 0xAA00A89E);
-            finLine.setPathEffect(new DashPathEffect(new float[]{5f * density, 4f * density}, 0f));
+            effLine.setStyle(Paint.Style.STROKE);
+            effLine.setStrokeWidth(1.5f * density);
+            effLine.setColor(dark ? 0xAA5FF0D8 : 0xAA00A89E);
+            effLine.setPathEffect(new DashPathEffect(new float[]{5f * density, 4f * density}, 0f));
             nodeFill.setColor(0xFFFFFFFF);
             nodeRing.setStyle(Paint.Style.STROKE);
-            nodeRing.setStrokeWidth(2.4f * density);
+            nodeRing.setStrokeWidth(2.2f * density);
             nodeGlow.setColor(0x557C5CFF);
-            float sp = ctx.getResources().getDisplayMetrics().scaledDensity;
             valPaint.setTextAlign(Paint.Align.CENTER);
-            valPaint.setTextSize(9.5f * sp);
             valPaint.setTypeface(VeloTheme.medium());
             freqPaint.setTextAlign(Paint.Align.CENTER);
-            freqPaint.setTextSize(9.5f * sp);
             freqPaint.setColor(dark ? 0xFF9AA2BC : 0xFF5F6880);
             scalePaint.setTextAlign(Paint.Align.LEFT);
             scalePaint.setTextSize(8.5f * sp);
             scalePaint.setColor(dark ? 0x66FFFFFF : 0x66000000);
             bubbleBg.setColor(dark ? 0xFFF4F2FF : 0xFF1C1B2E);
             bubbleText.setTextAlign(Paint.Align.CENTER);
-            bubbleText.setTextSize(11.5f * sp);
+            bubbleText.setTextSize(11f * sp);
             bubbleText.setTypeface(VeloTheme.medium());
             bubbleText.setColor(dark ? 0xFF1C1B2E : 0xFFFFFFFF);
-            setContentDescription("Bộ cân bằng 10 dải: kéo các điểm lên xuống");
+            setContentDescription("Biểu đồ XEQ đa dải: kéo các điểm lên xuống");
         }
 
-        void setCurves(float[] b, float[] f, boolean enabled) {
-            boolean changed = false;
-            if (b != null && b.length == 10) {
-                for (int i = 0; i < 10; i++) {
-                    if (Math.abs(b[i] - toBase[i]) > 0.001f) {
-                        changed = true;
-                        break;
-                    }
-                }
-                if (changed && drag < 0 && VeloMotion.enabled(getContext()) && isAttachedToWindow()) {
-                    System.arraycopy(shown, 0, fromBase, 0, 10);
-                    System.arraycopy(b, 0, toBase, 0, 10);
-                    startMorph();
-                } else {
-                    System.arraycopy(b, 0, toBase, 0, 10);
-                    System.arraycopy(b, 0, fromBase, 0, 10);
-                    System.arraycopy(b, 0, shown, 0, 10);
-                    morph = 1f;
-                }
-                System.arraycopy(b, 0, base, 0, 10);
+        void setCurves(float[] b, float[] e, String[] lbs, float rangeDb, boolean enabled) {
+            if (b == null || b.length < 2) {
+                return;
             }
-            if (f != null && f.length == 10) {
-                System.arraycopy(f, 0, fin, 0, 10);
+            bandCount = Math.min(MAX_BANDS, b.length);
+            maxDb = Math.max(5f, rangeDb);
+            int rInt = Math.round(maxDb);
+            maxScaleTop = "+" + rInt;
+            maxScaleBot = "-" + rInt;
+            for (int i = 0; i < bandCount; i++) {
+                base[i] = b[i];
+                eff[i] = (e != null && i < e.length) ? e[i] : b[i];
+                labels[i] = (lbs != null && i < lbs.length && lbs[i] != null) ? lbs[i] : "";
             }
+            valPaint.setTextSize((bandCount > 10 ? 8.2f : 9.2f) * sp);
+            freqPaint.setTextSize((bandCount > 13 ? 8.0f : (bandCount > 10 ? 8.5f : 9.5f)) * sp);
             enabledDsp = enabled;
+            if (drag >= 0 && drag < bandCount) {
+                updateBubbleString(drag);
+            }
             invalidate();
         }
 
-        private void startMorph() {
-            if (morphAnim != null) {
-                morphAnim.cancel();
-            }
-            morph = 0f;
-            morphAnim = ValueAnimator.ofFloat(0f, 1f);
-            morphAnim.setDuration(320L);
-            morphAnim.setInterpolator(VeloMotion.EMPHASIZED);
-            morphAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator a) {
-                    morph = (Float) a.getAnimatedValue();
-                    invalidate();
-                }
-            });
-            morphAnim.start();
-        }
-
-        @Override
-        protected void onDetachedFromWindow() {
-            if (morphAnim != null) {
-                morphAnim.cancel();
-                morphAnim = null;
-            }
-            super.onDetachedFromWindow();
+        private void updateBubbleString(int idx) {
+            activeBubble = labels[idx] + " Hz \u2022 " + DB_TENTH_BUBBLES[dbIndex(base[idx])];
         }
 
         @Override
@@ -1574,8 +2166,8 @@ public final class VeloAudioDspSheet {
             zeroY = (top + bottom) / 2f;
             half = Math.max(4f, (bottom - top) / 2f);
             card.set(0.5f * density, 0.5f * density, w - 0.5f * density, h - 0.5f * density);
-            bg.setShader(new LinearGradient(0, 0, 0, h, dark ? 0xFF121528 : 0xFFF7F7FE, dark ? 0xFF0B0D17 : 0xFFEEF1FA,
-                    Shader.TileMode.CLAMP));
+            bg.setShader(new LinearGradient(0, 0, 0, h, dark ? 0xFF121528 : 0xFFF7F7FE,
+                    dark ? 0xFF0B0D17 : 0xFFEEF1FA, Shader.TileMode.CLAMP));
             int[] grad = {COL_VIOLET, COL_BLUE, COL_TEAL};
             mainLine.setShader(new LinearGradient(padX, 0, w - padX, 0, grad, null, Shader.TileMode.CLAMP));
             glowLine.setShader(new LinearGradient(padX, 0, w - padX, 0,
@@ -1591,7 +2183,7 @@ public final class VeloAudioDspSheet {
         protected void onDraw(Canvas c) {
             int w = getWidth();
             int h = getHeight();
-            if (w <= 0 || h <= 0) {
+            if (w <= 0 || h <= 0 || bandCount < 2) {
                 return;
             }
             float r = 18f * density;
@@ -1599,118 +2191,108 @@ public final class VeloAudioDspSheet {
             c.drawRoundRect(card, r, r, border);
 
             float usable = w - 2f * padX;
-            for (int i = 0; i < 10; i++) {
-                shown[i] = fromBase[i] + (toBase[i] - fromBase[i]) * morph;
-                if (drag >= 0) {
-                    shown[i] = base[i];
-                }
-                ptX[i] = padX + usable * i / 9f;
-                ptY[i] = zeroY - shown[i] / 15f * half;
-                finY[i] = zeroY - Math.max(-15f, Math.min(15f, fin[i])) / 15f * half;
+            int denom = bandCount - 1;
+            for (int i = 0; i < bandCount; i++) {
+                ptX[i] = padX + usable * i / denom;
+                float clampedBase = Math.max(-maxDb, Math.min(maxDb, base[i]));
+                float clampedEff = Math.max(-maxDb, Math.min(maxDb, eff[i]));
+                ptY[i] = zeroY - (clampedBase / maxDb) * half;
+                effY[i] = zeroY - (clampedEff / maxDb) * half;
             }
-            // grid: ±12 / ±6 dB and band columns
+
             for (int k = -2; k <= 2; k++) {
-                if (k == 0) {
-                    continue;
-                }
-                float y = zeroY - (k * 6f) / 15f * half;
+                if (k == 0) continue;
+                float y = zeroY - (k * 0.5f) * half;
                 c.drawLine(padX - 10f * density, y, w - padX + 10f * density, y, grid);
             }
             c.drawLine(padX - 10f * density, zeroY, w - padX + 10f * density, zeroY, zero);
-            c.drawText("+12", 6f * density, zeroY - 12f / 15f * half - 3f * density, scalePaint);
-            c.drawText("-12", 6f * density, zeroY + 12f / 15f * half - 3f * density, scalePaint);
-            for (int i = 0; i < 10; i++) {
+            c.drawText(maxScaleTop, 5f * density, top + 3f * density, scalePaint);
+            c.drawText(maxScaleBot, 5f * density, bottom - 1f * density, scalePaint);
+
+            int gridStride = bandCount > 13 ? 2 : 1;
+            for (int i = 0; i < bandCount; i += gridStride) {
                 c.drawLine(ptX[i], top - 6f * density, ptX[i], bottom + 6f * density, grid);
             }
 
-            // curves
             curve.reset();
             areaPath.reset();
-            finPath.reset();
+            effPath.reset();
             curve.moveTo(ptX[0], ptY[0]);
             areaPath.moveTo(ptX[0], zeroY);
             areaPath.lineTo(ptX[0], ptY[0]);
-            finPath.moveTo(ptX[0], finY[0]);
-            for (int i = 1; i < 10; i++) {
+            effPath.moveTo(ptX[0], effY[0]);
+            for (int i = 1; i < bandCount; i++) {
                 float mx = (ptX[i - 1] + ptX[i]) * 0.5f;
                 curve.cubicTo(mx, ptY[i - 1], mx, ptY[i], ptX[i], ptY[i]);
                 areaPath.cubicTo(mx, ptY[i - 1], mx, ptY[i], ptX[i], ptY[i]);
-                finPath.cubicTo(mx, finY[i - 1], mx, finY[i], ptX[i], finY[i]);
+                effPath.cubicTo(mx, effY[i - 1], mx, effY[i], ptX[i], effY[i]);
             }
-            areaPath.lineTo(ptX[9], zeroY);
+            areaPath.lineTo(ptX[bandCount - 1], zeroY);
             areaPath.close();
+
             int alpha = enabledDsp ? 255 : 90;
             area.setAlpha(alpha);
             glowLine.setAlpha(alpha);
             mainLine.setAlpha(alpha);
-            finLine.setAlpha(enabledDsp ? 170 : 50);
+            effLine.setAlpha(enabledDsp ? 175 : 50);
             c.drawPath(areaPath, area);
-            c.drawPath(finPath, finLine);
+            c.drawPath(effPath, effLine);
             c.drawPath(curve, glowLine);
             c.drawPath(curve, mainLine);
 
-            // beam under the dragged point
-            if (drag >= 0 && beamShader != null) {
+            if (drag >= 0 && drag < bandCount && beamShader != null) {
                 beamMatrix.setTranslate(0f, ptY[drag]);
                 beamShader.setLocalMatrix(beamMatrix);
-                c.drawRect(ptX[drag] - 9f * density, ptY[drag], ptX[drag] + 9f * density, bottom + 6f * density, beam);
+                c.drawRect(ptX[drag] - 8f * density, ptY[drag], ptX[drag] + 8f * density,
+                        bottom + 6f * density, beam);
             }
 
-            // nodes, values, frequencies
-            float nodeR = 5.6f * density;
-            valPaint.setColor(enabledDsp ? (dark ? 0xFF8FF0E6 : 0xFF00897F) : (dark ? 0x66FFFFFF : 0x66000000));
-            for (int i = 0; i < 10; i++) {
+            float nodeR = (bandCount > 13 ? 4.2f : 5.4f) * density;
+            int labelStride = bandCount > 13 ? 2 : 1;
+            int valStride = bandCount > 13 ? 3 : (bandCount > 10 ? 2 : 1);
+            for (int i = 0; i < bandCount; i++) {
                 boolean active = i == drag;
                 if (active) {
-                    c.drawCircle(ptX[i], ptY[i], 15f * density, nodeGlow);
+                    c.drawCircle(ptX[i], ptY[i], 14f * density, nodeGlow);
                 }
-                float nr = active ? nodeR * 1.35f : nodeR;
+                float nr = active ? nodeR * 1.38f : nodeR;
                 nodeRing.setAlpha(alpha);
                 c.drawCircle(ptX[i], ptY[i], nr, nodeFill);
                 c.drawCircle(ptX[i], ptY[i], nr, nodeRing);
-                int idx = stepIndex(shown[i]);
-                if (!active) {
-                    valPaint.setColor(Math.abs(shown[i]) >= 13f ? COL_AMBER
+                if (!active && (i % valStride == 0 || i == bandCount - 1)) {
+                    valPaint.setColor(Math.abs(base[i]) >= maxDb * 0.88f ? COL_AMBER
                             : enabledDsp ? (dark ? 0xFF8FF0E6 : 0xFF00897F) : (dark ? 0x66FFFFFF : 0x66000000));
-                    c.drawText(DB_STEP_LABELS[idx], ptX[i], 16f * density, valPaint);
+                    c.drawText(DB_TENTH_LABELS[dbIndex(base[i])], ptX[i], 16f * density, valPaint);
                 }
-                c.drawText(VeloAudioDsp.FREQ_LABELS[i], ptX[i], h - 10f * density, freqPaint);
+                if (i % labelStride == 0 || i == bandCount - 1) {
+                    c.drawText(labels[i], ptX[i], h - 10f * density, freqPaint);
+                }
             }
 
-            // value bubble
-            if (drag >= 0) {
-                String label = DB_STEP_BUBBLES[stepIndex(base[drag])];
-                float tw = bubbleText.measureText(label);
+            if (drag >= 0 && drag < bandCount) {
+                float tw = bubbleText.measureText(activeBubble);
                 float bw = tw + 16f * density;
                 float bh = 22f * density;
                 float bx = Math.max(4f * density, Math.min(w - bw - 4f * density, ptX[drag] - bw / 2f));
                 float by = Math.max(4f * density, ptY[drag] - nodeR * 2f - bh - 6f * density);
                 bubble.set(bx, by, bx + bw, by + bh);
                 c.drawRoundRect(bubble, bh / 2f, bh / 2f, bubbleBg);
-                c.drawText(label, bubble.centerX(), bubble.centerY() - (bubbleText.descent() + bubbleText.ascent()) / 2f,
-                        bubbleText);
+                c.drawText(activeBubble, bubble.centerX(),
+                        bubble.centerY() - (bubbleText.descent() + bubbleText.ascent()) / 2f, bubbleText);
             }
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent ev) {
-            int w = getWidth();
-            if (w <= 0) {
+            if (getWidth() <= 0 || bandCount < 2) {
                 return false;
             }
             switch (ev.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN: {
+                case MotionEvent.ACTION_DOWN:
                     disallowParent(this);
-                    if (morphAnim != null) {
-                        morphAnim.cancel();
-                    }
-                    morph = 1f;
-                    System.arraycopy(base, 0, fromBase, 0, 10);
-                    System.arraycopy(base, 0, toBase, 0, 10);
                     drag = nearest(ev.getX());
                     apply(ev.getY(), false);
                     return true;
-                }
                 case MotionEvent.ACTION_MOVE:
                     if (drag >= 0) {
                         apply(ev.getY(), false);
@@ -1732,7 +2314,7 @@ public final class VeloAudioDspSheet {
         private int nearest(float x) {
             int best = 0;
             float bd = Float.MAX_VALUE;
-            for (int i = 0; i < 10; i++) {
+            for (int i = 0; i < bandCount; i++) {
                 float d = Math.abs(ptX[i] - x);
                 if (d < bd) {
                     bd = d;
@@ -1743,19 +2325,309 @@ public final class VeloAudioDspSheet {
         }
 
         private void apply(float y, boolean finished) {
-            if (drag < 0 || drag >= 10) {
+            if (drag < 0 || drag >= bandCount) {
                 return;
             }
-            float db = VeloAudioDsp.clampGain((zeroY - y) / half * 15f);
-            db = Math.round(db * 2f) / 2f;
+            float db = VeloAudioDsp.clampGain((zeroY - y) / half * maxDb, maxDb);
             if (Math.abs(base[drag] - db) > 0.01f || finished) {
                 base[drag] = db;
-                toBase[drag] = db;
-                fromBase[drag] = db;
+                updateBubbleString(drag);
                 invalidate();
                 if (listener != null) {
                     listener.onBandChanged(drag, db, finished);
                 }
+            }
+        }
+    }
+
+    // ================================================================== XEQ 4-Band Biquad PEQ Curve View
+
+    static final class XeqPeqCurveView extends View {
+        interface Listener {
+            void onNodeDragged(int bandIdx, float freqHz, float gainDb, boolean finished);
+
+            void onNodeSelected(int bandIdx);
+        }
+
+        private static final int SAMPLES = 96;
+        private static final double LOG_SPAN = Math.log(1000.0d); // log(20000 / 20)
+
+        private final boolean dark;
+        private final float density;
+        private final float[] sampleFreqs = new float[SAMPLES];
+        private final float[] sampleDb = new float[SAMPLES];
+        private final float[] nodeFreq = {62.5f, 400f, 2520f, 12699f};
+        private final float[] nodeGain = new float[4];
+        private final float[] nodeX = new float[4];
+        private final float[] nodeY = new float[4];
+        private float maxDb = 10f;
+        private String scaleTop = "+10";
+        private String scaleBot = "-10";
+        private String activeBubble = "";
+        private int selectedBand = 0;
+        private int drag = -1;
+        private boolean enabledDsp = true;
+        Listener listener;
+
+        private final RectF card = new RectF();
+        private final RectF bubble = new RectF();
+        private final Path curve = new Path();
+        private final Path fill = new Path();
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint grid = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint zero = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint area = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nodePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint nodeRing = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tagPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint axisPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bubbleBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bubbleText = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        private float left;
+        private float right;
+        private float top;
+        private float bottom;
+        private float zeroY;
+        private float half;
+
+        XeqPeqCurveView(Context ctx, boolean dark) {
+            super(ctx);
+            this.dark = dark;
+            density = ctx.getResources().getDisplayMetrics().density;
+            float sp = ctx.getResources().getDisplayMetrics().scaledDensity;
+            for (int i = 0; i < SAMPLES; i++) {
+                sampleFreqs[i] = (float) (20.0d * Math.pow(1000.0d, i / (double) (SAMPLES - 1)));
+            }
+            border.setStyle(Paint.Style.STROKE);
+            border.setStrokeWidth(density);
+            border.setColor(dark ? 0x1FFFFFFF : 0x14000000);
+            grid.setStyle(Paint.Style.STROKE);
+            grid.setStrokeWidth(0.8f * density);
+            grid.setColor(dark ? 0x14FFFFFF : 0x10000000);
+            zero.setStyle(Paint.Style.STROKE);
+            zero.setStrokeWidth(density);
+            zero.setColor(dark ? 0x36FFFFFF : 0x2A000000);
+            line.setStyle(Paint.Style.STROKE);
+            line.setStrokeWidth(2.6f * density);
+            line.setStrokeCap(Paint.Cap.ROUND);
+            glow.setStyle(Paint.Style.STROKE);
+            glow.setStrokeWidth(8f * density);
+            glow.setStrokeCap(Paint.Cap.ROUND);
+            nodeRing.setStyle(Paint.Style.STROKE);
+            nodeRing.setStrokeWidth(2.2f * density);
+            nodeRing.setColor(0xFFFFFFFF);
+            tagPaint.setTextAlign(Paint.Align.CENTER);
+            tagPaint.setTextSize(8.5f * sp);
+            tagPaint.setTypeface(VeloTheme.medium());
+            tagPaint.setColor(0xFFFFFFFF);
+            axisPaint.setTextAlign(Paint.Align.CENTER);
+            axisPaint.setTextSize(8.2f * sp);
+            axisPaint.setColor(dark ? 0xFF9AA2BC : 0xFF5F6880);
+            bubbleBg.setColor(dark ? 0xFFF4F2FF : 0xFF1C1B2E);
+            bubbleText.setTextAlign(Paint.Align.CENTER);
+            bubbleText.setTextSize(10.8f * sp);
+            bubbleText.setTypeface(VeloTheme.medium());
+            bubbleText.setColor(dark ? 0xFF1C1B2E : 0xFFFFFFFF);
+            setContentDescription("Đồ thị PEQ 4 tầng XEQ");
+        }
+
+        void setState(VeloAudioDsp.PeqParams peq, float rangeDb, int selected, boolean enabled, float dryMixPct) {
+            maxDb = Math.max(5f, rangeDb);
+            int rInt = Math.round(maxDb);
+            scaleTop = "+" + rInt;
+            scaleBot = "-" + rInt;
+            selectedBand = Math.max(0, Math.min(3, selected));
+            enabledDsp = enabled;
+            for (int i = 0; i < 4; i++) {
+                nodeFreq[i] = peq.bandFreq(i);
+                nodeGain[i] = Math.max(-maxDb, Math.min(maxDb, peq.bandGain(i)));
+            }
+            VeloAudioDsp.Biquad[] bq = VeloAudioDsp.buildPeqBiquads(peq, 48000f, maxDb);
+            float wet = 1.0f - (Math.max(0f, Math.min(100f, dryMixPct)) / 100f);
+            for (int i = 0; i < SAMPLES; i++) {
+                sampleDb[i] = VeloAudioDsp.evalPeqDbAt(bq, sampleFreqs[i], maxDb) * wet;
+            }
+            if (drag >= 0) {
+                activeBubble = PEQ_NODE_TAGS[drag] + " \u2022 " + formatHz(nodeFreq[drag])
+                        + " \u2022 " + DB_TENTH_BUBBLES[dbIndex(nodeGain[drag])];
+            }
+            invalidate();
+        }
+
+        private float freqToX(float hz) {
+            float f = Math.max(20f, Math.min(20000f, hz));
+            return left + (float) (Math.log(f / 20.0d) / LOG_SPAN) * (right - left);
+        }
+
+        private float xToFreq(float x) {
+            float t = Math.max(0f, Math.min(1f, (x - left) / Math.max(1f, right - left)));
+            return (float) (20.0d * Math.pow(1000.0d, t));
+        }
+
+        private float dbToY(float db) {
+            float c = Math.max(-maxDb, Math.min(maxDb, db));
+            return zeroY - (c / maxDb) * half;
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            super.onSizeChanged(w, h, ow, oh);
+            left = 24f * density;
+            right = w - 16f * density;
+            top = 24f * density;
+            bottom = h - 24f * density;
+            zeroY = (top + bottom) / 2f;
+            half = Math.max(4f, (bottom - top) / 2f);
+            card.set(0.5f * density, 0.5f * density, w - 0.5f * density, h - 0.5f * density);
+            bg.setShader(new LinearGradient(0, 0, 0, h, dark ? 0xFF121528 : 0xFFF7F7FE,
+                    dark ? 0xFF0B0D17 : 0xFFEEF1FA, Shader.TileMode.CLAMP));
+            int[] grad = {COL_RED, COL_AMBER, COL_TEAL, COL_VIOLET};
+            line.setShader(new LinearGradient(left, 0, right, 0, grad, null, Shader.TileMode.CLAMP));
+            glow.setShader(new LinearGradient(left, 0, right, 0,
+                    new int[]{0x44FF6B81, 0x44FFB86B, 0x4400D4C8, 0x447C5CFF}, null, Shader.TileMode.CLAMP));
+            area.setShader(new LinearGradient(0, top, 0, bottom, dark ? 0x557C5CFF : 0x387C5CFF, 0x0000D4C8,
+                    Shader.TileMode.CLAMP));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            float r = 18f * density;
+            c.drawRoundRect(card, r, r, bg);
+            c.drawRoundRect(card, r, r, border);
+
+            c.drawLine(left, top, right, top, grid);
+            c.drawLine(left, zeroY - half * 0.5f, right, zeroY - half * 0.5f, grid);
+            c.drawLine(left, zeroY + half * 0.5f, right, zeroY + half * 0.5f, grid);
+            c.drawLine(left, bottom, right, bottom, grid);
+            c.drawLine(left, zeroY, right, zeroY, zero);
+            c.drawText(scaleTop, 12f * density, top + 4f * density, axisPaint);
+            c.drawText(scaleBot, 12f * density, bottom, axisPaint);
+
+            for (int i = 0; i < PEQ_AXIS_FREQS.length; i++) {
+                float gx = freqToX(PEQ_AXIS_FREQS[i]);
+                c.drawLine(gx, top, gx, bottom, grid);
+                c.drawText(PEQ_AXIS_LABELS[i], gx, h - 8f * density, axisPaint);
+            }
+
+            curve.reset();
+            fill.reset();
+            float x0 = freqToX(sampleFreqs[0]);
+            float y0 = dbToY(sampleDb[0]);
+            curve.moveTo(x0, y0);
+            fill.moveTo(x0, zeroY);
+            fill.lineTo(x0, y0);
+            for (int i = 1; i < SAMPLES; i++) {
+                float x = freqToX(sampleFreqs[i]);
+                float y = dbToY(sampleDb[i]);
+                curve.lineTo(x, y);
+                fill.lineTo(x, y);
+            }
+            fill.lineTo(freqToX(sampleFreqs[SAMPLES - 1]), zeroY);
+            fill.close();
+
+            int alpha = enabledDsp ? 255 : 95;
+            area.setAlpha(alpha);
+            glow.setAlpha(alpha);
+            line.setAlpha(alpha);
+            c.drawPath(fill, area);
+            c.drawPath(curve, glow);
+            c.drawPath(curve, line);
+
+            for (int i = 0; i < 4; i++) {
+                nodeX[i] = freqToX(nodeFreq[i]);
+                nodeY[i] = dbToY(nodeGain[i]);
+                boolean sel = i == selectedBand;
+                float nr = (sel ? 10.5f : 8.2f) * density;
+                nodePaint.setColor(PEQ_NODE_COLORS[i]);
+                nodePaint.setAlpha(alpha);
+                c.drawCircle(nodeX[i], nodeY[i], nr, nodePaint);
+                if (sel) {
+                    c.drawCircle(nodeX[i], nodeY[i], nr, nodeRing);
+                }
+                c.drawText(PEQ_NODE_TAGS[i], nodeX[i],
+                        nodeY[i] - (tagPaint.descent() + tagPaint.ascent()) / 2f, tagPaint);
+            }
+
+            if (drag >= 0 && !activeBubble.isEmpty()) {
+                float tw = bubbleText.measureText(activeBubble);
+                float bw = tw + 16f * density;
+                float bh = 21f * density;
+                float bx = Math.max(4f * density, Math.min(w - bw - 4f * density, nodeX[drag] - bw / 2f));
+                float by = Math.max(4f * density, nodeY[drag] - 16f * density - bh);
+                bubble.set(bx, by, bx + bw, by + bh);
+                c.drawRoundRect(bubble, bh / 2f, bh / 2f, bubbleBg);
+                c.drawText(activeBubble, bubble.centerX(),
+                        bubble.centerY() - (bubbleText.descent() + bubbleText.ascent()) / 2f, bubbleText);
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (right <= left) {
+                return false;
+            }
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: {
+                    disallowParent(this);
+                    int best = 0;
+                    float bd = Float.MAX_VALUE;
+                    for (int i = 0; i < 4; i++) {
+                        float dx = ev.getX() - nodeX[i];
+                        float dy = ev.getY() - nodeY[i];
+                        float d = dx * dx + dy * dy;
+                        if (d < bd) {
+                            bd = d;
+                            best = i;
+                        }
+                    }
+                    drag = best;
+                    selectedBand = best;
+                    if (listener != null) {
+                        listener.onNodeSelected(best);
+                    }
+                    applyDrag(ev.getX(), ev.getY(), false);
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    if (drag >= 0) {
+                        applyDrag(ev.getX(), ev.getY(), false);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (drag >= 0) {
+                        applyDrag(ev.getX(), ev.getY(), true);
+                        drag = -1;
+                        invalidate();
+                    }
+                    return true;
+                default:
+                    return super.onTouchEvent(ev);
+            }
+        }
+
+        private void applyDrag(float x, float y, boolean finished) {
+            if (drag < 0 || drag > 3) {
+                return;
+            }
+            float lo = VeloAudioDsp.PEQ_FREQ_BOUNDS[drag][0];
+            float hi = VeloAudioDsp.PEQ_FREQ_BOUNDS[drag][1];
+            float freq = Math.max(lo, Math.min(hi, xToFreq(x)));
+            float db = VeloAudioDsp.clampGain((zeroY - y) / half * maxDb, maxDb);
+            nodeFreq[drag] = freq;
+            nodeGain[drag] = db;
+            activeBubble = PEQ_NODE_TAGS[drag] + " \u2022 " + formatHz(freq) + " \u2022 " + DB_TENTH_BUBBLES[dbIndex(db)];
+            if (listener != null) {
+                listener.onNodeDragged(drag, freq, db, finished);
             }
         }
     }

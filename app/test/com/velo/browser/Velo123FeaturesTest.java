@@ -247,12 +247,11 @@ public class Velo123FeaturesTest {
         Velo121FeaturesTestAccess.noNewInDraw("VeloAudioDspSheet.java", "protected void onDraw(Canvas c)");
         assert s.contains("APPLY_THROTTLE_MS") && s.contains("main.postDelayed(applyNow, APPLY_THROTTLE_MS)")
                 : "dragging applies the DSP at most every 70 ms";
-        assert s.contains("\"Cân bằng\", \"Âm trầm\", \"Không gian\", \"Tinh chỉnh\"");
-        assert s.contains("class AuroraEq") && s.contains("class PresetCard") && s.contains("class GlowSwitch");
-        assert VeloAudioDspSheet.stepIndex(0f) == 30 && VeloAudioDspSheet.stepIndex(15f) == 60
-                && VeloAudioDspSheet.stepIndex(-40f) == 0;
+        assert s.contains("class PresetCard") && s.contains("class GlowSwitch");
+        assert VeloAudioDspSheet.dbIndex(0f) == 150 && VeloAudioDspSheet.dbIndex(15f) == 300
+                && VeloAudioDspSheet.dbIndex(-40f) == 0;
         for (String id : VeloAudioDsp.PRESET_IDS) {
-            assert VeloAudioDsp.presetCurve(VeloAudioDsp.PROFILE_K90PM, id).length == 10;
+            assert VeloAudioDsp.presetCurve10(id).length == 10;
         }
     }
 

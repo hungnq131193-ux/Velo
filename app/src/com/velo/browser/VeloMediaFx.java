@@ -340,7 +340,7 @@ public final class VeloMediaFx {
         sheet.title("Âm thanh & phát nhạc", "Áp dụng cho nhạc/video đang phát trên trang web");
         LinearLayout body = sheet.body();
 
-        // 1.2.1: XDPER 10-band DSP Studio card right at the top of Listening Tools
+        // 1.3.3: XEQ Audio Studio card right at the top of Listening Tools
         boolean dark = VeloTheme.isDark(act, incognito);
         LinearLayout dspCard = new LinearLayout(act);
         dspCard.setOrientation(LinearLayout.HORIZONTAL);
@@ -360,7 +360,7 @@ public final class VeloMediaFx {
 
         LinearLayout dspCol = new LinearLayout(act);
         dspCol.setOrientation(LinearLayout.VERTICAL);
-        dspCol.addView(VeloTheme.text(act, "Chỉnh âm XDPER DSP (10 dải & Vòm 3D)", 14.5f,
+        dspCol.addView(VeloTheme.text(act, "Âm thanh Velo (XEQ Equalizer)", 14.5f,
                 VeloTheme.textPrimary(act, incognito), true));
         final TextView dspSub = VeloTheme.text(act, VeloAudioDsp.summaryLine(act), 12f,
                 VeloAudioDsp.isEnabled(act) ? 0xFF00D4C8 : VeloTheme.textSecondary(act, incognito), false);

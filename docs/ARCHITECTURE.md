@@ -167,6 +167,7 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 | Trang không vào được (Cloudflare, nhà mạng chặn) | `VeloUnblock`, `VeloPageGuard`, `VeloBlockCheck`, `VeloXhrRelay`, `VeloDnsVpnService` |
 | Script chèn vào trang | `injectShieldsAndMediaScripts` → `injectPageScriptsNow` trong `VeloBrowserActivity`; `VeloVideoScriptBuilder` (video), `PageInject` (chống gửi lặp) |
 | Video toàn màn hình / PiP / tải video | `FullscreenVideoLayer`, `VeloVideoBridge`, `VeloHlsDownloader`, `VeloYoutubeExtractor` |
+| Âm thanh Velo (XEQ: GEQ/PEQ, MBC 3 tầng, Limiter) | `VeloAudioDsp` (toán DSP & `DynamicsProcessing` 2 tầng), `VeloAudioDspSheet` (giao diện 4 thẻ) |
 | Tải tệp | `PageDownloads`, `VeloFileDownloader`, `VeloParallelFetch`, `VeloFileType` |
 | DNS bảo mật | `VeloDnsVpnService`, `DoHClient`, `SecureDnsConfig`, `VeloSecureDnsActivity` |
 | Trợ lý / Gemini / giọng đọc | `VeloAssistant*`, `VeloGemini*`, `VeloSpeech`, `VeloGoogleTts` |

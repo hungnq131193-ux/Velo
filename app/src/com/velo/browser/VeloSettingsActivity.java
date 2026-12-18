@@ -1089,7 +1089,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                     }
                 });
         final TextView[] dspSubRef = {null};
-        dspSubRef[0] = link(gVideo, VeloIcons.EQ, "Chỉnh âm XDPER DSP", VeloAudioDsp.summaryLine(this),
+        dspSubRef[0] = link(gVideo, VeloIcons.EQ, "Âm thanh Velo (XEQ)", VeloAudioDsp.summaryLine(this),
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {

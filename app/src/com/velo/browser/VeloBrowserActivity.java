@@ -698,7 +698,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         // 1.2.1: Auto-detected DSP Sound Tuning Chip inside Omnibox (surfaces on audio/video or when DSP is ON)
         dspBarBtn = new ImageView(this);
         dspBarBtn.setTag("velo_dsp_chip");
-        dspBarBtn.setContentDescription("Chỉnh âm XDPER DSP");
+        dspBarBtn.setContentDescription("Âm thanh Velo");
         dspBarBtn.setVisibility(View.GONE);
         dspBarBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -1110,7 +1110,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         ytDspBtn = new ImageView(this);
         ytDspBtn.setTag("velo_yt_dsp_btn");
         ytDspBtn.setPadding(ysp, ysp, ysp, ysp);
-        ytDspBtn.setContentDescription("Chỉnh âm XDPER DSP");
+        ytDspBtn.setContentDescription("Âm thanh Velo");
         ytDspBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

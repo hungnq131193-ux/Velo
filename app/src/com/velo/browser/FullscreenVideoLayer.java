@@ -662,7 +662,7 @@ final class FullscreenVideoLayer extends FrameLayout {
         dspBtn.setOrientation(LinearLayout.HORIZONTAL);
         dspBtn.setGravity(Gravity.CENTER_VERTICAL);
         dspBtn.setPadding(dp(10), dp(6), dp(11), dp(6));
-        dspBtn.setContentDescription("Chỉnh âm XDPER DSP");
+        dspBtn.setContentDescription("Âm thanh Velo");
         dspBtnIcon = new ImageView(act);
         dspBtn.addView(dspBtnIcon, new LinearLayout.LayoutParams(dp(16), dp(16)));
         dspBtnText = new TextView(act);

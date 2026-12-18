@@ -219,10 +219,10 @@ public class Velo132Test {
                 && !poll.trim().endsWith("postDelayed(this, deckShown || seekDragging ? 400L : 1000L);\n        }")
                 : "FullscreenVideoLayer.poll must not reschedule 400-1000ms wakeups while window is hidden";
 
-        // 3. VeloAudioDsp eliminates 1800ms continuous ADAPT_POLL wakeup loop
+        // 3. VeloAudioDsp eliminates 1800ms continuous ADAPT_POLL wakeup loop (zero polling timers in XEQ engine)
         String dsp = src("VeloAudioDsp.java");
-        assert !dsp.contains("1800L") && dsp.contains("VOLUME_CHANGED_ACTION")
-                : "VeloAudioDsp must use event-driven VOLUME_CHANGED_ACTION instead of 1.8s polling";
+        assert !dsp.contains("1800L") && !dsp.contains("ADAPT_POLL")
+                : "VeloAudioDsp must never run continuous 1.8s polling";
 
         // 4. SettingsMirror & VeloAssistantFx.Orb 20s IDLE_REST_MS + window focus gating
         String mirror = src("SettingsMirror.java");

@@ -1,8 +1,8 @@
 # Velo Browser
 
-**Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XDPER DSP — không theo dõi, không thư viện ngoài.**
+**Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XEQ Equalizer — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.2-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.3-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~3.57_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,11 +11,11 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **3,57 MB** (đã bao gồm c�
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.3.2` (`versionCode = 10302`) |
+| **Phiên bản hiện tại** | `1.3.3` (`versionCode = 10303`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
-| **Dung lượng APK** | ~3,57 MB (143 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
-| **Kiểm định chất lượng** | 55 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
+| **Dung lượng APK** | ~3,58 MB (143 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
+| **Kiểm định chất lượng** | 56 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
 | **Ngôn ngữ giao diện** | Tiếng Việt |
 | **Giấy phép mã nguồn** | [GNU General Public License v3.0 (GPL-3.0)](LICENSE) • [Thông báo bên thứ ba](THIRD_PARTY_NOTICES.md) |
 
@@ -25,11 +25,11 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.3.2](#điểm-mới-nổi-bật-trên-bản-v132)
+1. [Điểm mới nổi bật trên bản v1.3.3](#điểm-mới-nổi-bật-trên-bản-v133)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
-   - [Trình phát Video Toàn màn hình & Phòng chỉnh âm XDPER DSP](#3-trình-phát-video-toàn-màn-hình--phòng-chỉnh-âm-xdper-dsp)
+   - [Trình phát Video Toàn màn hình & Phòng chỉnh âm XEQ Equalizer](#3-trình-phát-video-toàn-màn-hình--phòng-chỉnh-âm-xeq-equalizer)
    - [Trình tải Đa luồng, YouTube & HLS → MP4](#4-trình-tải-đa-luồng-youtube--hls--mp4)
    - [Khiên chặn quảng cáo, Vượt chặn nhà mạng, DNS bảo mật & Quyền riêng tư](#5-khiên-chặn-quảng-cáo-vượt-chặn-nhà-mạng-dns-bảo-mật--quyền-riêng-tư)
    - [Đọc tiếp, Dịch trang, Đồng bộ & Tương thích Web](#6-đọc-tiếp-dịch-trang-đồng-bộ--tương-thích-web)
@@ -42,7 +42,9 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.3.2
+## Điểm mới nổi bật trên bản v1.3.3
+
+- **Thay thế hoàn toàn chỉnh âm cũ bằng hệ thống Âm thanh Velo (XEQ Equalizer Engine):** loại bỏ triệt để bộ chỉnh âm cũ, chuyển toàn bộ sang kiến trúc DSP hai tầng chuẩn XEQ (`DynamicsProcessing` với 3 chế độ chuỗi xử lý *Tối đa 2x Pre+Post*, *Kiểm soát Pre→MBC*, *Trong trẻo MBC→Post*), tích hợp đầy đủ **GEQ đa độ phân giải 5 / 10 / 13 / 21 dải** nội suy logarit, **PEQ tham số 4 tầng Biquad RBJ → tổng hợp 35 dải** (`31,25 Hz – 20 kHz`), trọn bộ **26 preset XEQ gốc + Phẳng 0 dB + Tùy chỉnh**, **Bộ nén đa dải MBC 3 tầng** (*Trầm / Trung / Cao* có phân tần & hồ sơ nhanh), **Master Limiter**, **In Gain**, **Dry Mix (`0–100%`)**, **Cân bằng kênh Trái/Phải**, bộ đệm khung DSP và nhập trực tiếp preset `.xeq.json` / `.xeq.cjson` từ bộ nhớ tạm.
 
 - **Tương thích tuyệt đối với ứng dụng Ngân hàng, VNeID & Google Play Protect:** gỡ bỏ hoàn toàn dịch vụ Trợ năng (`BIND_ACCESSIBILITY_SERVICE`) khỏi gói ứng dụng `com.velo.browser`, chấm dứt triệt để tình trạng các ứng dụng ngân hàng (LPBank Plus, Vietcombank, MB, BIDV, Techcombank, ACB...), VNeID và khóa *Cài đặt bị hạn chế* của Android 13+ chặn truy cập; Trợ lý Velo nâng cấp sang mở thẳng hội thoại bằng liên kết sâu theo số điện thoại danh bạ khớp chính xác 1-1 (`WhatsApp`, `Telegram`, `Zalo`, `Viber` kèm điền sẵn tin nhắn hoặc chép nhanh vào bộ nhớ tạm) và chia sẻ trực tiếp (`Intent.ACTION_SEND`) cho nhóm chat / Messenger.
 - **Cuộn trang & kéo vuốt mượt 60/120fps:** chuyển bộ lắng nghe chạm đầu tài liệu của `VeloPlayerGuard` sang chế độ thụ động (`passive: true`) để mở khóa luồng cuộn phần cứng GPU của WebView trên mọi trang web, gộp sự kiện `pointerdown`/`touchstart` trùng lặp, bỏ gọi cầu nối JNI cuộn trùng lặp cho tài liệu chính, chặn khung mã nguồn `<pre>/<code>` nhỏ làm ẩn nhầm thanh địa chỉ, bỏ cấp phát lớp đệm FBO toàn màn hình khi mở bảng `VeloSheet`, neo lại tọa độ kéo đóng bảng, dịch tức thì tọa độ khung nhúng theo độ cuộn và vẽ ảnh xem trước thanh tua bằng `TileCropDrawable` không cấp phát `Bitmap` mới.
@@ -71,16 +73,16 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 - **Băng chuyền đổi tab & Vuốt đóng tab nhanh:** vuốt ngang thanh công cụ để trượt trực tiếp giữa các tab 1:1 theo ngón tay; vuốt dọc mở dải thẻ xem trước rồi vuốt thẻ tab lên/xuống để đóng ngay từng tab (dải tab vẫn giữ mở để đóng tiếp, có thanh *Hoàn tác*).
 - **Hiệu ứng Velo Warp tiết kiệm pin:** trang chủ cực quang nghiêng theo cảm biến kèm đồng hồ kim vector, hiệu ứng màn đêm khi mở ẩn danh và **Gương Velo** mô phỏng trực tiếp trong Cài đặt. Tự động đưa shader và cảm biến vào trạng thái nghỉ sau 20 giây không chạm (hoặc khi bật Tiết kiệm pin / giảm chuyển động) và thức dậy tức thì ngay khi chạm lại.
 
-### 3. Trình phát Video Toàn màn hình & Phòng chỉnh âm XDPER DSP
+### 3. Trình phát Video Toàn màn hình & Phòng chỉnh âm XEQ Equalizer
 
 - **Trình phát video toàn màn hình thống nhất cho mọi trang web:**
   - Đầy đủ khóa màn hình, tốc độ `0,25× – 2×`, tỉ lệ khung hình (*Vừa / Lấp đầy / Kéo giãn*), xoay màn hình, cửa sổ nổi chỉ khung video (**Video-Only PiP**) và nút tải nhanh;
   - Kéo thanh tua hiển thị khung hình xem trước kèm biểu đồ nhiệt đoạn xem nhiều trên YouTube;
   - **Tùy chỉnh bật/tắt riêng từng cử chỉ video:** vuốt dọc chỉnh độ sáng / âm lượng, chạm đúp tua `±10 giây` cộng dồn, nhấn giữ xem nhanh `2×` (tách khỏi nút Tạm dừng để chạm dừng ăn ngay lần đầu), chụm hai ngón phóng lấp đầy;
   - Phát nền khi tắt màn hình, tự chọn chất lượng YouTube HD (tới 1080p trên Wi-Fi, 720p trên dữ liệu di động) và hàng thẻ **Xem tiếp** trên trang chủ.
-- **Âm thanh Velo (Phòng chỉnh âm XDPER DSP):**
-  - 4 thẻ chuyên sâu: **Cân bằng** (kéo trực tiếp điểm sáng trên đường cong EQ 10 dải `20 Hz – 16 kHz` kèm đường đáp tuyến thực tế sau Engine), **Âm trầm** (MBC Bass `< 120 Hz`), **Không gian** (âm thanh vòm 3D *Rộng / Phim / Gần*), **Tinh chỉnh** (hồ sơ loa `K90PM` / `K100PM`, Pre-gain, Limiter chống vỡ tiếng `-2 dB`);
-  - 9 cấu hình sẵn (*Bass mạnh*, *B&W*, *Hi-Res*, *Giọng hát*, *3D Vòm*, *Game*, *Phim*, *Ngủ ngon*, *Tùy chỉnh*), khuếch đại âm lượng tới 150%, hẹn giờ tắt, chế độ chỉ nghe âm thanh và tự nhả DSP hệ thống ngay khi tạm dừng phát nền.
+- **Âm thanh Velo (Phòng chỉnh âm XEQ Equalizer):**
+  - 4 thẻ chuyên sâu chuẩn XEQ: **EQ** (chuyển đổi tức thì giữa **GEQ đồ họa `5 / 10 / 13 / 21` dải** và **PEQ tham số 4 tầng Biquad RBJ `LF / LMF / HMF / HF` → tổng hợp 35 dải `31,25 Hz – 20 kHz`**), **Bộ nén MBC** (3 tầng *Trầm / Trung / Cao* độc lập kèm 2 phân tần & 4 cấu hình MBC nhanh), **Giới hạn** (Master Limiter kiểm soát ngưỡng, hậu khuếch đại, tỷ lệ, tốc độ bắt/nhả), **Chuỗi & Kênh** (3 chế độ chuỗi *Tối đa 2x / Kiểm soát / Trong trẻo*, biên độ mở rộng `±10 dB` / `±5 dB`, *In Gain*, *Dry Mix `0–100%`*, *Cân bằng Trái/Phải*, bộ đệm khung DSP và dán trực tiếp preset `.xeq.json` / `.xeq.cjson`);
+  - Trọn bộ **26 preset XEQ gốc** (*Vpower*, *V1000*, *Dre*, *Master*, *Metal*, *V500*, *Kick*, *Metal xBass*, *Turbo Clarity*, *Turbo xBass*, *Grunge*, *Pop 60*, *Pop 70*, *Pop Rock*, *Classic*, *Reggae*, *Dance*, *Fusion Pop*, *Prog Pop*, *RnB*, *Samba*, *Soul*, *V2000*, *V250*, *Volume x2*, *Volume x3*) + *Phẳng 0 dB* + *Tùy chỉnh*, tự vô hiệu hóa hiệu ứng hệ thống xung đột khi chạy và tự nhả sạch tài nguyên âm thanh ngay khi Velo tạm dừng nền.
 
 ### 4. Trình tải Đa luồng, YouTube & HLS → MP4
 
@@ -108,7 +110,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.2-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.3-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ (hoặc cập nhật ngay trong mục *Cài đặt › Kiểm tra cập nhật* có đối chiếu `SHA-256`) mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -125,14 +127,14 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### Lệnh biên dịch & kiểm định
 
 ```bash
-# 1. Chạy toàn bộ 55 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
+# 1. Chạy toàn bộ 56 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
 python3 -B build_velo_apk.py
 
 # 2. Chạy 8 cổng kiểm định chữ ký, bảo mật Manifest, biểu tượng, mã nguồn và dung lượng
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.3.2-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.3.3-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).
@@ -153,7 +155,7 @@ Tệp đầu ra nằm tại `out/Velo-1.3.2-vi.apk`.
 
 Quy trình GitHub Actions tại [`.github/workflows/android.yml`](.github/workflows/android.yml) tự động kích hoạt khi đẩy mã lên nhánh `main`, tạo thẻ `v*` hoặc mở Pull Request:
 - Cài đặt Temurin JDK 17 và Android SDK Platform 35;
-- Chạy trọn bộ `build_velo_apk.py` (55 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
+- Chạy trọn bộ `build_velo_apk.py` (56 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
 - Tự động tạo hoặc cập nhật **GitHub Release `v<VERSION>`** đính kèm tệp `Velo-<VERSION>-vi.apk` ký khóa phát hành cùng nội dung ghi chú từ [CHANGELOG.md](CHANGELOG.md) khi kho lưu trữ đã khai báo đủ 4 GitHub Actions Secrets (`VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD`).
 
 ---
@@ -166,7 +168,7 @@ Velo/
 │   ├── AndroidManifest.xml              # Khai báo thành phần, tiến trình :incognito & dịch vụ trợ lý gốc
 │   ├── src/com/velo/browser/            # 143 lớp Java thuần (mỗi tính năng tách thành module độc lập)
 │   ├── src/org/chromium/...             # 5 giao diện cầu nối WebView tối giản (Client Hints, DocStart JS, Proxy)
-│   ├── test/com/velo/browser/           # 55 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
+│   ├── test/com/velo/browser/           # 56 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
 │   ├── res/                             # Tài nguyên giao diện, chủ đề sáng/tối, cấu hình VoiceInteraction
 │   └── assets/                          # Bộ lọc quảng cáo, biểu tượng thương hiệu, bộ giải ytsolver
 ├── docs/ARCHITECTURE.md                 # Tài liệu kiến trúc chi tiết & nguyên tắc thiết kế module

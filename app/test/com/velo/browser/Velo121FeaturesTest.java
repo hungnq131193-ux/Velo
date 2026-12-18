@@ -356,79 +356,32 @@ public class Velo121FeaturesTest {
         assert !mf.contains("netease") && !mf.contains("cloudmusic") : "Legacy package leak in Manifest";
         assert mf.contains("android.permission.MODIFY_AUDIO_SETTINGS") : "Missing MODIFY_AUDIO_SETTINGS";
 
-        // 2. 10-band XDPER frequency table & device profile auto-detection
-        assert VeloAudioDsp.FREQS.length == 10;
-        assert VeloAudioDsp.FREQS[0] == 20f && VeloAudioDsp.FREQS[4] == 650f && VeloAudioDsp.FREQS[9] == 16000f;
-        assert VeloAudioDsp.PROFILE_K90PM.equals(VeloAudioDsp.detectDeviceProfile("Redmi K90 Pro Max", "canoe"));
-        assert VeloAudioDsp.PROFILE_K100PM.equals(VeloAudioDsp.detectDeviceProfile("25102RKBEC", "k100pm_cn"));
-        assert VeloAudioDsp.PROFILE_K90PM.equals(VeloAudioDsp.detectDeviceProfile("Pixel 9", "tokay"));
+        // 2. 1.3.3 XEQ Audio Engine frequency grids & 28 official presets
+        assert VeloAudioDsp.BANDS_10.length == 10;
+        assert VeloAudioDsp.BANDS_10[0] == 31.25f && VeloAudioDsp.BANDS_10[9] == 16000f;
+        assert VeloAudioDsp.PRESET_IDS.length == 28;
+        float[] vpower = VeloAudioDsp.presetCurve10("vpower");
+        assert vpower.length == 10 && Math.abs(vpower[0] - 5.8f) < 0.01f;
 
-        // 3. All 9 presets & K90PM vs K100PM acoustic calibration
-        assert VeloAudioDsp.PRESET_IDS.length == 9;
-        float[] k90Bass = VeloAudioDsp.presetCurve(VeloAudioDsp.PROFILE_K90PM, "bass");
-        float[] k100Bass = VeloAudioDsp.presetCurve(VeloAudioDsp.PROFILE_K100PM, "bass");
-        assert k90Bass[0] == 13.5f && k100Bass[0] == 15.5f : "K100PM starts +2dB deeper than K90PM";
-        float[] movie = VeloAudioDsp.presetCurve(VeloAudioDsp.PROFILE_K90PM, "movie");
-        float[] vocal = VeloAudioDsp.presetCurve(VeloAudioDsp.PROFILE_K90PM, "vocal");
-        assert movie[0] > vocal[0] && vocal[5] > movie[5] : "Cinema boosts sub-bass; Vocal lifts 1kHz";
-
-        // 4. Composite enhancement matrix: Bass Engine (5 toggles + Woofer linkage) + 3D Surround + Preamp + Clamp
-        VeloAudioDsp.State st = VeloAudioDsp.State.defaults(VeloAudioDsp.PROFILE_K90PM);
-        st.enabled = true;
-        st.preset = "vocal";
-        st.bassEnh = false;
-        st.air = false;
-        float[] cleanVocal = VeloAudioDsp.calcFinalGains(st, 0f);
-        assert Math.abs(cleanVocal[0] - 3.0f) < 0.01f && Math.abs(cleanVocal[5] - 4.0f) < 0.01f;
-
-        // Turning on Woofer mode auto-links Virtual Bass (dynBass) + Sub-bass Impact (subImpact)
-        st.setWoofer(true);
-        assert st.woofer && st.dynBass && st.subImpact : "Woofer must auto-link dynBass + subImpact";
-        float[] wooferGains = VeloAudioDsp.calcFinalGains(st, 0f);
-        assert wooferGains[0] == 15.0f : "Stacked sub-bass must clamp safely at +15.0 dB: " + wooferGains[0];
-        assert wooferGains[4] < cleanVocal[4] : "Woofer V-curve dips 650Hz midrange";
-
-        // 3D Surround (wide / cinema / close) scales smoothly by surroundAmt (0..100%)
-        st.setWoofer(false);
-        st.dynBass = false;
-        st.subImpact = false;
-        st.surroundOn = true;
-        st.surroundMode = "cinema";
-        st.surroundAmt = 50;
-        float[] sur50 = VeloAudioDsp.calcFinalGains(st, 0f);
-        assert Math.abs(sur50[0] - (cleanVocal[0] + 1.0f)) < 0.01f
-                && Math.abs(sur50[9] - (cleanVocal[9] + 2.5f)) < 0.01f;
-
-        // 5. Fletcher-Munson volume-adaptive bass trim & dynamic MBC punch envelope
-        assert VeloAudioDsp.adaptiveBassTrimDb(2, 16) == 5.0f;
-        assert VeloAudioDsp.adaptiveBassTrimDb(5, 16) == 3.0f;
-        assert VeloAudioDsp.adaptiveBassTrimDb(9, 16) == 1.0f;
-        assert VeloAudioDsp.adaptiveBassTrimDb(12, 16) == 0.0f;
-        assert VeloAudioDsp.adaptiveBassTrimDb(15, 16) == -2.0f;
-        assert VeloAudioDsp.mbcAttackMs(100) < VeloAudioDsp.mbcAttackMs(0);
-        assert VeloAudioDsp.mbcReleaseMs(100) < VeloAudioDsp.mbcReleaseMs(0);
-
-        // 6. Smart Velo-playback lifecycle (never hijacks other apps or drains battery when Velo is idle in bg)
+        // 3. Smart Velo-playback lifecycle (never hijacks other apps or drains battery when Velo is idle in bg)
         assert !VeloAudioDsp.shouldEngageDsp(false, true, true);
         assert VeloAudioDsp.shouldEngageDsp(true, true, false);
         assert VeloAudioDsp.shouldEngageDsp(true, false, true);
         assert !VeloAudioDsp.shouldEngageDsp(true, false, false);
 
-        // 7. Full state persistence round-trip
+        // 4. Full state persistence round-trip
+        VeloAudioDsp.State st = VeloAudioDsp.State.defaults();
+        st.enabled = true;
         st.preset = "custom";
-        st.customGains = new float[]{-3.5f, 4.0f, 2.5f, 0f, -1.5f, 1.0f, 3.0f, 4.5f, 5.0f, 6.5f};
-        st.vocalClarity = true;
-        st.wideStage = true;
-        st.loudnessComp = true;
-        st.adaptBass = true;
-        st.preamp = -1.5f;
-        st.punch = 80;
-        VeloAudioDsp.State loaded = VeloAudioDsp.State.fromJson(st.toJson(), VeloAudioDsp.PROFILE_K90PM);
-        assert loaded.enabled && "custom".equals(loaded.preset) && loaded.punch == 80;
-        assert Math.abs(loaded.preamp - (-1.5f)) < 0.01f && Math.abs(loaded.customGains[0] - (-3.5f)) < 0.01f;
-        assert loaded.vocalClarity && loaded.wideStage && loaded.loudnessComp && loaded.adaptBass && loaded.surroundOn;
+        st.gains = new float[]{-3.5f, 4.0f, 2.5f, 0f, -1.5f, 1.0f, 3.0f, 4.5f, 5.0f, 6.5f};
+        st.inputGainDb = -1.5f;
+        st.dryMixPct = 20f;
+        VeloAudioDsp.State loaded = VeloAudioDsp.State.fromJson(st.toJson());
+        assert loaded.enabled && "custom".equals(loaded.preset);
+        assert Math.abs(loaded.inputGainDb - (-1.5f)) < 0.01f && Math.abs(loaded.gains[0] - (-3.5f)) < 0.01f;
+        assert Math.abs(loaded.dryMixPct - 20f) < 0.01f;
 
-        // 8. Reachable from Fullscreen Video Player, Cinema Player, MediaFx Sheet, Settings,
+        // 5. Reachable from Fullscreen Video Player, Cinema Player, MediaFx Sheet, Settings,
         //    PLUS auto-detected outer UI (Capsule Bar, YouTube Bottom Bar, Auto Floating Pill, Inline Video Bar, Media Island Deck)
         assert src("FullscreenVideoLayer.java").contains("VeloAudioDspSheet.show(");
         assert src("VeloCinemaPlayerActivity.java").contains("VeloAudioDspSheet.show(");
@@ -436,7 +389,7 @@ public class Velo121FeaturesTest {
         assert src("VeloSettingsActivity.java").contains("VeloAudioDspSheet.show(");
         assert src("VeloVideoBridge.java").contains("VeloAudioDspSheet.show(");
 
-        // 9. Auto audio-detection visibility rules (toolbar button + floating pill when audible sound plays)
+        // 6. Auto audio-detection visibility rules (toolbar button + floating pill when audible sound plays)
         assert !VeloAudioDsp.shouldShowToolbarDsp(true, false, false) : "NTP idle hides DSP icon";
         assert VeloAudioDsp.shouldShowToolbarDsp(true, false, true) : "NTP with bg music playing shows DSP icon";
         assert VeloAudioDsp.shouldShowToolbarDsp(false, true, false) : "Page playing audio/video shows DSP icon";

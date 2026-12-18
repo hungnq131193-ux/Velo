@@ -91,7 +91,7 @@ public final class VeloIcons {
     public static final String TARGET = "M12 4.6a7.4 7.4 0 1 0 0 14.8 7.4 7.4 0 0 0 0-14.8zM12 2.4v4M12 17.6v4M2.4 12h4M17.6 12h4M12 11.2v1.6";
     public static final String PAGE = "M6.4 3.4h7.4l4.6 4.6v12.6H6.4zM13.6 3.6v4.6h4.6M9.2 13h5.6M9.2 16.4h5.6";
     public static final String USER = "M12 4.4a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2zM4.8 19.6c0-3.3 3.2-5.8 7.2-5.8s7.2 2.5 7.2 5.8";
-    /** 1.2.1: 3-fader graphic equalizer / XDPER DSP audio studio icon. */
+    /** 3-fader graphic equalizer / Velo XEQ audio studio icon. */
     public static final String EQ = "M6 4v6.2M6 14.6V20M12 4v1.8M12 10.2V20M18 4v9.4M18 17.8V20"
             + "M6 10.2a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z"
             + "M12 5.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z"
