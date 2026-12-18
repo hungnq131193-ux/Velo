@@ -424,15 +424,28 @@ final class FullscreenVideoLayer extends FrameLayout {
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
-            if (videoView == null) {
+            if (videoView == null || getWindowVisibility() != VISIBLE) {
                 return;
             }
-            if (getWindowVisibility() == VISIBLE) {
-                queryState(); // nothing while the screen is off / the app is in the background
-            }
-            postDelayed(this, deckShown || seekDragging ? 400L : 1000L);
+            queryState(); // nothing while the screen is off / the app is in the background
+            postDelayed(this, deckShown || seekDragging ? 400L : ((paused || ended) && SystemClock.uptimeMillis() >= holdStateUntil ? 2500L : 1000L));
         }
     };
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        removeCallbacks(poll);
+        if (visibility == VISIBLE && videoView != null) {
+            postDelayed(poll, 120L);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(poll);
+        super.onDetachedFromWindow();
+    }
 
     // ------------------------------------------------------------------ action light (1.1.3)
 
@@ -941,6 +954,9 @@ final class FullscreenVideoLayer extends FrameLayout {
         speedChip.setText("1x");
         resetPlayerState();
         setVisibility(VISIBLE);
+        if (act instanceof VeloBrowserActivity) {
+            ((VeloBrowserActivity) act).syncKeepScreenOn();
+        }
         act.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         // the video's real shape is known once metadata loaded: check a few times
         matchOrientationToVideo(150L);
@@ -981,6 +997,9 @@ final class FullscreenVideoLayer extends FrameLayout {
         unlockChip.setVisibility(GONE);
         hud.setVisibility(GONE);
         resetPlayerState();
+        if (act instanceof VeloBrowserActivity) {
+            ((VeloBrowserActivity) act).syncKeepScreenOn();
+        }
         if (column != null) {
             column.hide();
         }
@@ -1120,6 +1139,11 @@ final class FullscreenVideoLayer extends FrameLayout {
 
     boolean isPlayingNow() {
         return !(paused || ended);
+    }
+
+    /** True while fullscreen video should hold FLAG_KEEP_SCREEN_ON (releases timeout once paused or ended). */
+    boolean shouldHoldScreenOn() {
+        return videoView != null && (!playerMode || isPlayingNow() || SystemClock.uptimeMillis() < holdStateUntil && !paused);
     }
 
     private final Runnable pipKeepPlaying = new Runnable() {
@@ -1310,6 +1334,9 @@ final class FullscreenVideoLayer extends FrameLayout {
         spinner.setVisibility(buffering && !deckShown && !pipMode && !readOutShown() ? VISIBLE : GONE);
         unmuteChip.setVisibility(muted ? VISIBLE : GONE);
         boolean nowPaused = paused || ended;
+        if (nowPaused != wasPaused && act instanceof VeloBrowserActivity) {
+            ((VeloBrowserActivity) act).syncKeepScreenOn();
+        }
         if (nowPaused && !wasPaused && !locked && !pipMode) {
             showDeck(true); // stopped (by the page, a call, the end): controls stay up
         } else if (!nowPaused && wasPaused && deckShown) {
@@ -1319,6 +1346,9 @@ final class FullscreenVideoLayer extends FrameLayout {
 
     private void enterPlayerMode() {
         playerMode = true;
+        if (act instanceof VeloBrowserActivity) {
+            ((VeloBrowserActivity) act).syncKeepScreenOn();
+        }
         setPageControlsHidden(true);
         controls.setVisibility(GONE);
         removeCallbacks(hideControls);
@@ -1378,7 +1408,12 @@ final class FullscreenVideoLayer extends FrameLayout {
         ended = false;
         holdStateUntil = SystemClock.uptimeMillis() + 700L;
         refreshPlayButton();
+        if (act instanceof VeloBrowserActivity) {
+            ((VeloBrowserActivity) act).syncKeepScreenOn();
+        }
         if (willPlay) {
+            removeCallbacks(poll);
+            postDelayed(poll, 350L);
             bumpDeck();
         } else {
             removeCallbacks(autoHideDeck);
@@ -1544,7 +1579,6 @@ final class FullscreenVideoLayer extends FrameLayout {
             r = c.getSafeInsetRight();
             b = c.getSafeInsetBottom();
         }
-        deck.setPadding(l, t, r, b);
         applySafeMargins(l, t, r, b);
         return super.onApplyWindowInsets(insets);
     }
@@ -1552,8 +1586,8 @@ final class FullscreenVideoLayer extends FrameLayout {
     private int safeL, safeT, safeR, safeB;
 
     /**
-     * 1.2.0: chips outside the deck keep clear of the camera cut-out, and in portrait the bottom
-     * buttons sit above the gesture-navigation strip (they were 6dp from the edge).
+     * 1.2.0 / 1.3.2: deck stays edge-to-edge so topScrim/bottomScrim bleed smoothly across camera cutouts
+     * without a hard dark seam; controls inside and outside deck pad/margin clear of cutouts & gesture strip.
      */
     private void applySafeMargins(int l, int t, int r, int b) {
         safeL = l;
@@ -1561,7 +1595,19 @@ final class FullscreenVideoLayer extends FrameLayout {
         safeR = r;
         safeB = b;
         boolean portrait = getHeight() > getWidth();
-        bottomBar.setPadding(dp(14), 0, dp(14), portrait ? dp(18) : dp(6));
+        topBar.setPadding(dp(6) + l, dp(6) + t, dp(6) + r, dp(6));
+        bottomBar.setPadding(dp(14) + l, 0, dp(14) + r, (portrait ? dp(18) : dp(6)) + b);
+        ViewGroup.LayoutParams ulp = unmuteChip.getLayoutParams();
+        if (ulp instanceof MarginLayoutParams) {
+            MarginLayoutParams m = (MarginLayoutParams) ulp;
+            int wt = dp(60) + t;
+            int wr = dp(14) + r;
+            if (m.topMargin != wt || m.rightMargin != wr) {
+                m.topMargin = wt;
+                m.rightMargin = wr;
+                unmuteChip.setLayoutParams(m);
+            }
+        }
         setTopMargin(unlockChip, dp(24) + t);
         setTopMargin(holdChip, dp(28) + t);
         ViewGroup.LayoutParams clp = controls.getLayoutParams();
@@ -1772,11 +1818,18 @@ final class FullscreenVideoLayer extends FrameLayout {
         boolean portraitVid = videoH > videoW && videoW > 0;
         int wantW = dp(portraitVid ? 92 : 152);
         int wantH = dp(portraitVid ? 138 : 86);
+        int desiredBottom = dp(portraitVid ? 104 : 76);
+        int viewH = getHeight();
+        if (viewH > 0) {
+            int maxShiftUp = Math.max(dp(40), (viewH - wantH) / 2 - (safeT + dp(56)));
+            desiredBottom = Math.min(desiredBottom, maxShiftUp);
+        }
         ViewGroup.LayoutParams lp = seekThumbCard.getLayoutParams();
-        if (lp instanceof LayoutParams && (lp.width != wantW || lp.height != wantH)) {
+        if (lp instanceof LayoutParams && (lp.width != wantW || lp.height != wantH
+                || ((LayoutParams) lp).bottomMargin != desiredBottom)) {
             lp.width = wantW;
             lp.height = wantH;
-            ((LayoutParams) lp).bottomMargin = dp(portraitVid ? 104 : 76);
+            ((LayoutParams) lp).bottomMargin = desiredBottom;
             seekThumbCard.setLayoutParams(lp);
         }
         final Storyboard sb = storyboard;
@@ -1849,18 +1902,79 @@ final class FullscreenVideoLayer extends FrameLayout {
                 if (comma < 0) {
                     return;
                 }
-                try {
-                    byte[] bytes = android.util.Base64.decode(dataUrl.substring(comma + 1), android.util.Base64.DEFAULT);
-                    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
-                    if (bmp != null) {
-                        seekThumbView.setImageBitmap(bmp);
-                        showThumbCard();
+                final String b64Payload = dataUrl.substring(comma + 1);
+                final int decodeSeq = seq;
+                VeloExecutors.io(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            byte[] bytes = android.util.Base64.decode(b64Payload, android.util.Base64.DEFAULT);
+                            final Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                            if (bmp != null) {
+                                post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (decodeSeq != seekPreviewSeq || (!seekDragging && mode != MODE_SEEK)) {
+                                            return;
+                                        }
+                                        seekThumbView.setImageBitmap(bmp);
+                                        showThumbCard();
+                                    }
+                                });
+                            }
+                        } catch (IllegalArgumentException e) {
+                            VeloLog.w("FullscreenVideo", "bad seek thumb data", e);
+                        }
                     }
-                } catch (IllegalArgumentException e) {
-                    VeloLog.w("FullscreenVideo", "bad seek thumb data", e);
-                }
+                });
             }
         });
+    }
+
+    private TileCropDrawable tileCropDrawable;
+
+    private static final class TileCropDrawable extends android.graphics.drawable.Drawable {
+        private Bitmap sheet;
+        private final android.graphics.Rect srcRect = new android.graphics.Rect();
+        private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        void bind(Bitmap bitmap, int x, int y, int w, int h) {
+            this.sheet = bitmap;
+            this.srcRect.set(x, y, x + w, y + h);
+            invalidateSelf();
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return srcRect.width();
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return srcRect.height();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (sheet != null && !sheet.isRecycled()) {
+                canvas.drawBitmap(sheet, srcRect, getBounds(), paint);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.OPAQUE;
+        }
     }
 
     private void showCroppedTile(Bitmap sheet, StoryboardTile tile) {
@@ -1869,13 +1983,14 @@ final class FullscreenVideoLayer extends FrameLayout {
         if (x + tile.tileW > sheet.getWidth() || y + tile.tileH > sheet.getHeight() || tile.tileW <= 0 || tile.tileH <= 0) {
             return;
         }
-        try {
-            Bitmap crop = Bitmap.createBitmap(sheet, x, y, tile.tileW, tile.tileH);
-            seekThumbView.setImageBitmap(crop);
-            showThumbCard();
-        } catch (RuntimeException e) {
-            VeloLog.w("FullscreenVideo", "tile crop failed", e);
+        if (tileCropDrawable == null) {
+            tileCropDrawable = new TileCropDrawable();
         }
+        tileCropDrawable.bind(sheet, x, y, tile.tileW, tile.tileH);
+        if (seekThumbView.getDrawable() != tileCropDrawable) {
+            seekThumbView.setImageDrawable(tileCropDrawable);
+        }
+        showThumbCard();
     }
 
     private void showThumbCard() {

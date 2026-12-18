@@ -129,9 +129,12 @@ final class PlusMenu {
         parent.getLocationInWindow(p);
         int width = Math.min(dp(260), parent.getWidth() - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.START | (above ? Gravity.BOTTOM : Gravity.TOP));
+                Gravity.LEFT | (above ? Gravity.BOTTOM : Gravity.TOP));
+        int anchorCenter = (a[0] - p[0]) + anchor.getWidth() / 2;
         int anchorRight = a[0] - p[0] + anchor.getWidth();
-        lp.leftMargin = Math.max(dp(12), Math.min(parent.getWidth() - width - dp(12), anchorRight - width));
+        boolean leftSide = anchorCenter < parent.getWidth() / 2;
+        int wantLeft = leftSide ? (a[0] - p[0]) : (anchorRight - width);
+        lp.leftMargin = Math.max(dp(12), Math.min(parent.getWidth() - width - dp(12), wantLeft));
         if (above) {
             lp.bottomMargin = Math.max(dp(8), parent.getHeight() - (a[1] - p[1]) + dp(8));
         } else {
@@ -140,7 +143,8 @@ final class PlusMenu {
         scrim.addView(card, lp);
         parent.addView(scrim, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        card.setPivotX(width);
+        float pivotX = Math.max(0f, Math.min(width, anchorCenter - lp.leftMargin));
+        card.setPivotX(pivotX);
         card.setPivotY(above ? 0f : 0f);
         long d = VeloMotion.duration(ctx, VeloMotion.SMALL_MS, false);
         if (d > 0) {

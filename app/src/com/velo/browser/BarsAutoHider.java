@@ -397,9 +397,6 @@ final class BarsAutoHider {
         } else if (hidden && scrollAccum < -threshold) {
             show(true);
         }
-        if (!hidden) {
-            scheduleSettle();
-        }
     }
 
     /** Scroll inside an element of the page (reported by the page script, already thresholded). */

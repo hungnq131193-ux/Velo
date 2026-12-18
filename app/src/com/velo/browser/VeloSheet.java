@@ -179,7 +179,7 @@ public final class VeloSheet {
             final Runnable act = i < actions.length ? actions[i] : null;
             boolean primary = i == 0;
             TextView b = VeloTheme.text(ctx, labels[i], 15f,
-                    primary ? 0xFFFFFFFF : VeloTheme.accent(ctx, incognito), true);
+                    primary ? (dark ? BarChip.HERO_ICON_DARK : 0xFFFFFFFF) : VeloTheme.accent(ctx, incognito), true);
             b.setGravity(Gravity.CENTER);
             b.setMinHeight(VeloTheme.dp(ctx, 46));
             b.setBackground(primary
@@ -251,7 +251,7 @@ public final class VeloSheet {
         }
         root.setPivotX(root.getWidth() / 2f);
         root.setPivotY(root.getHeight() / 2f);
-        VeloMotion.animate(root, d, back ? VeloMotion.EMPHASIZED : VeloMotion.DECELERATE, true)
+        VeloMotion.animate(root, d, back ? VeloMotion.EMPHASIZED : VeloMotion.DECELERATE, false)
                 .scaleX(to).scaleY(to).start();
     }
 
@@ -331,6 +331,7 @@ public final class VeloSheet {
         private float downX;
         private boolean dragging;
         private VelocityTracker vt;
+        private final int[] tmpLoc = new int[2];
 
         boolean intercept(MotionEvent ev) {
             switch (ev.getActionMasked()) {
@@ -343,6 +344,7 @@ public final class VeloSheet {
                     float dy = ev.getRawY() - downY;
                     int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
                     if (dy > slop && dy > Math.abs(ev.getRawX() - downX) && touchOnCard(ev) && !cardChildCanScrollUp()) {
+                        downY = ev.getRawY();
                         dragging = true;
                         return true;
                     }
@@ -385,9 +387,8 @@ public final class VeloSheet {
         }
 
         private boolean touchOnCard(MotionEvent ev) {
-            int[] loc = new int[2];
-            card.getLocationOnScreen(loc);
-            return ev.getRawY() >= loc[1];
+            card.getLocationOnScreen(tmpLoc);
+            return ev.getRawY() >= tmpLoc[1];
         }
 
         private boolean cardChildCanScrollUp() {

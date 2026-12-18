@@ -155,6 +155,8 @@ public final class WindowInsetsApplier {
                         DisplayCutout dc = insets.getDisplayCutout();
                         if (dc != null) {
                             cutTop = dc.getSafeInsetTop();
+                            sideL = Math.max(sideL, dc.getSafeInsetLeft());
+                            sideR = Math.max(sideR, dc.getSafeInsetRight());
                         }
                     }
                 }

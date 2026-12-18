@@ -99,6 +99,7 @@ final class SettingsMirror extends View {
 
     /** Sets the state; {@code animate} morphs from the old look (and lights a sweep). */
     void setState(State s, boolean animate) {
+        wakeIdle();
         state = s.copy();
         float[] to = targets(state);
         long dur = animate ? VeloMotion.duration(getContext(), 420, false) : 0;
@@ -168,8 +169,20 @@ final class SettingsMirror extends View {
 
     // ---- auto-hide demo: bars fold into the island and come back, only while on screen
 
+    private static final long IDLE_REST_MS = 20_000L;
+    private long activeUntil = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+
+    void wakeIdle() {
+        activeUntil = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+        if (loop == null) {
+            updateLoop();
+        }
+    }
+
     private void updateLoop() {
         boolean want = state.autoHide && isAttachedToWindow() && getWindowVisibility() == VISIBLE
+                && hasWindowFocus()
+                && android.os.SystemClock.uptimeMillis() < activeUntil
                 && VeloMotion.enabled(getContext());
         if (!want) {
             if (loop != null) {
@@ -192,6 +205,10 @@ final class SettingsMirror extends View {
         a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator va) {
+                if (!hasWindowFocus() || android.os.SystemClock.uptimeMillis() >= activeUntil) {
+                    updateLoop();
+                    return;
+                }
                 if (morph != null && morph.isRunning()) {
                     return;
                 }
@@ -229,6 +246,18 @@ final class SettingsMirror extends View {
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            activeUntil = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+        }
+        updateLoop();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            activeUntil = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+        }
         updateLoop();
     }
 
@@ -250,6 +279,7 @@ final class SettingsMirror extends View {
         float y = e.getY();
         switch (e.getActionMasked()) {
             case android.view.MotionEvent.ACTION_DOWN:
+                wakeIdle();
                 downY = y;
                 dragging = false;
                 if (getParent() != null) {

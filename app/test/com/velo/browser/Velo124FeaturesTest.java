@@ -173,16 +173,16 @@ public class Velo124FeaturesTest {
     }
 
     static void assistantExactChatNames() {
-        assert VeloAssistantHands.matches("Lan", "Lan");
-        assert VeloAssistantHands.matches("lan", "LAN");
-        assert !VeloAssistantHands.matches("Lan", "Lan Anh") : "never send to a longer name";
-        assert !VeloAssistantHands.matches("Lan", "Lan Anh Nguyễn");
-        assert !VeloAssistantHands.matches("Lan", "Lan (sếp)");
-        assert VeloAssistantHands.matches("nhóm Honor Việt Nam", "Honor Việt Nam");
-        assert VeloAssistantHands.matches("Honor Việt Nam", "Honor Việt Nam, 12 tin nhắn mới") : "row description";
-        assert !VeloAssistantHands.matches("Honor", "Honor Việt Nam, 12 tin nhắn mới");
-        assert !VeloAssistantHands.matches("Honor", "Honorable club");
-        assert !VeloAssistantHands.matches("a", "a") : "too short to act on";
+        assert VeloAssistantPhone.matchesRecipient("Lan", "Lan");
+        assert VeloAssistantPhone.matchesRecipient("lan", "LAN");
+        assert !VeloAssistantPhone.matchesRecipient("Lan", "Lan Anh") : "never send to a longer name";
+        assert !VeloAssistantPhone.matchesRecipient("Lan", "Lan Anh Nguyễn");
+        assert !VeloAssistantPhone.matchesRecipient("Lan", "Lan (sếp)");
+        assert VeloAssistantPhone.matchesRecipient("nhóm Honor Việt Nam", "Honor Việt Nam");
+        assert VeloAssistantPhone.matchesRecipient("Honor Việt Nam", "Honor Việt Nam, 12 tin nhắn mới") : "row description";
+        assert !VeloAssistantPhone.matchesRecipient("Honor", "Honor Việt Nam, 12 tin nhắn mới");
+        assert !VeloAssistantPhone.matchesRecipient("Honor", "Honorable club");
+        assert !VeloAssistantPhone.matchesRecipient("a", "a") : "too short to act on";
     }
 
     static void assistantNotOnLockScreen() throws Exception {

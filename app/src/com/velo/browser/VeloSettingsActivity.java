@@ -363,6 +363,9 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
             public void onScrollChange(View v, int sx, int sy, int osx, int osy) {
                 aurora.setScroll(sy);
                 aurora.track(lightY());
+                if (mirror != null) {
+                    mirror.wakeIdle();
+                }
             }
         });
         snackbar = VeloTheme.text(this, "", 14f, VeloTheme.isDark(this, incognito) ? 0xFF17191F : 0xFFFFFFFF, true);
@@ -607,6 +610,15 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         });
         if (snackHide != null) {
             snackbar.removeCallbacks(snackHide);
+        }
+        if (snackbar.getLayoutParams() instanceof android.widget.FrameLayout.LayoutParams) {
+            android.widget.FrameLayout.LayoutParams slp = (android.widget.FrameLayout.LayoutParams) snackbar.getLayoutParams();
+            int bodyPadB = bodyRef != null ? bodyRef.getPaddingBottom() : 0;
+            int wantBottom = Math.max(dp(40), bodyPadB + dp(14));
+            if (slp.bottomMargin != wantBottom) {
+                slp.bottomMargin = wantBottom;
+                snackbar.setLayoutParams(slp);
+            }
         }
         if (snackbar.getVisibility() != View.VISIBLE) {
             snackbar.setVisibility(View.VISIBLE);

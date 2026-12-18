@@ -317,8 +317,13 @@ final class VeloAssistantFx {
             this.glyph.setColor(0xFFFFFFFF);
         }
 
+        private static final long IDLE_REST_MS = 20_000L;
+        private long activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
+
         void setState(int s) {
+            activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
             if (s == state) {
+                kick();
                 return;
             }
             state = s;
@@ -330,7 +335,9 @@ final class VeloAssistantFx {
 
         /** Voice level 0..1 while listening. */
         void setLevel(float l) {
+            activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
             levelTarget = Math.max(0f, Math.min(1f, l));
+            kick();
         }
 
         void setGlyph(boolean on) {
@@ -341,10 +348,30 @@ final class VeloAssistantFx {
         }
 
         private void kick() {
-            if (!running && isShown()) {
+            if (!running && isShown() && getWindowVisibility() == VISIBLE) {
                 running = true;
                 postInvalidateOnAnimation();
             }
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            super.onWindowFocusChanged(hasFocus);
+            if (hasFocus) {
+                activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
+                kick();
+            } else {
+                running = false;
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent event) {
+            if (event != null && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
+                kick();
+            }
+            return super.onTouchEvent(event);
         }
 
         @Override
@@ -497,8 +524,10 @@ final class VeloAssistantFx {
                 c.drawArc(arcRect, 0f, 360f, false, comet);
             }
 
-            boolean anim = state != OFF || Math.abs(energy - wantEnergy) > 0.01f;
-            if (running && anim && isShown()) {
+            boolean activeState = state == LISTEN || state == THINK
+                    || (state != OFF && SystemClock.uptimeMillis() < activeUntil);
+            boolean anim = activeState || Math.abs(energy - wantEnergy) > 0.01f;
+            if (running && anim && isShown() && getWindowVisibility() == VISIBLE && hasWindowFocus()) {
                 postInvalidateOnAnimation();
             } else {
                 running = false;
@@ -540,9 +569,19 @@ final class VeloAssistantFx {
         }
 
         private void kick() {
-            if (!running && isShown()) {
+            if (!running && isShown() && getWindowVisibility() == VISIBLE) {
                 running = true;
                 postInvalidateOnAnimation();
+            }
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            super.onWindowFocusChanged(hasFocus);
+            if (hasFocus) {
+                kick();
+            } else {
+                running = false;
             }
         }
 
@@ -619,7 +658,7 @@ final class VeloAssistantFx {
                 c.drawPath(path, p[i]);
             }
             boolean keep = !off || Math.abs(target - amp) > 0.01f || Math.abs(levelTarget - level) > 0.01f;
-            if (running && keep && isShown()) {
+            if (running && keep && isShown() && getWindowVisibility() == VISIBLE && hasWindowFocus()) {
                 postInvalidateOnAnimation();
             } else {
                 running = false;

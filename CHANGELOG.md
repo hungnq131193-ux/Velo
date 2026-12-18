@@ -1,22 +1,21 @@
 # Changelog
 
-## v1.3.1 (2026-12-18)
+## v1.3.2 (2026-12-18)
 
-**Đăng nhập Google trên AdMob và các trang quản trị quảng cáo / nhà xuất bản**
-- Sửa lỗi bấm “Đăng nhập” / “Đăng ký” trên `admob.google.com` và các trang quản trị quảng cáo, bán hàng tương tự (`apps.admob.com`, Zalo Ads, Lazada/Tiki Ads, Admicro, Eclick...) không mở được hoặc bị trắng trang do quy tắc chặn tên miền quảng cáo hiểu nhầm tab mới và tài nguyên chính chủ của trang là cửa sổ bật lên / mã nhúng bên thứ ba (quảng cáo nhúng trên trang khác và cửa sổ quảng cáo thật vẫn bị chặn như cũ).
-- Giữ nguyên vẹn môi trường gốc của trang đăng nhập Google / Apple / Microsoft (không can thiệp các hàm DOM của trang, đồng bộ thông tin trình duyệt cả khi bật chế độ máy tính), cho phép trang đăng nhập chuyển hướng mượt về lại trang đích sau khi xác thực hoặc xác minh 2 bước, và giữ đúng địa chỉ quay về khi bàn giao sang màn hình đăng nhập tương thích của Velo.
+**Tương thích tuyệt đối với ứng dụng Ngân hàng, VNeID & Google Play Protect**
+- Gỡ bỏ hoàn toàn dịch vụ Trợ năng (`BIND_ACCESSIBILITY_SERVICE` / `VeloAssistantHands`) khỏi gói ứng dụng `com.velo.browser`, chấm dứt triệt để tình trạng các ứng dụng ngân hàng (LPBank Plus, Vietcombank, MB, BIDV, Techcombank, ACB...), VNeID và khóa *Cài đặt bị hạn chế* của Android 13+ chặn hoặc cảnh báo khi cài đặt Velo.
+- Nâng cấp luồng nhắn tin của Trợ lý Velo sang cơ chế mở thẳng hội thoại bằng liên kết sâu theo số điện thoại danh bạ khớp chính xác 1-1 (`WhatsApp`, `Telegram`, `Zalo`, `Viber` kèm tự động điền sẵn nội dung hoặc chép nhanh vào bộ nhớ tạm) và chia sẻ trực tiếp (`Intent.ACTION_SEND`) cho nhóm chat / Messenger — an toàn, không cần quyền Trợ năng.
 
-**Thanh công cụ một dòng: đưa nút `+` mở tab mới trở lại**
-- Nút **`+`** (đĩa mờ đồng bộ màu trang) trở lại ngay cạnh ô số tab trên thanh một dòng (ở dưới và ở trên): chạm 1 lần mở tab mới tức thì, nhấn giữ hoặc nhấn‑rê‑thả mở menu nhanh (Tab mới, Tab ẩn danh, Mở liên kết đã chép); tự đảo chiều tương ứng khi bật chế độ tay trái.
+**Cuộn trang & kéo vuốt mượt 60/120fps (xoá bỏ giật lag)**
+- Mở khóa đường cuộn phần cứng GPU của bộ máy WebView trên mọi trang web: chuyển các bộ lắng nghe chạm đầu tài liệu của lớp chống bắt cú chạm (`VeloPlayerGuard`) sang chế độ thụ động (`passive: true`), gộp sự kiện `pointerdown`/`touchstart` trùng lặp và bỏ kiểm tra DOM đồng bộ trên các trang không có trình phát video.
+- Tách bạch luồng cuộn thanh công cụ: bỏ gọi cầu nối JNI trùng lặp cho cuộn trang chính trong `BARS_SCROLL_JS`, chặn khung mã nguồn `<pre>/<code>` nhỏ làm ẩn nhầm thanh địa chỉ, đệm `scrollHeight` theo khung thời gian để tránh ép tính lại bố cục mỗi 16ms, và chuẩn bị sẵn kích thước khung trang ngay khi chuyển tab / hiển thị trang.
+- Khắc phục giật khung hình đầu khi mở bảng chọn & tua video: bỏ cấp phát lớp đệm phần cứng toàn màn hình đè lên WebView sống khi mở `VeloSheet`, neo lại tọa độ chạm khi bắt đầu kéo đóng thẻ để không bị giật nhảy, dịch chuyển tức thì vùng nhận diện khung nhúng theo độ cuộn để không cướp cú vuốt ngang, và vẽ ảnh xem trước thanh tua bằng `TileCropDrawable` không cấp phát `Bitmap` mới mỗi bước kéo.
 
-**Sửa lỗi tự bật chế độ dịch trang**
-- Mở hoặc tải trang mới không còn tự bật thanh dịch: danh sách tự dịch lưu nhầm từ các bản cũ (khi thẻ menu chưa tách riêng nút dịch một lần) được dọn sạch; chế độ “Luôn dịch” giờ chỉ bật cho những trang bạn chủ động nhấn giữ nút **Dịch** trong menu `⋮`.
-- Dịch một trang giờ chỉ áp dụng cho đúng trang đang xem: sang trang khác, tải lại trang hoặc về Trang chủ sẽ tự trở về chế độ gốc, không còn kéo trạng thái dịch sang các trang mở tiếp theo trong cùng tab.
-- Ngay cả khi đã bật “Luôn dịch” cho một tên miền, Velo kiểm tra ngôn ngữ thật của nội dung trang sau khi tải xong: trang đã ở tiếng Việt (hoặc trùng ngôn ngữ đích) và trang khung đăng nhập ít chữ sẽ không bị bật thanh dịch.
-- Sau khi bấm “Bản gốc” trên trang đang bật “Luôn dịch”, chạm nút **Luôn dịch** đang sáng trong menu `⋮` sẽ tắt hẳn tự dịch cho tên miền đó; mục “Quyền trang và dữ liệu biểu mẫu” trong Xoá dữ liệu duyệt web cũng xoá luôn các tuỳ chọn nhớ riêng theo trang.
+**Chuẩn hoá hiển thị đa màn hình, tràn viền & độ tương phản Sáng / Tối / Ẩn danh**
+- Không còn tràn chữ hoặc cắt nút đóng (`✕`) trên màn hình hẹp `≤ 360dp` / cỡ chữ lớn ở Trình chuyển tab, không cắt mép trên huy hiệu công cụ và không đẩy tiêu đề trang ra khỏi màn hình khi xoay ngang trong menu `⋮`, Dấu trang, Lịch sử và Trợ lý Velo (đồng thời bỏ cắt viền trái quả cầu giọng nói).
+- Nâng chuẩn độ tương phản chữ và biểu tượng trên nền nhấn tối/ẩn danh (`Đọc to trang`, bảng điều khiển nhạc nền Đảo động, nút chính của `VeloSheet`, thanh Tìm trong trang và gợi ý địa chỉ khi đổi giao diện hệ thống); căn khoảng hở động cho thanh Đọc to, viên thuốc Chỉnh âm và thông báo Cài đặt phía trên thanh điều hướng 3 nút Android 15/16, đồng bộ tràn viền lớp mờ trình phát video qua vùng khuyết camera và chủ đề tối đồng nhất cho Chế độ đọc ẩn danh.
 
-**Hiệu năng nhanh hơn và giảm tải pin**
-- Sửa lỗi nghẽn luồng mạng trong bộ vượt chặn nhà mạng khi một trang tải đồng thời nhiều tên miền phụ/CDN (trước đây các luồng kiểm tra DNS có thể tự chờ nhau tới 2,5 giây), đồng thời gộp các yêu cầu kiểm tra trùng tên miền.
-- Nhẹ hơn trên mỗi trang web: bỏ quét lại cây DOM mỗi 4 giây trên các trang chỉ cập nhật chữ/bình luận; bộ đếm lưu vị trí “Xem tiếp” (15 giây/lần) chỉ chạy khi thực sự có âm thanh/video đang phát và tự tắt ngay khi tạm dừng.
-- Giảm chi phí cầu nối WebView khi tải tài nguyên trang (bỏ đọc bảng header JNI cho ảnh, phông chữ, CSS, JS tĩnh) và bỏ kiểm tra cookie đồng bộ trên luồng giao diện ở mỗi lần tải trang xong.
-- Tiết kiệm pin khi để máy nghỉ hoặc chạy nền: tạm dừng phát nhạc nền sẽ nhả ngay bộ xử lý âm thanh hệ thống (DSP) và bộ đếm theo dõi âm lượng; đồng hồ kim trên Trang tab mới dừng hẹn giờ khi ẩn hoặc vào nền; hiệu ứng nền động và cảm biến nghiêng tự nghỉ sau 20 giây không chạm (màn hình LTPO hạ nhịp làm tươi về mức nghỉ) và thức dậy tức thì ngay khi chạm hoặc cuộn; quay lại ứng dụng không còn đánh thức các tab nền đang ngủ khi chưa dùng cửa sổ nổi (PiP).
+**Tối ưu pin sâu khi xem video, duyệt web & chờ nền**
+- Tự động trả lại thời gian tắt màn hình hệ thống (`FLAG_KEEP_SCREEN_ON`) ngay khi video toàn màn hình (cả trình phát Web và trình phát riêng) tạm dừng hoặc phát xong; đóng băng toàn bộ tiến trình dựng trang, bộ đếm JS và vòng hỏi trạng thái `FullscreenVideoLayer` khi khóa máy lúc video đang tạm dừng.
+- Thay vòng lặp hỏi âm lượng mỗi 1,8 giây của bộ xử lý âm thanh `VeloAudioDsp` bằng bộ nhận sự kiện `VOLUME_CHANGED_ACTION` tức thì (0 lần đánh thức luồng chính khi không bấm phím âm lượng).
+- Bổ sung cơ chế tự nghỉ sau 20 giây không tương tác và khi mất tiêu điểm cửa sổ cho `SettingsMirror`, quả cầu `VeloAssistantFx.Orb`, dừng hẳn bộ canh hiệu ứng `warpWatch` của Trang tab mới khi tắt màn hình và tạm ngưng quét DOM video trên các tab đang ẩn để màn hình LTPO hạ nhịp làm tươi về mức tiết kiệm pin tối đa.

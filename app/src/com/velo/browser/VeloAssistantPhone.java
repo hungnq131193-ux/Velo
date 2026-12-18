@@ -271,6 +271,178 @@ final class VeloAssistantPhone {
         }
     }
 
+    /**
+     * Exact accent-free recipient match (1.2.4 / 1.3.2): "Lan" matches "Lan" / "LAN", never "Lan Anh" or "Lan (sếp)";
+     * "nhóm Honor Việt Nam" matches "Honor Việt Nam". Used to pick an unambiguous contact phone for direct chat links.
+     */
+    static boolean matchesRecipient(String who, String shown) {
+        if (who == null || shown == null) {
+            return false;
+        }
+        String head = shown.split("[,\\n\\u2022\\u00B7|]", 2)[0];
+        String s = VeloAssistantCommands.fold(head).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+        if (s.isEmpty()) {
+            return false;
+        }
+        String[] tries = {who, VeloAssistantCommands.chatSearchName(who)};
+        for (String w : tries) {
+            String q = VeloAssistantCommands.fold(w).replaceAll("[^a-z0-9 ]", " ").replaceAll("\\s+", " ").trim();
+            if (q.length() < 2) {
+                continue;
+            }
+            if (s.equals(q)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Normalizes a phone number into E.164 digits without '+' (e.g. "0912 345 678" -> "84912345678"), or null. */
+    static String toE164Digits(String rawPhone) {
+        if (rawPhone == null) {
+            return null;
+        }
+        String trimmed = rawPhone.trim();
+        boolean hadPlus = trimmed.startsWith("+") || trimmed.startsWith("00");
+        String digits = trimmed.replaceAll("[^0-9]", "");
+        if (digits.startsWith("00") && digits.length() > 9) {
+            digits = digits.substring(2);
+        } else if (!hadPlus && digits.startsWith("0") && digits.length() >= 9 && digits.length() <= 11) {
+            digits = "84" + digits.substring(1);
+        }
+        if (digits.length() < 8 || digits.length() > 15) {
+            return null;
+        }
+        return digits;
+    }
+
+    /** Phone digits formatted for Zalo profile links (Vietnamese 0xxxxxxxxx when +84, else full international digits). */
+    static String toZaloPhoneDigits(String rawPhone) {
+        String e164 = toE164Digits(rawPhone);
+        if (e164 == null) {
+            return null;
+        }
+        if (e164.startsWith("84") && (e164.length() == 11 || e164.length() == 12)) {
+            return "0" + e164.substring(2);
+        }
+        return e164;
+    }
+
+    private static String urlEncodeComponent(String s) {
+        if (s == null || s.isEmpty()) {
+            return "";
+        }
+        try {
+            return java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return s;
+        }
+    }
+
+    /**
+     * Builds a direct conversation deep-link URI for WhatsApp, Telegram, Viber, or Zalo without AccessibilityService.
+     * Returns null when no direct thread URI applies (e.g. Messenger, group names, or missing phone/username).
+     */
+    static String buildDirectChatUri(String appKey, String who, String rawPhone, String body) {
+        if (appKey == null) {
+            return null;
+        }
+        String textPart = (body != null && !body.isEmpty()) ? urlEncodeComponent(body) : "";
+        if ("telegram".equals(appKey) && who != null) {
+            String w = who.trim();
+            if (w.startsWith("@") && w.length() >= 5 && w.substring(1).matches("[A-Za-z0-9_]{4,32}")) {
+                return "tg://resolve?domain=" + w.substring(1) + (textPart.isEmpty() ? "" : "&text=" + textPart);
+            }
+        }
+        String e164 = toE164Digits(rawPhone);
+        if (e164 == null) {
+            return null;
+        }
+        if ("whatsapp".equals(appKey)) {
+            return "whatsapp://send?phone=" + e164 + (textPart.isEmpty() ? "" : "&text=" + textPart);
+        }
+        if ("telegram".equals(appKey)) {
+            return "tg://resolve?phone=" + e164 + (textPart.isEmpty() ? "" : "&text=" + textPart);
+        }
+        if ("viber".equals(appKey)) {
+            return "viber://chat?number=%2B" + e164;
+        }
+        if ("zalo".equals(appKey)) {
+            String zl = toZaloPhoneDigits(rawPhone);
+            return zl != null ? "https://zalo.me/" + zl : null;
+        }
+        return null;
+    }
+
+    /**
+     * Resolves an unambiguous phone number for {@code who} if already a phone string or if READ_CONTACTS is granted
+     * and exactly one contact matches {@code who} strictly. Never prompts for permissions; run off the main thread.
+     */
+    static String resolveExactChatPhone(Context ctx, String who) {
+        if (who == null || who.trim().isEmpty()) {
+            return null;
+        }
+        String direct = VeloAssistantCommands.phoneNumber(VeloAssistantCommands.fold(who));
+        if (direct != null && toE164Digits(direct) != null) {
+            return direct;
+        }
+        if (ctx == null || !has(ctx, Manifest.permission.READ_CONTACTS)) {
+            return null;
+        }
+        String search = VeloAssistantCommands.chatSearchName(who);
+        List<Contact> list = findContacts(ctx, search);
+        Contact single = null;
+        for (Contact c : list) {
+            if (matchesRecipient(who, c.name)) {
+                if (single != null) {
+                    return null; // two different contacts share the exact name: let the user pick in the app
+                }
+                single = c;
+            }
+        }
+        return single != null ? single.number : null;
+    }
+
+    /**
+     * Opens a chat message without AccessibilityService:
+     * 2 = opened direct chat with draft pre-filled (WhatsApp / Telegram),
+     * 1 = opened direct chat + copied message to clipboard (Zalo / Viber),
+     * 3 = opened app share sheet with message ready (Intent.ACTION_SEND),
+     * 0 = could not open app.
+     */
+    static int openChatMessage(Context ctx, String appKey, String pkg, String who, String resolvedPhone, String body) {
+        String msg = body == null ? "" : body;
+        String uri = buildDirectChatUri(appKey, who, resolvedPhone, msg);
+        if (uri != null) {
+            boolean carriesText = "whatsapp".equals(appKey) || "telegram".equals(appKey);
+            if (!carriesText && !msg.isEmpty()) {
+                copyPlainText(ctx, msg);
+            }
+            Intent direct = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+            direct.setPackage(pkg);
+            direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                ctx.startActivity(direct);
+                return carriesText ? 2 : 1;
+            } catch (RuntimeException e) {
+                VeloLog.i(TAG, "direct chat uri fallback " + appKey + ": " + e.getMessage());
+            }
+        }
+        return shareToApp(ctx, pkg, msg) ? 3 : 0;
+    }
+
+    private static void copyPlainText(Context ctx, String text) {
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Velo", text));
+            }
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "clipboard", e);
+        }
+    }
+
     // ------------------------------------------------------------------ apps
 
     /** Launch intent for an installed app: known packages first, then the launcher label. Not on the main thread. */

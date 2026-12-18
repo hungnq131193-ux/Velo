@@ -76,6 +76,7 @@ def main():
     for forbidden in (
         "com.google.android.gms.permission.AD_ID",
         "QUERY_ALL_PACKAGES",
+        "BIND_ACCESSIBILITY_SERVICE",
         "AppMeasurement",
         "com.google.firebase",
     ):

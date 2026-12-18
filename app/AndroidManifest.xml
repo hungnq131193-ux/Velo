@@ -193,6 +193,7 @@
 
         <activity
             android:name="com.velo.browser.VeloIncognitoReaderActivity"
+            android:theme="@style/VeloIncognitoTheme"
             android:process=":incognito"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -308,17 +309,6 @@
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE"/>
             </intent-filter>
-        </service>
-
-        <service
-            android:name="com.velo.browser.VeloAssistantHands"
-            android:exported="true"
-            android:label="@string/assistant_hands_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService"/>
-            </intent-filter>
-            <meta-data android:name="android.accessibilityservice" android:resource="@xml/velo_assistant_hands"/>
         </service>
 
         <service

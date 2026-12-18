@@ -1053,6 +1053,8 @@ public final class NewTabPageView extends ScrollView {
     /** Brings the layers back softly once the search overlay is gone. */
     public void warpIn() {
         removeCallbacks(warpWatch);
+        activeUntilUptime = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+        updateBreathing();
         if (backdrop == null || backdrop.getWarp() == 0f) {
             return;
         }
@@ -1062,7 +1064,7 @@ public final class NewTabPageView extends ScrollView {
     private final Runnable warpWatch = new Runnable() {
         @Override
         public void run() {
-            if (backdrop == null || !isAttachedToWindow()) {
+            if (backdrop == null || !isAttachedToWindow() || getWindowVisibility() != VISIBLE || !hasWindowFocus()) {
                 return;
             }
             if (listener != null && listener.isSearchOverlayOpen()) {
@@ -1114,10 +1116,6 @@ public final class NewTabPageView extends ScrollView {
             if (!shouldBreathe()) {
                 if (tilt != null) {
                     tilt.stop(); // covered or hidden: no sensor
-                }
-                if (isAttachedToWindow() && isShown() && listener != null && listener.isSearchOverlayOpen()) {
-                    postDelayed(this, 500); // covered: idle-check until the overlay closes
-                    return;
                 }
                 breathing = false;
                 return;
@@ -1252,10 +1250,36 @@ public final class NewTabPageView extends ScrollView {
     }
 
     @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE) {
+            removeCallbacks(warpWatch);
+        } else if (backdrop != null && backdrop.getWarp() > 0f) {
+            if (listener != null && listener.isSearchOverlayOpen()) {
+                removeCallbacks(warpWatch);
+                postDelayed(warpWatch, 300);
+            } else {
+                warpIn();
+            }
+        }
+        updateBreathing();
+    }
+
+    @Override
     public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
         if (hasWindowFocus) {
             activeUntilUptime = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+            if (backdrop != null && backdrop.getWarp() > 0f) {
+                if (listener != null && listener.isSearchOverlayOpen()) {
+                    removeCallbacks(warpWatch);
+                    postDelayed(warpWatch, 300);
+                } else {
+                    warpIn();
+                }
+            }
+        } else {
+            removeCallbacks(warpWatch);
         }
         updateBreathing();
     }

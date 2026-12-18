@@ -66,10 +66,16 @@ final class VeloPlayerGuard {
             + "if(parseFloat(s.opacity)<0.05)return true;"
             + "var bg=s.backgroundColor,clear=(bg==='transparent'||/rgba\\([^)]*,\\s*0(\\.0+)?\\)$/.test(bg))&&s.backgroundImage==='none';"
             + "return clear&&!(t.textContent||'').trim()&&!t.querySelector('img,svg,video,canvas,button,input,iframe');}catch(e){return false;}}"
-            + "var off=[],lastTap=0;"
+            + "var off=[],lastTap=0,lastDownAt=0,plCached=false,plCheckAt=0;"
+            + "function hasPlayerDom(){if(document.getElementsByTagName('video').length>0||document.getElementsByTagName('iframe').length>0)return true;"
+            + "var now=Date.now();if(now-plCheckAt<1500)return plCached;plCheckAt=now;"
+            + "try{plCached=!!(document.querySelector&&document.querySelector('[class*=\"player\"],[id*=\"player\"],[class*=\"vjs-\"],[class*=\"jw-\"],[class*=\"plyr\"],[class*=\"aspect-video\"]'));}catch(e){plCached=false;}"
+            + "return plCached;}"
             + "function isOff(t){for(var i=0;i<off.length;i++){if(off[i]===t||off[i].contains(t))return true;}return false;}"
             + "function down(e){var t=e.target;if(!t||t.nodeType!==1)return;"
             + "if(isOff(t)){e.stopImmediatePropagation();return;}"
+            + "var now0=Date.now();if(e.type==='pointerdown')lastDownAt=now0;else if(e.type==='touchstart'&&now0-lastDownAt<80)return;"
+            + "if(!hasPlayerDom()){if(e.isTrusted)window.__veloArmedUntil=0;return;}"
             + "var p=e.touches&&e.touches[0]?e.touches[0]:e,x=p.clientX,y=p.clientY;if(typeof x!=='number')return;"
             + "var m=playerAt(x,y);if(!m){if(e.isTrusted)window.__veloArmedUntil=0;return;}"
             + "if(BRIDGE&&BRIDGE.on&&!BRIDGE.on())return;"
@@ -87,7 +93,7 @@ final class VeloPlayerGuard {
             + "function later(e){var t=e.target;"
             // the rest of the same tap (touchend, mousedown, click...) on the player is shielded too
             + "if(Date.now()<(window.__veloPevUntil||0)){var q=e.changedTouches&&e.changedTouches[0]?e.changedTouches[0]:e;"
-            + "if(typeof q.clientX==='number'&&playerAt(q.clientX,q.clientY))window.__veloPev=e;}"
+            + "if(typeof q.clientX==='number'&&hasPlayerDom()&&playerAt(q.clientX,q.clientY))window.__veloPev=e;}"
             + "if(!t||t.nodeType!==1||!isOff(t))return;"
             // no preventDefault on touch / pointer ends: that would cancel the click the tap is forwarded as
             + "e.stopImmediatePropagation();if(e.cancelable&&/^(click|auxclick|mouse)/.test(e.type))e.preventDefault();"
@@ -95,9 +101,11 @@ final class VeloPlayerGuard {
             + "if(e.type==='click'&&typeof e.clientX==='number'){var u=null;try{u=document.elementFromPoint(e.clientX,e.clientY);}catch(x){}"
             + "if(u&&!isOff(u)){try{(window.__veloDispatch||u.dispatchEvent).call(u,new MouseEvent('click',{bubbles:true,cancelable:true,view:window,"
             + "clientX:e.clientX,clientY:e.clientY}));}catch(x){}}}}"
-            + "var D=['pointerdown','touchstart','mousedown'],L=['pointerup','touchend','mouseup','click','auxclick'];"
-            + "for(var i=0;i<D.length;i++)window.addEventListener(D[i],down,{capture:true,passive:false});"
-            + "for(var k=0;k<L.length;k++)window.addEventListener(L[k],later,{capture:true,passive:false});"
+            + "var DP=['pointerdown','touchstart'],LP=['pointerup','touchend'],LM=['mouseup','click','auxclick'];"
+            + "for(var i=0;i<DP.length;i++)window.addEventListener(DP[i],down,{capture:true,passive:true});"
+            + "window.addEventListener('mousedown',down,{capture:true,passive:false});"
+            + "for(var j=0;j<LP.length;j++)window.addEventListener(LP[j],later,{capture:true,passive:true});"
+            + "for(var k=0;k<LM.length;k++)window.addEventListener(LM[k],later,{capture:true,passive:false});"
             + "})();}";
 
     /** Name of the token-free bridge of {@link #DOC_START_JS} (it can only make Velo stricter). */

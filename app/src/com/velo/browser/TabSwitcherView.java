@@ -147,6 +147,8 @@ public final class TabSwitcherView extends LinearLayout {
         plusIcon.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.PLUS, 18, VeloTheme.textPrimary(ctx, incognito)));
         newTabBtn.addView(plusIcon, new LayoutParams(VeloTheme.dp(ctx, 18), VeloTheme.dp(ctx, 18)));
         newLbl = VeloTheme.text(ctx, "Tab mới", 13.5f, VeloTheme.textPrimary(ctx, incognito), true);
+        newLbl.setSingleLine(true);
+        newLbl.setEllipsize(TextUtils.TruncateAt.END);
         newLbl.setPadding(VeloTheme.dp(ctx, 6), 0, 0, 0);
         newTabBtn.addView(newLbl);
         newTabBtn.setOnClickListener(new OnClickListener() {
@@ -168,8 +170,10 @@ public final class TabSwitcherView extends LinearLayout {
 
         normalSegment = VeloTheme.text(ctx, "Thường", 13f,
                 !incognito ? VeloTheme.accent(ctx, false) : VeloTheme.textSecondary(ctx, true), true);
-        normalSegment.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6),
-                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
+        normalSegment.setSingleLine(true);
+        normalSegment.setEllipsize(TextUtils.TruncateAt.END);
+        normalSegment.setPadding(VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6),
+                VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6));
         if (!incognito) {
             normalSegment.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, false), 17f, 0, 0));
         }
@@ -185,8 +189,10 @@ public final class TabSwitcherView extends LinearLayout {
 
         incognitoSegment = VeloTheme.text(ctx, "Ẩn danh", 13f,
                 incognito ? VeloTheme.DARK_ACCENT : VeloTheme.textSecondary(ctx, false), true);
-        incognitoSegment.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6),
-                VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 6));
+        incognitoSegment.setSingleLine(true);
+        incognitoSegment.setEllipsize(TextUtils.TruncateAt.END);
+        incognitoSegment.setPadding(VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6),
+                VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 6));
         if (incognito) {
             incognitoSegment.setBackground(VeloTheme.rounded(ctx, VeloTheme.INCOGNITO_SURFACE, 17f, 0, 0));
         }
@@ -294,6 +300,15 @@ public final class TabSwitcherView extends LinearLayout {
     private void syncWidePadding(int viewWidthPx) {
         Context ctx = getContext();
         int w = viewWidthPx > 0 ? viewWidthPx : VeloTheme.dp(ctx, VeloScreen.widthDp(ctx));
+        float fontScale = ctx.getResources().getConfiguration().fontScale;
+        boolean compactHeader = w < Math.round(VeloTheme.dp(ctx, 386) * Math.max(1f, fontScale));
+        int wantLblVis = compactHeader ? GONE : VISIBLE;
+        if (newLbl != null && newLbl.getVisibility() != wantLblVis) {
+            newLbl.setVisibility(wantLblVis);
+            int hpL = VeloTheme.dp(ctx, compactHeader ? 11 : 12);
+            int hpR = VeloTheme.dp(ctx, compactHeader ? 11 : 14);
+            newTabBtn.setPadding(hpL, VeloTheme.dp(ctx, 8), hpR, VeloTheme.dp(ctx, 8));
+        }
         int gp = VeloTheme.dp(ctx, 10);
         int maxGridPx = VeloTheme.dp(ctx, 1080);
         int gridSide = gp + Math.max(0, (w - maxGridPx) / 2);
@@ -410,6 +425,9 @@ public final class TabSwitcherView extends LinearLayout {
         incognitoSegment.setTextColor(incognito ? VeloTheme.DARK_ACCENT : VeloTheme.textSecondary(ctx, false));
         closeAllBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.DELETE, 19, VeloTheme.textSecondary(ctx, incognito)));
         doneBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.CLOSE, 20, VeloTheme.textPrimary(ctx, incognito)));
+        if (emptyLbl != null) {
+            emptyLbl.setTextColor(VeloTheme.textSecondary(ctx, incognito));
+        }
         if (searchField != null) {
             styleSearch(ctx);
         }

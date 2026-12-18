@@ -929,8 +929,9 @@ final class CapsuleBar {
                 applyColors(inc);
             }
             titleView.setText(title);
+            int playFg = VeloTheme.isDark(getContext(), this.incognito) ? BarChip.HERO_ICON_DARK : Color.WHITE;
             playBtn.setImageDrawable(VeloIcons.stroke(getContext(),
-                    playing ? VeloIcons.PAUSE : VeloIcons.PLAY, 19, Color.WHITE));
+                    playing ? VeloIcons.PAUSE : VeloIcons.PLAY, 19, playFg));
             speedChip.setText(speedLabel);
             boolean dspOn = VeloAudioDsp.isEnabled(getContext());
             dspBtn.setImageDrawable(VeloIcons.stroke(getContext(), VeloIcons.EQ, 18,

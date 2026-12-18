@@ -165,7 +165,7 @@ public final class VeloSheets {
         final LinearLayout sheet = sheetRoot(act, incognito);
         sheet.addView(VeloTheme.text(act, "Dấu trang", 18f, VeloTheme.textPrimary(act, incognito), true));
 
-        ScrollView scroll = new ScrollView(act);
+        ScrollView scroll = dynamicHeightScroll(act);
         final LinearLayout listBox = new LinearLayout(act);
         listBox.setOrientation(LinearLayout.VERTICAL);
         listBox.setPadding(0, VeloTheme.dp(act, 10), 0, 0);
@@ -202,8 +202,8 @@ public final class VeloSheets {
         };
         render.run();
         scroll.addView(listBox);
-        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.62f);
-        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         showSheet(d, sheet);
     }
 
@@ -237,7 +237,7 @@ public final class VeloSheets {
         top.addView(clearBtn);
         sheet.addView(top);
 
-        ScrollView scroll = new ScrollView(act);
+        ScrollView scroll = dynamicHeightScroll(act);
         final LinearLayout listBox = new LinearLayout(act);
         listBox.setOrientation(LinearLayout.VERTICAL);
         listBox.setPadding(0, VeloTheme.dp(act, 10), 0, 0);
@@ -274,8 +274,8 @@ public final class VeloSheets {
         };
         render.run();
         scroll.addView(listBox);
-        int maxH = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.62f);
-        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, maxH));
+        sheet.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
         showSheet(d, sheet);
     }
 
@@ -482,13 +482,38 @@ public final class VeloSheets {
         });
     }
 
+    static ScrollView dynamicHeightScroll(final Context ctx) {
+        return new ScrollView(ctx) {
+            @Override
+            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                int screenH = getResources().getDisplayMetrics().heightPixels;
+                int cap = Math.max(VeloTheme.dp(ctx, 130), Math.round(screenH * 0.62f));
+                int mode = MeasureSpec.getMode(heightMeasureSpec);
+                int size = MeasureSpec.getSize(heightMeasureSpec);
+                int limit = mode == MeasureSpec.UNSPECIFIED ? cap : Math.min(size, cap);
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
+            }
+        };
+    }
+
     static LinearLayout sheetRoot(Context ctx, boolean incognito) {
-        LinearLayout sheet = new LinearLayout(ctx);
+        final LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, incognito),
                 24f, 1, VeloTheme.divider(ctx, incognito)));
-        int p = VeloTheme.dp(ctx, 18);
-        sheet.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 20));
+        final int p = VeloTheme.dp(ctx, 18);
+        final int basePadBottom = VeloTheme.dp(ctx, 20);
+        sheet.setPadding(p, VeloTheme.dp(ctx, 12), p, basePadBottom);
+        sheet.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override
+            public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets insets) {
+                int nav = android.os.Build.VERSION.SDK_INT >= 30
+                        ? insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom
+                        : insets.getSystemWindowInsetBottom();
+                sheet.setPadding(p, sheet.getPaddingTop(), p, basePadBottom + Math.max(0, nav));
+                return insets;
+            }
+        });
 
         View handle = new View(ctx);
         handle.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, incognito), 99f, 0, 0));

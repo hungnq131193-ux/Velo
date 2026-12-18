@@ -48,6 +48,11 @@ final class VeloPageReader {
         /** 1.2.1 F2: notifies the browser so the dynamic background-media island stays in step. */
         default void onReaderStateChanged() {
         }
+
+        /** 1.3.2: clearance in px needed above visible bottom toolbar + system navigation bar. */
+        default int bottomClearancePx() {
+            return 0;
+        }
     }
 
     static final float[] RATES = {1f, 1.25f, 1.5f, 0.8f};
@@ -752,18 +757,31 @@ final class VeloPageReader {
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         lp.leftMargin = dp(12);
         lp.rightMargin = dp(12);
-        lp.bottomMargin = dp(84);
+        int hostClear = host != null ? host.bottomClearancePx() : 0;
+        lp.bottomMargin = Math.max(dp(72), hostClear + dp(12));
         parent.addView(bar, lp);
         bar.setAlpha(0f);
         bar.setTranslationY(dp(16));
         bar.animate().alpha(1f).translationY(0f).setDuration(180L).start();
     }
 
+    void syncBottomClearance() {
+        if (bar != null && bar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) bar.getLayoutParams();
+            int hostClear = host != null ? host.bottomClearancePx() : 0;
+            int want = Math.max(dp(72), hostClear + dp(12));
+            if (lp.bottomMargin != want) {
+                lp.bottomMargin = want;
+                bar.setLayoutParams(lp);
+            }
+        }
+    }
+
     private TextView chip(int accent, boolean dark) {
         TextView c = VeloTheme.text(act, "", 12.5f, accent, true);
         c.setGravity(Gravity.CENTER);
         c.setPadding(dp(10), dp(6), dp(10), dp(6));
-        c.setBackground(VeloTheme.rounded(act, VeloTheme.accentSoft(act, false), 99f, 0, 0));
+        c.setBackground(VeloTheme.rounded(act, VeloTheme.accentSoft(act, barIncognito), 99f, 0, 0));
         return c;
     }
 
@@ -790,8 +808,9 @@ final class VeloPageReader {
 
     private void setPlayIcon(boolean playing) {
         if (playBtn != null) {
+            int iconColor = VeloTheme.isDark(act, barIncognito) ? BarChip.HERO_ICON_DARK : 0xFFFFFFFF;
             playBtn.setImageDrawable(VeloIcons.stroke(act, playing ? VeloIcons.PAUSE : VeloIcons.PLAY, 20,
-                    0xFFFFFFFF));
+                    iconColor));
         }
     }
 

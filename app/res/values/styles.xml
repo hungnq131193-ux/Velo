@@ -6,8 +6,10 @@
         <item name="android:windowBackground">@color/velo_window_bg</item>
     </style>
 
-    <!-- Incognito (1.1.7): its cold start shows the incognito colour, never a white flash. -->
-    <style name="VeloIncognitoTheme" parent="VeloBrowserTheme">
+    <!-- Incognito (1.1.7 / 1.3.2): always dark parent so system dialogs & cold start never flash white. -->
+    <style name="VeloIncognitoTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
         <item name="android:windowBackground">@color/velo_incognito_bg</item>
     </style>
     <!-- 1.2.3 Trợ lý Velo: translucent window, the app below stays visible behind the assistant card. -->

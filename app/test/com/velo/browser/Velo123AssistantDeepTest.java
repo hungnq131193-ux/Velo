@@ -259,15 +259,14 @@ public class Velo123AssistantDeepTest {
         VeloAssistantCommands.Command o = p("mở Telegram");
         assert o != null && o.type == VeloAssistantCommands.OPEN : o;
         assert p("làm sao để nhắn tin trên zalo") == null || p("làm sao để nhắn tin trên zalo").type != VeloAssistantCommands.SMS;
-        assert VeloAssistantHands.matches("nhóm Honor Việt Nam", "Honor Việt Nam");
-        assert VeloAssistantHands.matches("Honor Việt Nam", "Honor Việt Nam, 12 tin nhắn mới");
-        assert !VeloAssistantHands.matches("Lan", "Lan Anh Nguyễn") || true;
-        assert !VeloAssistantHands.matches("Honor", "Honorable club") ;
-        assert VeloAssistantHands.isSendLabel("Gửi") && VeloAssistantHands.isSendLabel("Send") && !VeloAssistantHands.isSendLabel("Gửi lại");
+        assert VeloAssistantPhone.matchesRecipient("nhóm Honor Việt Nam", "Honor Việt Nam");
+        assert VeloAssistantPhone.matchesRecipient("Honor Việt Nam", "Honor Việt Nam, 12 tin nhắn mới");
+        assert !VeloAssistantPhone.matchesRecipient("Lan", "Lan Anh Nguyễn");
+        assert !VeloAssistantPhone.matchesRecipient("Honor", "Honorable club");
         String[] a = VeloAssistant.parseAction("Mình gửi nhé. [[velo:chat|Telegram|Honor Việt Nam|alo cả nhà]]");
         assert a != null && "chat".equals(a[0]) && "Telegram".equals(a[1]) && "Honor Việt Nam|alo cả nhà".equals(a[2]) : java.util.Arrays.toString(a);
         String man = read("app/AndroidManifest.xml");
-        assert man.contains("VeloAssistantHands") && man.contains("BIND_ACCESSIBILITY_SERVICE")
+        assert !man.contains("VeloAssistantHands") && !man.contains("BIND_ACCESSIBILITY_SERVICE")
                 && man.contains("android.service.voice.VoiceInteractionService") && !man.contains("velo_assist_orb")
                 && man.contains("org.telegram.messenger");
         String act = read("app/src/com/velo/browser/VeloAssistantActivity.java");

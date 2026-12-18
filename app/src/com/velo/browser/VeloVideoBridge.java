@@ -148,6 +148,17 @@ public final class VeloVideoBridge {
         return st != null ? st.lastTouchUptimeMs : 0L;
     }
 
+    /** Shifts cached iframe screen bounds immediately on scroll so stale pre-scroll rects never steal horizontal swipes. */
+    public static void onWebViewScrolled(WebView webView, int dx, int dy) {
+        if (webView == null || (dx == 0 && dy == 0)) {
+            return;
+        }
+        TabMediaState st = STATES.get(webView);
+        if (st != null && st.lastIframeScreenRect != null) {
+            st.lastIframeScreenRect.offset(-dx, -dy);
+        }
+    }
+
     public static void attachToWebView(final WebView webView, VideoUiCallback callback) {
         if (webView == null) {
             return;

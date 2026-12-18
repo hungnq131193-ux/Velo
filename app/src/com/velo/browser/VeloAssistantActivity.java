@@ -452,8 +452,9 @@ public final class VeloAssistantActivity extends Activity {
         int fixed = VeloTheme.dp(this, page != null ? 250 : 236) + (listenStage.getVisibility() == View.VISIBLE
                 ? VeloTheme.dp(this, 96) : 0);
         int room = h - insetTop - insetBottom - fixed - VeloTheme.dp(this, 24);
-        int cap = (int) ((h - insetTop) * 0.66f);
-        threadScroll.setMaxHeight(Math.max(VeloTheme.dp(this, 110), Math.min(cap, room)));
+        int cap = Math.max(0, (int) ((h - insetTop) * 0.66f));
+        int floor = Math.min(VeloTheme.dp(this, 110), Math.max(0, room));
+        threadScroll.setMaxHeight(Math.max(floor, Math.min(cap, Math.max(0, room))));
     }
 
     // ------------------------------------------------------------------ UI
@@ -509,6 +510,8 @@ public final class VeloAssistantActivity extends Activity {
         }
         cardBasePadBottom = dp(12);
         card.setPadding(dp(18), dp(10), dp(18), cardBasePadBottom);
+        card.setClipToPadding(false);
+        card.setClipChildren(false);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         root.addView(card, clp);
@@ -856,6 +859,8 @@ public final class VeloAssistantActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
 
         inputSlot = new FrameLayout(this);
         inputPill = new LinearLayout(this);
@@ -974,6 +979,8 @@ public final class VeloAssistantActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         row.setPadding(0, dp(2), 0, 0);
 
         answerStyleChip = toggleChip("Chế độ: " + VeloAssistant.getAnswerStyleLabel(this), VeloIcons.SPARK);
@@ -2511,7 +2518,7 @@ public final class VeloAssistantActivity extends Activity {
 
     /**
      * A message in a chat app (Zalo, Telegram, Messenger, WhatsApp, Viber): Velo writes it, the user checks it, then
-     * Velo opens the app's share screen. With "Velo tự bấm gửi" on, Velo also picks the chat and taps Send.
+     * Velo opens the recipient's direct chat thread via phone/username deep link (or the app's share screen).
      */
     private void chatDraft(final String app, final String who, String body) {
         final String label = VeloAssistantCommands.chatLabel(app);
@@ -2557,6 +2564,19 @@ public final class VeloAssistantActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         elp.topMargin = dp(8);
         card.addView(edit, elp);
+        final String[] resolvedPhone = {who != null ? VeloAssistantCommands.phoneNumber(VeloAssistantCommands.fold(who)) : null};
+        if (who != null && resolvedPhone[0] == null && VeloAssistantPhone.has(this, Manifest.permission.READ_CONTACTS)) {
+            final Context appCtx = getApplicationContext();
+            VeloExecutors.io(new Runnable() {
+                @Override
+                public void run() {
+                    final String found = VeloAssistantPhone.resolveExactChatPhone(appCtx, who);
+                    if (found != null) {
+                        resolvedPhone[0] = found;
+                    }
+                }
+            });
+        }
         final boolean[] done = {false};
         final Runnable send = new Runnable() {
             @Override
@@ -2573,17 +2593,23 @@ public final class VeloAssistantActivity extends Activity {
                     pending = null;
                 }
                 setChildrenEnabled(card, false);
-                boolean hands = who != null && VeloAssistantHands.enabled(VeloAssistantActivity.this);
-                if (hands) {
-                    VeloAssistantHands.start(new VeloAssistantHands.Job(new String[]{pkg}, who, msgText, label));
-                }
-                if (VeloAssistantPhone.shareToApp(VeloAssistantActivity.this, pkg, msgText)) {
-                    m.text.setText(hands ? "Mình đang gửi qua " + label + " cho " + who + "…"
-                            : "Mình đã mở " + label + " với nội dung soạn sẵn, bạn chọn "
+                int sentMode = VeloAssistantPhone.openChatMessage(
+                        VeloAssistantActivity.this, app, pkg, who, resolvedPhone[0], msgText);
+                if (sentMode == 2) {
+                    m.text.setText("Mình đã mở thẳng cuộc trò chuyện"
+                            + (who != null ? " với " + who : "") + " trên " + label
+                            + " kèm nội dung soạn sẵn, bạn bấm Gửi nhé.");
+                    closeSoon();
+                } else if (sentMode == 1) {
+                    m.text.setText("Mình đã mở cuộc trò chuyện"
+                            + (who != null ? " với " + who : "") + " trên " + label
+                            + " và chép sẵn nội dung vào bộ nhớ tạm, bạn dán rồi bấm Gửi nhé.");
+                    closeSoon();
+                } else if (sentMode == 3) {
+                    m.text.setText("Mình đã mở " + label + " với nội dung soạn sẵn, bạn chọn "
                             + (who != null ? who : "người nhận") + " rồi bấm Gửi nhé.");
                     closeSoon();
                 } else {
-                    VeloAssistantHands.cancel();
                     m.text.setText("Không mở được " + label + " lúc này.");
                     setChildrenEnabled(card, true);
                     done[0] = false;
@@ -2619,43 +2645,12 @@ public final class VeloAssistantActivity extends Activity {
             }
         }));
         card.addView(buttons);
-        boolean handsOn = VeloAssistantHands.enabled(this);
-        if (!handsOn && who != null) {
-            TextView tip = VeloTheme.text(this, "Bật \"Velo tự bấm gửi\" để Velo tự chọn " + who
-                    + " và bấm Gửi trong " + label + ".", 12.5f, fg2(), false);
-            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT);
-            tlp.topMargin = dp(10);
-            card.addView(tip, tlp);
-            LinearLayout row2 = buttonRow();
-            row2.addView(action(VeloIcons.SETTINGS, "Bật tự bấm gửi", new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    openHandsSettings();
-                }
-            }));
-            card.addView(row2);
-        }
         Pending p = new Pending();
         p.yes = send;
         p.no = cancel;
         pending = p;
         m.card("Mình soạn sẵn tin nhắn, bạn xem rồi bấm Gửi (hoặc nói \"gửi đi\"):", card);
         askBack("Mình soạn tin gửi " + (who != null ? who + " " : "") + "qua " + label + ": " + text0 + ". Gửi nhé?");
-    }
-
-    /** Accessibility settings, where the user turns "Velo tự bấm gửi" on (the assistant stays open meanwhile). */
-    private void openHandsSettings() {
-        Intent i = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
-        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            awaitingResult = true;
-            startActivity(i);
-            Toast.makeText(this, "Chọn \"Velo tự bấm gửi\" rồi bật lên", Toast.LENGTH_LONG).show();
-        } catch (RuntimeException e) {
-            awaitingResult = false;
-            VeloLog.w(TAG, "accessibility settings", e);
-        }
     }
 
     /** Says the question (voice) and listens for the answer; typed conversations just show it. */
@@ -2715,6 +2710,8 @@ public final class VeloAssistantActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(10);

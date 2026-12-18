@@ -327,6 +327,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     private boolean ytModeApplied = false;
     private EditText findInput;
     private TextView findCountTv;
+    private ImageView findPrevBtn;
+    private ImageView findNextBtn;
+    private ImageView findCloseBtn;
 
     private FrameLayout viewportContainer;
     private PullToRefreshLayout swipeRefreshLayout;
@@ -1242,44 +1245,44 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         findCountTv.setPadding(dp(8), 0, dp(8), 0);
         findBar.addView(findCountTv);
 
-        ImageView prevBtn = new ImageView(this);
-        prevBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_UP, 18, VeloTheme.textPrimary(this, inc)));
+        findPrevBtn = new ImageView(this);
+        findPrevBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_UP, 18, VeloTheme.textPrimary(this, inc)));
         int p = dp(8);
-        prevBtn.setPadding(p, p, p, p);
-        prevBtn.setContentDescription("Kết quả trước");
-        prevBtn.setOnClickListener(new View.OnClickListener() {
+        findPrevBtn.setPadding(p, p, p, p);
+        findPrevBtn.setContentDescription("Kết quả trước");
+        findPrevBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 BrowserTab cur = activeTab();
                 if (cur != null && cur.webView != null) cur.webView.findNext(false);
             }
         });
-        findBar.addView(prevBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        findBar.addView(findPrevBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-        ImageView nextBtn = new ImageView(this);
-        nextBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_DOWN, 18, VeloTheme.textPrimary(this, inc)));
-        nextBtn.setPadding(p, p, p, p);
-        nextBtn.setContentDescription("Kết quả tiếp theo");
-        nextBtn.setOnClickListener(new View.OnClickListener() {
+        findNextBtn = new ImageView(this);
+        findNextBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_DOWN, 18, VeloTheme.textPrimary(this, inc)));
+        findNextBtn.setPadding(p, p, p, p);
+        findNextBtn.setContentDescription("Kết quả tiếp theo");
+        findNextBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 BrowserTab cur = activeTab();
                 if (cur != null && cur.webView != null) cur.webView.findNext(true);
             }
         });
-        findBar.addView(nextBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        findBar.addView(findNextBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
 
-        ImageView closeFind = new ImageView(this);
-        closeFind.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CLOSE, 18, VeloTheme.textPrimary(this, inc)));
-        closeFind.setPadding(p, p, p, p);
-        closeFind.setContentDescription("Đóng tìm trong trang");
-        closeFind.setOnClickListener(new View.OnClickListener() {
+        findCloseBtn = new ImageView(this);
+        findCloseBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CLOSE, 18, VeloTheme.textPrimary(this, inc)));
+        findCloseBtn.setPadding(p, p, p, p);
+        findCloseBtn.setContentDescription("Đóng tìm trong trang");
+        findCloseBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 closeFindInPage();
             }
         });
-        findBar.addView(closeFind, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        findBar.addView(findCloseBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
     }
 
     /** What the bar colours depend on (1.3.0: the full restyle + New Tab page rebuild only when it changes). */
@@ -1323,6 +1326,18 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         styleTranslateBar();
         findInput.setTextColor(pri);
         findInput.setHintTextColor(sec);
+        if (findCountTv != null) {
+            findCountTv.setTextColor(sec);
+        }
+        if (findPrevBtn != null) {
+            findPrevBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_UP, 18, pri));
+        }
+        if (findNextBtn != null) {
+            findNextBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CHEVRON_DOWN, 18, pri));
+        }
+        if (findCloseBtn != null) {
+            findCloseBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.CLOSE, 18, pri));
+        }
 
         if (swipeRefreshLayout != null) {
             swipeRefreshLayout.applyTheme(inc);
@@ -1335,6 +1350,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         if (tabSwitcherOverlay != null) {
             tabSwitcherOverlay.applyTheme();
+            if (tabSwitcherOverlay.getVisibility() == View.VISIBLE) {
+                refreshTabSwitcherCards();
+            }
         }
         refreshToolbarForActiveTab();
     }
@@ -1460,8 +1478,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         if (!ytModeApplied && activeCustomVideoView == null && !isInPipCompat()) {
             Window w = getWindow();
-            w.setStatusBarColor(bar);
-            if (VeloConfig.isBottomToolbar(this)) {
+            if (w.getStatusBarColor() != bar) {
+                w.setStatusBarColor(bar);
+            }
+            if (VeloConfig.isBottomToolbar(this) && w.getNavigationBarColor() != bar) {
                 w.setNavigationBarColor(bar);
             }
         }
@@ -1560,14 +1580,23 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         probePageTint(tab, view, delayMs, false);
     }
 
+    private static final int TAG_TINT_PROBE = 0x7f7e0b19;
+
     /** {@code acceptNone}: a page that names no colour at all returns the bars to the theme colour. */
     private void probePageTint(final BrowserTab tab, final WebView view, long delayMs, final boolean acceptNone) {
         if (isIncognitoMode() || view == null || !VeloConfig.isPageTint(this)) {
             return;
         }
+        Object prev = view.getTag(TAG_TINT_PROBE);
+        if (prev instanceof Runnable) {
+            view.removeCallbacks((Runnable) prev);
+        }
         final Runnable probe = new Runnable() {
             @Override
             public void run() {
+                if (view.getTag(TAG_TINT_PROBE) == this) {
+                    view.setTag(TAG_TINT_PROBE, null);
+                }
                 if (tab.webView != view || tab.isNtp() || isFinishing()) {
                     return;
                 }
@@ -1594,6 +1623,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (delayMs <= 0) {
             probe.run();
         } else {
+            view.setTag(TAG_TINT_PROBE, probe);
             view.postDelayed(probe, delayMs);
         }
     }
@@ -2391,6 +2421,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             uncoverViewportAfterFrame(wv);
         }
         showBars(realSwitch);
+        if (!cur.isNtp()) {
+            barsHider().pageSettled();
+        }
         if (slipDir != 0) {
             slipIn(cur, slipDir);
         }
@@ -3735,21 +3768,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 dspOn ? 0xEB15182B : 0xE6181B24,
                 20f, 1, dspOn ? 0x9900D4C8 : 0x427C5CFF));
 
-        int clearBottom = 0;
-        if (!barsHider().bottomHidden() && bottomNavToolbar != null
-                && bottomNavToolbar.getParent() != null && bottomNavToolbar.getVisibility() == View.VISIBLE) {
-            clearBottom = bottomNavToolbar.getHeight() > 0 ? bottomNavToolbar.getHeight() : dp(54);
-        } else if (bottomNavToolbar != null && bottomNavToolbar.getVisibility() == View.VISIBLE) {
-            clearBottom = bottomNavToolbar.getPaddingBottom();
-        }
-        if (viewportContainer != null) {
-            clearBottom = Math.max(clearBottom, viewportContainer.getPaddingBottom());
-        }
+        int clearBottom = activeBottomUiClearancePx();
+        boolean islandAtBottom = readingIsland != null && readingIsland.getParent() == rootStack
+                && readingIsland.getAlpha() > 0.2f
+                && (barsAutoHiddenForIsland ? barsHider().bottomHidden() : VeloConfig.isBottomToolbar(this));
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.END);
         plp.rightMargin = dp(12);
-        plp.bottomMargin = clearBottom + dp(12);
+        plp.bottomMargin = clearBottom + dp(islandAtBottom ? 50 : 12);
 
         boolean alreadyVisible = dspAutoPill.getParent() == rootStack && dspAutoPill.getAlpha() > 0.5f;
         dspAutoPill.setClickable(true);
@@ -3777,6 +3804,20 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             rootStack.removeCallbacks(dimDspAutoPill);
             rootStack.postDelayed(dimDspAutoPill, 5500L);
         }
+    }
+
+    private int activeBottomUiClearancePx() {
+        int clearBottom = 0;
+        if (!barsHider().bottomHidden() && bottomNavToolbar != null
+                && bottomNavToolbar.getParent() != null && bottomNavToolbar.getVisibility() == View.VISIBLE) {
+            clearBottom = bottomNavToolbar.getHeight() > 0 ? bottomNavToolbar.getHeight() : dp(54);
+        } else if (bottomNavToolbar != null && bottomNavToolbar.getVisibility() == View.VISIBLE) {
+            clearBottom = bottomNavToolbar.getPaddingBottom();
+        }
+        if (viewportContainer != null) {
+            clearBottom = Math.max(clearBottom, viewportContainer.getPaddingBottom());
+        }
+        return clearBottom;
     }
 
     /** Shown while the bars are hidden ("● host · 2/3") or while another tab plays video/speech (1.2.1 F2). */
@@ -5151,6 +5192,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         rootStack.post(islandSyncRunnable);
                     }
                 }
+
+                @Override
+                public int bottomClearancePx() {
+                    return activeBottomUiClearancePx();
+                }
             });
         }
         final String url = cur.webView.getUrl() != null ? cur.webView.getUrl() : cur.url;
@@ -5758,15 +5804,24 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         wv.addJavascriptInterface(pageDownloads().bridge(), PageDownloads.BRIDGE_NAME);
         wv.addJavascriptInterface(new BarsScrollBridge(tab), "__veloBars");
         if (Build.VERSION.SDK_INT >= 23) {
+            final boolean[] settleArmed = {false};
+            final long[] lastScrollUptime = {0L};
             final Runnable settled = new Runnable() {
                 @Override
                 public void run() {
-                    // 1.1.2: no screen copy while a video plays or the page is still loading (each copy
-                    // costs a GPU read-back = a dropped frame); the tab switcher copies on open anyway.
+                    settleArmed[0] = false;
+                    long rem = lastScrollUptime[0] + 1500L - android.os.SystemClock.uptimeMillis();
+                    if (rem > 0) {
+                        settleArmed[0] = true;
+                        wv.postDelayed(this, Math.max(200L, rem));
+                        return;
+                    }
+                    // 1.1.2 / 1.3.2: no screen copy while a video plays or loading, and throttled to 20 s
+                    // (tab switcher, tab strip, tab switch and onPause capture fresh previews on demand).
                     if (tab.loading || VeloVideoBridge.isVideoPlaying(tab.webView)) {
                         return;
                     }
-                    if (System.currentTimeMillis() - tab.thumbTimeMs > 10_000L || tab.thumbScrollDirty) {
+                    if (tab.thumbnail == null || System.currentTimeMillis() - tab.thumbTimeMs > 20_000L) {
                         tab.thumbScrollDirty = false;
                         scheduleThumbnailCapture(tab);
                     }
@@ -5775,12 +5830,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             wv.setOnScrollChangeListener(new View.OnScrollChangeListener() {
                 @Override
                 public void onScrollChange(View v, int x, int y, int ox, int oy) {
+                    VeloVideoBridge.onWebViewScrolled(wv, x - ox, y - oy);
                     if (tab == activeTab() && scrollIsFromUser()) {
                         onPageScrolledForBars(y, oy);
                     }
                     tab.thumbScrollDirty = true;
-                    v.removeCallbacks(settled);
-                    v.postDelayed(settled, 1500);
+                    lastScrollUptime[0] = android.os.SystemClock.uptimeMillis();
+                    if (!settleArmed[0] && (tab.thumbnail == null
+                            || System.currentTimeMillis() - tab.thumbTimeMs > 20_000L)) {
+                        settleArmed[0] = true;
+                        v.postDelayed(settled, 1500L);
+                    }
                 }
             });
         }
@@ -6102,6 +6162,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                                 view.getSettings().getUserAgentString()), null);
                     }
                     injectShieldsAndMediaScripts(view, url);
+                    if (tab == activeTab()) {
+                        barsHider().pageSettled();
+                    }
                     probePageTint(tab, view, 0L);
                     probePageTint(tab, view, 350L);
                 }
@@ -6390,7 +6453,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                             swipeRefreshLayout.setRefreshing(false);
                         }
                     } else {
-                        VeloMotion.progressTo(loadProgressBar, Math.max(10, newProgress));
+                        int clamped = Math.max(10, newProgress);
+                        int curShown = loadProgressBar.getProgress() / 100;
+                        if (loadProgressBar.getVisibility() != View.VISIBLE || Math.abs(clamped - curShown) >= 3) {
+                            VeloMotion.progressTo(loadProgressBar, clamped);
+                        }
                     }
                 }
             }
@@ -7005,11 +7072,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
      * element's vertical scroll and reports only after 24 CSS px in one direction (rAF-throttled).
      */
     static final String BARS_SCROLL_JS = "(function(){if(window.__veloBarsHook)return;window.__veloBarsHook=1;"
-            + "var last=new WeakMap(),acc=0,pend=false,top=0,lf=-1,pp=false,pq=false,pt=null,pk=null,py=0;"
-            // 1.1.6 reading progress (‰) of the main scroller, for the island's rim light
-            + "function prog(t,k,y){try{var de=document.documentElement,sh,ih=window.innerHeight||0;"
-            + "if(k===de){sh=Math.max(de.scrollHeight,document.body?document.body.scrollHeight:0)-ih;}"
-            + "else{if(k.clientHeight<ih*0.5)return;sh=k.scrollHeight-k.clientHeight;}"
+            + "var last=new WeakMap(),acc=0,pend=false,top=0,lf=-1,pp=false,pq=false,pt=null,pk=null,py=0,shNode=null,shVal=0,shAt=0;"
+            // 1.1.6 / 1.3.2 reading progress (‰) of the main scroller, caching scrollHeight for 250ms to avoid rAF layout thrash
+            + "function spanOf(k,de,ih){var now=Date.now();if(k===shNode&&now-shAt<250)return shVal;shNode=k;shAt=now;"
+            + "shVal=(k===de)?(Math.max(de.scrollHeight,document.body?document.body.scrollHeight:0)-ih):(k.scrollHeight-k.clientHeight);return shVal;}"
+            + "function prog(t,k,y){try{var de=document.documentElement,ih=window.innerHeight||0;"
+            + "if(k!==de&&k.clientHeight<ih*0.5)return;var sh=spanOf(k,de,ih);"
             + "if(sh<ih*0.5)return;var f=Math.max(0,Math.min(1000,Math.round(y*1000/sh)));"
             + "if(Math.abs(f-lf)>=8||(f>=995&&lf<995)||(f<=5&&lf>5)){lf=f;if(!pp){pp=true;"
             + "requestAnimationFrame(function(){pp=false;try{window.__veloBars.p(lf|0);}catch(_){}});}}}catch(_){}}"
@@ -7017,13 +7085,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             + "return window.scrollY||document.documentElement.scrollTop||document.body.scrollTop||0;"
             + "return t.scrollTop||0;}"
             + "document.addEventListener('scroll',function(e){var t=e.target||document;"
-            + "var k=(t===document||t===document.body)?document.documentElement:t;"
+            + "var de=document.documentElement,k=(t===document||t===document.body)?de:t;"
             + "if(!k||typeof k!=='object')return;var y=pos(t),p=last.get(k);last.set(k,y);"
             + "if(p===undefined)return;var d=y-p;if(!d)return;pt=t;pk=k;py=y;if(!pq){pq=true;"
-            // 1.3.0: scroll height is read at most once per frame (not on every scroll event)
-            + "requestAnimationFrame(function(){pq=false;prog(pt,pk,py);});}if((d>0)!==(acc>0))acc=0;acc+=d;top=y;"
+            + "requestAnimationFrame(function(){pq=false;prog(pt,pk,py);});}"
+            // 1.3.2: main document scroll is already driven natively by WebView.OnScrollChangeListener; only large inner scrollers report __veloBars.s
+            + "if(k!==document.documentElement&&k.clientHeight>=(window.innerHeight||0)*0.5&&k.clientWidth>=(window.innerWidth||0)*0.5){"
+            + "if((d>0)!==(acc>0))acc=0;acc+=d;top=y;"
             + "if(Math.abs(acc)>=24&&!pend){pend=true;var a=acc;acc=0;requestAnimationFrame(function(){"
-            + "pend=false;try{window.__veloBars.s(a|0,top|0);}catch(_){}});}},{capture:true,passive:true});})();";
+            + "pend=false;try{window.__veloBars.s(a|0,top|0);}catch(_){}});}}},{capture:true,passive:true});})();";
 
     /** Scroll reports from {@link #BARS_SCROLL_JS}; acted on only shortly after the user touched the page. */
     private final class BarsScrollBridge {
@@ -8280,7 +8350,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     void syncKeepScreenOn() {
         BrowserTab t = tabs.isEmpty() ? null : activeTab();
-        boolean keep = VeloVideoBridge.shouldKeepScreenOn(activeCustomVideoView != null,
+        boolean fsHold = activeCustomVideoView != null
+                && (fullscreenVideoContainer == null || fullscreenVideoContainer.shouldHoldScreenOn());
+        boolean keep = VeloVideoBridge.shouldKeepScreenOn(fsHold,
                 t != null && VeloVideoBridge.isAudibleVideoPlaying(t.webView), false);
         if (keep == keepScreenOnApplied) {
             return; // most reports change nothing: skip the window attribute round-trip
@@ -8339,6 +8411,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
         } else if (!isInPipCompat()) {
             showBars(false);
+            if (pageReader != null && pageReader.isActive()) {
+                pageReader.syncBottomClearance();
+            }
         }
         lastUiNightMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         // "Theo hệ thống" theme: follow the system dark-mode switch without restarting the activity.
@@ -8980,6 +9055,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             if (fsPlaying && cur != null && cur.webView != null) {
                 pipGuardsMayBeArmed = true;
                 VeloVideoBridge.armPipTransition(cur.webView, true);
+            } else if (!isInPipCompat() && cur != null && cur.webView != null
+                    && !VeloVideoBridge.shouldKeepWebViewAwake(this, cur.webView)) {
+                cur.webView.onPause();
             }
             return;
         }
@@ -9023,21 +9101,32 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             BrowserStorage.flushPendingAsync();
         }
         boolean inPip = pipSessionFromFullscreen || isInPipCompat();
-        boolean hasFs = activeCustomVideoView != null;
+        boolean hasFs = activeCustomVideoView != null
+                && (fullscreenVideoContainer == null || fullscreenVideoContainer.wasPlayingForPip());
         boolean bgAudio = anyTabKeepingMediaAwake();
-        if (!isChangingConfigurations() && shouldFreezeWebViewTimersOnBackground(inPip, hasFs, bgAudio)) {
-            WebView anyLive = null;
-            for (int i = 0; i < tabs.size(); i++) {
-                WebView wv = tabs.get(i).webView;
-                if (wv != null) {
-                    wv.onPause();
-                    VeloMediaService.clearFor(wv);
-                    anyLive = wv;
+        if (!isChangingConfigurations()) {
+            if (shouldFreezeWebViewTimersOnBackground(inPip, hasFs, bgAudio)) {
+                WebView anyLive = null;
+                for (int i = 0; i < tabs.size(); i++) {
+                    WebView wv = tabs.get(i).webView;
+                    if (wv != null) {
+                        wv.onPause();
+                        VeloMediaService.clearFor(wv);
+                        anyLive = wv;
+                    }
                 }
-            }
-            if (anyLive != null && !webViewTimersFrozen) {
-                anyLive.pauseTimers();
-                webViewTimersFrozen = true;
+                if (anyLive != null && !webViewTimersFrozen) {
+                    anyLive.pauseTimers();
+                    webViewTimersFrozen = true;
+                }
+            } else {
+                for (int i = 0; i < tabs.size(); i++) {
+                    WebView wv = tabs.get(i).webView;
+                    if (wv != null && !VeloVideoBridge.shouldKeepWebViewAwake(this, wv)
+                            && !(inPip && tabs.get(i) == activeTab())) {
+                        wv.onPause();
+                    }
+                }
             }
         }
         if (!isChangingConfigurations() && !isIncognitoMode()) {

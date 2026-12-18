@@ -470,37 +470,68 @@ public final class VeloAudioDsp {
     private static LegacyBackend globalLegacy;
     private static boolean routeWatchRegistered = false;
     private static AudioDeviceCallback routeCallback;
-    private static Handler adaptHandler;
+    private static boolean volumeWatchRegistered = false;
+    private static android.content.BroadcastReceiver volumeReceiver;
     private static int lastStreamVolume = -1;
 
-    private static final Runnable ADAPT_POLL = new Runnable() {
-        @Override
-        public void run() {
-            Context ctx = appContextRef;
-            if (ctx == null) {
+    private static final String VOLUME_CHANGED_ACTION = "android.media.VOLUME_CHANGED_ACTION";
+
+    private static void syncVolumeWatchLocked(final Context ctx, boolean want) {
+        if (ctx == null) {
+            return;
+        }
+        Context app = ctx.getApplicationContext();
+        if (want) {
+            if (volumeWatchRegistered) {
                 return;
             }
-            boolean keepPolling = false;
-            synchronized (LOCK) {
-                State st = ensureStateLocked(ctx);
-                boolean engaged = shouldEngageDsp(st.enabled, appInForeground, bgMediaPlaying || extraPlayerSessionId > 0);
-                if (engaged && st.adaptBass) {
-                    keepPolling = true;
-                    AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
-                    if (am != null) {
-                        int vol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-                        if (vol != lastStreamVolume) {
-                            lastStreamVolume = vol;
-                            syncHardwareLocked(ctx, false);
+            if (volumeReceiver == null) {
+                volumeReceiver = new android.content.BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context c, android.content.Intent intent) {
+                        Context ref = appContextRef != null ? appContextRef : c;
+                        if (ref == null) {
+                            return;
+                        }
+                        synchronized (LOCK) {
+                            State st = ensureStateLocked(ref);
+                            boolean engaged = shouldEngageDsp(
+                                    st.enabled, appInForeground, bgMediaPlaying || extraPlayerSessionId > 0);
+                            if (!engaged || !st.adaptBass) {
+                                return;
+                            }
+                            AudioManager am = (AudioManager) ref.getSystemService(Context.AUDIO_SERVICE);
+                            if (am != null) {
+                                int vol = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                                if (vol != lastStreamVolume) {
+                                    lastStreamVolume = vol;
+                                    syncHardwareLocked(ref, false);
+                                }
+                            }
                         }
                     }
+                };
+            }
+            try {
+                android.content.IntentFilter filter = new android.content.IntentFilter(VOLUME_CHANGED_ACTION);
+                if (Build.VERSION.SDK_INT >= 33) {
+                    app.registerReceiver(volumeReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+                } else {
+                    app.registerReceiver(volumeReceiver, filter);
                 }
+                volumeWatchRegistered = true;
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "Volume receiver register skipped", e);
             }
-            if (keepPolling && adaptHandler != null) {
-                adaptHandler.postDelayed(this, 1800L);
+        } else if (volumeWatchRegistered && volumeReceiver != null) {
+            try {
+                app.unregisterReceiver(volumeReceiver);
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "Volume receiver unregister skipped", e);
             }
+            volumeWatchRegistered = false;
         }
-    };
+    }
 
     private static Context appContextRef;
 
@@ -717,15 +748,7 @@ public final class VeloAudioDsp {
             globalLegacy = null;
         }
 
-        if (st.adaptBass) {
-            if (adaptHandler == null) {
-                adaptHandler = new Handler(Looper.getMainLooper());
-            }
-            adaptHandler.removeCallbacks(ADAPT_POLL);
-            adaptHandler.postDelayed(ADAPT_POLL, 1800L);
-        } else if (adaptHandler != null) {
-            adaptHandler.removeCallbacks(ADAPT_POLL);
-        }
+        syncVolumeWatchLocked(ctx, st.adaptBass);
     }
 
     private static void ensureRouteWatchLocked(final Context ctx) {
@@ -771,9 +794,7 @@ public final class VeloAudioDsp {
     }
 
     private static void releaseAllHardwareLocked(Context ctx) {
-        if (adaptHandler != null) {
-            adaptHandler.removeCallbacks(ADAPT_POLL);
-        }
+        syncVolumeWatchLocked(ctx, false);
         if (globalBackend28 != null) {
             globalBackend28.release();
             globalBackend28 = null;

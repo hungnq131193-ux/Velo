@@ -138,7 +138,7 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 | `VeloXhrRelay.SHIM_JS` | Chỉ chuyển tiếp XHR khi trang không tự đặt `X-Requested-With` (WebView giữ nguyên giá trị trang đặt, chỉ thêm tên gói khi thiếu header). |
 | `VeloAssistantActivity.confirmCall(…, auto)` | `auto` chỉ đúng khi người dùng đọc số hoặc tên khớp đúng (`VeloAssistantPhone.isSureMatch`); hành động `[[velo:call|…]]` của Gemini luôn `auto = false`. |
 | `VeloAssistantPhone.sendSms(…, token)` | Mỗi phần tin nhắn có `PendingIntent` kết quả; `smsSentReceiver` (không xuất ra ngoài) gom đủ rồi mới báo đã gửi. |
-| `VeloAssistantHands.matches` | So tên chính xác (bỏ dấu), không so tiền tố. |
+| `VeloAssistantPhone.matchesRecipient` / `buildDirectChatUri` | So tên chính xác (bỏ dấu, không so tiền tố) để mở liên kết sâu hội thoại theo SĐT danh bạ (`whatsapp://`, `tg://`, `zalo.me`, `viber://`) mà không cần dịch vụ Trợ năng. |
 | `VeloBookmarkBackup` | Xuất / đọc tệp dấu trang Netscape, hàm thuần; khi nhập chỉ nhận http(s), giới hạn 8 MB / 10.000 mục. |
 
 - Test: `Velo124FeaturesTest`.

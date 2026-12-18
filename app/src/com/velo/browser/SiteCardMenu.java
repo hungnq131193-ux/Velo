@@ -1049,6 +1049,7 @@ public final class SiteCardMenu {
                 LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(dp(48), dp(48));
                 c.addView(tile, tl);
                 c.setClipChildren(false);
+                c.setClipToPadding(false);
 
                 TextView tv = VeloTheme.text(ctx, label, 11.5f, textPri, false);
                 tv.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1231,20 +1232,25 @@ public final class SiteCardMenu {
         }
     }
 
-    /** ScrollView that never grows past {@code maxH}; the sheet's drag-to-close respects its scroll. */
+    /** ScrollView that never grows past the live screen budget; adapts dynamically on Portrait/Landscape rotation. */
     static final class MaxHeightScroll extends ScrollView {
-        private final int maxH;
+        private final int fallbackMaxH;
 
         MaxHeightScroll(Context ctx, int maxH) {
             super(ctx);
-            this.maxH = maxH;
+            this.fallbackMaxH = maxH;
         }
 
         @Override
         protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            int liveMaxH = screenH > 0
+                    ? Math.max(VeloTheme.dp(getContext(), 132),
+                    Math.min(Math.round(screenH * 0.78f), screenH - VeloTheme.dp(getContext(), 148)))
+                    : fallbackMaxH;
             int mode = MeasureSpec.getMode(heightMeasureSpec);
             int size = MeasureSpec.getSize(heightMeasureSpec);
-            int limit = mode == MeasureSpec.UNSPECIFIED ? maxH : Math.min(size, maxH);
+            int limit = mode == MeasureSpec.UNSPECIFIED ? liveMaxH : Math.min(size, liveMaxH);
             super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST));
         }
     }

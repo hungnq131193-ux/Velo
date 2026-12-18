@@ -809,6 +809,7 @@ public class VeloCinemaPlayerActivity extends Activity {
                     videoView.seekTo(startPosMs);
                 }
                 videoView.start();
+                setKeepScreenOnFlag(true);
                 applyPlaybackSpeed(currentSpeed);
                 updatePlayPauseIcon(true);
                 onVideoDimensionsKnown(mp.getVideoWidth(), mp.getVideoHeight());
@@ -834,6 +835,7 @@ public class VeloCinemaPlayerActivity extends Activity {
             @Override
             public void onCompletion(MediaPlayer mp) {
                 uiHandler.removeCallbacks(progressTicker);
+                setKeepScreenOnFlag(false);
                 updatePlayPauseIcon(false);
                 if (!isInPipCompat()) {
                     setControlsVisible(true);
@@ -931,6 +933,7 @@ public class VeloCinemaPlayerActivity extends Activity {
         }
         if (videoView.isPlaying()) {
             videoView.pause();
+            setKeepScreenOnFlag(false);
             uiHandler.removeCallbacks(progressTicker);
             updatePlayPauseIcon(false);
             if (!isInPipCompat()) {
@@ -938,6 +941,7 @@ public class VeloCinemaPlayerActivity extends Activity {
             }
         } else {
             videoView.start();
+            setKeepScreenOnFlag(true);
             applyPlaybackSpeed(currentSpeed);
             updatePlayPauseIcon(true);
             syncProgressTicker();
@@ -945,6 +949,18 @@ public class VeloCinemaPlayerActivity extends Activity {
                 showHud(VeloIcons.stroke(this, VeloIcons.PLAY, 18, ACCENT), "Tiếp tục");
                 scheduleAutoHide();
             }
+        }
+    }
+
+    private void setKeepScreenOnFlag(boolean keep) {
+        Window w = getWindow();
+        if (w == null) {
+            return;
+        }
+        if (keep) {
+            w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
     }
 

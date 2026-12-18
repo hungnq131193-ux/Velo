@@ -197,7 +197,11 @@ public final class OmniboxOverlay extends LinearLayout {
         inputField.setTextColor(VeloTheme.textPrimary(ctx, incognito));
         inputField.setHintTextColor(VeloTheme.textSecondary(ctx, incognito));
         CharSequence cur = inputField.getText();
-        refreshActionIcon(cur != null ? cur.toString() : "");
+        String q = cur != null ? cur.toString() : "";
+        refreshActionIcon(q);
+        if (getVisibility() == VISIBLE) {
+            updateSuggestions(q);
+        }
     }
 
     private VeloActionLight.OrbitBorder pillLight;
