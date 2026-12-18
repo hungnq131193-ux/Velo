@@ -51,10 +51,14 @@ final class VeloUnblock {
     private static final Set<String> SITES = Collections.synchronizedSet(new LinkedHashSet<String>());
     /** Host → already checked (true = blocked). */
     private static final Map<String, Boolean> CHECKED = new ConcurrentHashMap<String, Boolean>();
+    /** Hosts currently queued/running in precheckAsync (prevents 40 duplicate tasks for 1 CDN host). */
+    private static final Set<String> IN_FLIGHT = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
     private static final Map<String, String[]> DOH_CACHE = new ConcurrentHashMap<String, String[]>();
     private static volatile ServerSocket server;
     private static volatile boolean everything;
     private static volatile boolean applied;
+    private static volatile boolean enabledCached = true;
+    private static volatile boolean enabledLoaded = false;
     /** Incognito windows route remembered sites but never write new ones down. */
     private static volatile boolean incognito;
     private static DoHClient cloudflare;
@@ -66,10 +70,23 @@ final class VeloUnblock {
     // ------------------------------------------------------------------ settings
 
     static boolean isEnabled(Context ctx) {
-        return ctx != null && ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true);
+        if (ctx == null) {
+            return false;
+        }
+        if (enabledLoaded && ctx.getApplicationContext() == app) {
+            return enabledCached;
+        }
+        boolean v = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, true);
+        if (ctx.getApplicationContext() == app) {
+            enabledCached = v;
+            enabledLoaded = true;
+        }
+        return v;
     }
 
     static void setEnabled(Context ctx, boolean on) {
+        enabledCached = on;
+        enabledLoaded = true;
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply();
         if (on) {
             init(ctx, incognito);
@@ -89,7 +106,10 @@ final class VeloUnblock {
         incognito = incognitoWindow;
         if (app == null) {
             app = ctx.getApplicationContext();
-            String saved = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_HOSTS, "");
+            android.content.SharedPreferences sp = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            enabledCached = sp.getBoolean(KEY_ENABLED, true);
+            enabledLoaded = true;
+            String saved = sp.getString(KEY_HOSTS, "");
             SITES.addAll(parseSites(saved));
         }
         if (isActive() && !SITES.isEmpty() && !applied) {
@@ -270,17 +290,22 @@ final class VeloUnblock {
      * off the WebView thread, so a blocked CDN joins the list without slowing the page down.
      */
     static void precheckAsync(final String url) {
-        if (!isActive() || url == null) {
+        if (!isActive() || url == null || VeloDnsVpnService.isRunning()) {
             return;
         }
-        String host = UrlClassifier.extractHost(url).toLowerCase(Locale.ROOT);
-        if (host.isEmpty() || CHECKED.containsKey(host) || isRouted(host)) {
+        final String host = UrlClassifier.extractHost(url).toLowerCase(Locale.ROOT);
+        if (host.isEmpty() || isIpLiteral(host) || isLocalName(host)
+                || CHECKED.containsKey(host) || isRouted(host) || !IN_FLIGHT.add(host)) {
             return;
         }
         VeloExecutors.net(new Runnable() {
             @Override
             public void run() {
-                precheck(url);
+                try {
+                    precheck(url);
+                } finally {
+                    IN_FLIGHT.remove(host);
+                }
             }
         });
     }
@@ -344,6 +369,25 @@ final class VeloUnblock {
         return true;
     }
 
+    /**
+     * Dedicated bounded DNS lookup pool (never shared with VeloExecutors.net(), preventing 4-thread
+     * self-deadlock when 4 concurrent precheckAsync tasks each await systemLookup).
+     */
+    private static final java.util.concurrent.ThreadPoolExecutor DNS_POOL = buildDnsPool();
+
+    private static java.util.concurrent.ThreadPoolExecutor buildDnsPool() {
+        java.util.concurrent.ThreadPoolExecutor p = new java.util.concurrent.ThreadPoolExecutor(
+                2, 2, 30L, TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<Runnable>(),
+                new java.util.concurrent.ThreadFactory() {
+                    @Override
+                    public Thread newThread(Runnable r) {
+                        return VeloExecutors.newThread("VeloUnblock-dns", r);
+                    }
+                });
+        p.allowCoreThreadTimeOut(true);
+        return p;
+    }
+
     private static List<String> systemLookup(final String host, long timeoutMs) {
         FutureTask<List<String>> f = new FutureTask<List<String>>(new java.util.concurrent.Callable<List<String>>() {
             @Override
@@ -359,7 +403,7 @@ final class VeloUnblock {
                 return out;
             }
         });
-        VeloExecutors.net().execute(f);
+        DNS_POOL.execute(f);
         try {
             return f.get(timeoutMs, TimeUnit.MILLISECONDS);
         } catch (Exception e) {

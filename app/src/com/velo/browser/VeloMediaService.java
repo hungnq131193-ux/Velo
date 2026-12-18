@@ -610,6 +610,7 @@ public final class VeloMediaService extends Service {
         Notification n = buildNotification(info);
         MAIN.removeCallbacks(GRACE_END);
         if (info.playing) {
+            VeloAudioDsp.onBackgroundMediaChanged(this, true);
             goForeground(n);
             acquireLocks();
         } else if (navigatedAway && !inPauseGrace(lastPlayingAtElapsed, now)) {
@@ -619,9 +620,11 @@ public final class VeloMediaService extends Service {
             return;
         } else if (inForeground && inPauseGrace(lastPlayingAtElapsed, now)) {
             // brief pause: stay in the foreground (screen-off playback survives the next track / ad)
+            VeloAudioDsp.onBackgroundMediaChanged(this, true);
             goForeground(n);
             MAIN.postDelayed(GRACE_END, Math.max(1000L, PAUSE_GRACE_MS - (now - lastPlayingAtElapsed) + 500L));
         } else {
+            VeloAudioDsp.onBackgroundMediaChanged(this, false);
             releaseLocks();
             if (inForeground) {
                 // Paused: keep the controls but let the user swipe them away.

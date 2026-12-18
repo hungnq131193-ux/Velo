@@ -627,12 +627,30 @@ final class VeloPlayFx {
             invalidate();
         }
 
+        private void syncClockTick() {
+            removeCallbacks(minuteTick);
+            if (isAttachedToWindow() && getWindowVisibility() == VISIBLE && isShown()) {
+                update();
+                postDelayed(minuteTick, PlayFxSpec.msToNextMinute(System.currentTimeMillis()));
+            }
+        }
+
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
-            removeCallbacks(minuteTick);
-            update();
-            postDelayed(minuteTick, PlayFxSpec.msToNextMinute(System.currentTimeMillis()));
+            syncClockTick();
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            syncClockTick();
+        }
+
+        @Override
+        protected void onVisibilityChanged(View changedView, int visibility) {
+            super.onVisibilityChanged(changedView, visibility);
+            syncClockTick();
         }
 
         @Override

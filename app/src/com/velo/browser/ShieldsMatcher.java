@@ -1352,6 +1352,7 @@ public final class ShieldsMatcher {
 
         boolean isThirdParty = !pageHost.isEmpty()
                 && !(reqHost.equals(pageHost) || registrableDomain(reqHost).equals(page.base));
+        boolean allowDomainBlock = isThirdParty || pageHost.isEmpty();
         if (!aggressiveMode && !isThirdParty && !pageHost.isEmpty()) {
             return false;
         }
@@ -1368,7 +1369,7 @@ public final class ShieldsMatcher {
             if (hasImpDom || hasImpRules) {
                 for (int s = 0; s < suffixCount; s++) {
                     String suffix = suffixes[s];
-                    if (hasImpDom && idx.importantDomains.contains(suffix)) {
+                    if (!isPopup && allowDomainBlock && hasImpDom && idx.importantDomains.contains(suffix)) {
                         return true;
                     }
                     if (hasImpRules) {
@@ -1376,7 +1377,7 @@ public final class ShieldsMatcher {
                         if (impCond != null) {
                             if (lowerHolder == null) lowerHolder = new String[1];
                             for (int i = 0; i < impCond.size(); i++) {
-                                if (matchesNetRuleLazy(impCond.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                                if (matchesNetRuleLazy(impCond.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, false)) {
                                     return true;
                                 }
                             }
@@ -1387,7 +1388,7 @@ public final class ShieldsMatcher {
             if (!idx.importantPatternRules.isEmpty()) {
                 if (lowerHolder == null) lowerHolder = new String[1];
                 for (int i = 0; i < idx.importantPatternRules.size(); i++) {
-                    if (matchesNetRuleLazy(idx.importantPatternRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                    if (matchesNetRuleLazy(idx.importantPatternRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, false)) {
                         return true;
                     }
                 }
@@ -1399,11 +1400,11 @@ public final class ShieldsMatcher {
         boolean hasCondDom = !idx.conditionalDomainRules.isEmpty();
         for (int s = 0; s < suffixCount; s++) {
             String suffix = suffixes[s];
-            if (!isMainFrame && idx.fastBlockDomains.contains(suffix)) {
+            if (!isMainFrame && !isPopup && allowDomainBlock && idx.fastBlockDomains.contains(suffix)) {
                 matchedStandardBlock = true;
                 break;
             }
-            if (isThirdParty && idx.fastThirdPartyDomains.contains(suffix)) {
+            if (isThirdParty && !isPopup && idx.fastThirdPartyDomains.contains(suffix)) {
                 matchedStandardBlock = true;
                 break;
             }
@@ -1412,7 +1413,7 @@ public final class ShieldsMatcher {
                 if (cond != null) {
                     if (lowerHolder == null) lowerHolder = new String[1];
                     for (int i = 0; i < cond.size(); i++) {
-                        if (matchesNetRuleLazy(cond.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                        if (matchesNetRuleLazy(cond.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, false)) {
                             matchedStandardBlock = true;
                             break;
                         }
@@ -1463,7 +1464,7 @@ public final class ShieldsMatcher {
                             if (gBucket != null) {
                                 if (lowerHolder == null) lowerHolder = new String[1];
                                 for (int k = 0, gn = gBucket.size(); k < gn; k++) {
-                                    if (matchesNetRuleLazy(gBucket.get(k), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                                    if (matchesNetRuleLazy(gBucket.get(k), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, false)) {
                                         matchedStandardBlock = true;
                                         break;
                                     }
@@ -1498,7 +1499,7 @@ public final class ShieldsMatcher {
                                 List<NetRule> bucket = idx.tokenBuckets.get(tok);
                                 if (bucket != null) {
                                     for (int k = 0; k < bucket.size(); k++) {
-                                        if (matchesNetRuleLazy(bucket.get(k), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                                        if (matchesNetRuleLazy(bucket.get(k), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, false)) {
                                             matchedStandardBlock = true;
                                             break;
                                         }
@@ -1514,7 +1515,7 @@ public final class ShieldsMatcher {
         if (!matchedStandardBlock && !idx.globalFallbackRules.isEmpty()) {
             if (lowerHolder == null) lowerHolder = new String[1];
             for (int i = 0, n = idx.globalFallbackRules.size(); i < n; i++) {
-                if (matchesNetRuleLazy(idx.globalFallbackRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                if (matchesNetRuleLazy(idx.globalFallbackRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, false)) {
                     matchedStandardBlock = true;
                     break;
                 }
@@ -1526,7 +1527,7 @@ public final class ShieldsMatcher {
                 if (scoped != null) {
                     if (lowerHolder == null) lowerHolder = new String[1];
                     for (int i = 0, n = scoped.size(); i < n; i++) {
-                        if (matchesNetRuleLazy(scoped.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                        if (matchesNetRuleLazy(scoped.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, false)) {
                             matchedStandardBlock = true;
                             break;
                         }
@@ -1552,7 +1553,7 @@ public final class ShieldsMatcher {
                     if (exDomList != null) {
                         if (lowerHolder == null) lowerHolder = new String[1];
                         for (int i = 0; i < exDomList.size(); i++) {
-                            if (matchesNetRuleLazy(exDomList.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                            if (matchesNetRuleLazy(exDomList.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, true)) {
                                 return false;
                             }
                         }
@@ -1563,7 +1564,7 @@ public final class ShieldsMatcher {
         if (!idx.exceptionPatternRules.isEmpty()) {
             if (lowerHolder == null) lowerHolder = new String[1];
             for (int i = 0; i < idx.exceptionPatternRules.size(); i++) {
-                if (matchesNetRuleLazy(idx.exceptionPatternRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType)) {
+                if (matchesNetRuleLazy(idx.exceptionPatternRules.get(i), reqHost, requestUrl, lowerHolder, pageHost, isThirdParty, isPopup, resourceType, true)) {
                     return false;
                 }
             }
@@ -1572,10 +1573,17 @@ public final class ShieldsMatcher {
     }
 
     private static boolean matchesNetRuleLazy(NetRule r, String reqHost, String rawUrl, String[] lowerHolder,
-                                              String pageHost, boolean isThirdParty, boolean isPopup, int resourceType) {
-        if (r.popupOnly) {
-            if (!isPopup) return false;
-        } else if ((r.typeMask & resourceType) == 0) {
+                                              String pageHost, boolean isThirdParty, boolean isPopup,
+                                              int resourceType, boolean isException) {
+        if (isPopup) {
+            if (isException) {
+                if (!r.popupOnly && (r.typeMask & TYPE_DOCUMENT) == 0) {
+                    return false;
+                }
+            } else if (!r.popupOnly) {
+                return false;
+            }
+        } else if (r.popupOnly || (r.typeMask & resourceType) == 0) {
             return false;
         }
         if (r.thirdPartyOnly && !isThirdParty) {
@@ -1618,6 +1626,10 @@ public final class ShieldsMatcher {
                 return false;
             }
             if (r.pathSegments == null) {
+                if (!isException && !isPopup && !pageHost.isEmpty() && !isThirdParty
+                        && !r.firstPartyOnly && r.includeDomains == null) {
+                    return false;
+                }
                 return true;
             }
             String lowerUrl = lowerHolder[0];
@@ -1637,10 +1649,17 @@ public final class ShieldsMatcher {
             lowerUrl = rawUrl.toLowerCase(Locale.ROOT);
             lowerHolder[0] = lowerUrl;
         }
-        if (r.pathSegments != null) {
-            return containsOrderedSegments(lowerUrl, 0, r.pathSegments);
+        int startPos = 0;
+        if (!isException && !r.firstPartyOnly && r.includeDomains == null && !pageHost.isEmpty()
+                && (isPopup ? !isThirdParty : reqHost.equals(pageHost))) {
+            int schemeIdx = lowerUrl.indexOf("://");
+            int slashIdx = schemeIdx >= 0 ? lowerUrl.indexOf('/', schemeIdx + 3) : -1;
+            startPos = slashIdx >= 0 ? slashIdx : lowerUrl.length();
         }
-        return lowerUrl.contains(r.pattern);
+        if (r.pathSegments != null) {
+            return containsOrderedSegments(lowerUrl, startPos, r.pathSegments);
+        }
+        return lowerUrl.indexOf(r.pattern, startPos) >= 0;
     }
 
     private static boolean containsOrderedSegments(String hay, int startPos, String[] segs) {

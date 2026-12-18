@@ -195,8 +195,11 @@ final class SettingsMirror extends View {
                 if (morph != null && morph.isRunning()) {
                     return;
                 }
-                island = SettingsSpec.islandCycle((Float) va.getAnimatedValue());
-                invalidate();
+                float next = SettingsSpec.islandCycle((Float) va.getAnimatedValue());
+                if (Math.abs(next - island) >= 0.002f) {
+                    island = next;
+                    invalidate();
+                }
             }
         });
         loop = a;

@@ -216,6 +216,12 @@ public class VeloDnsVpnService extends VpnService {
         if (ctx == null) {
             return;
         }
+        if (inPip && (!VeloConfig.isDnsEnabled(ctx) || !isVpnPermissionGranted(ctx))) {
+            return;
+        }
+        if (!inPip && !RUNNING.get()) {
+            return;
+        }
         try {
             Intent svc = new Intent(ctx, VeloDnsVpnService.class)
                     .setAction(inPip ? ACTION_PIP_ENTER : ACTION_PIP_EXIT);

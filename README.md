@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XDPER DSP — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.0-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.1-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~2.35_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,11 +11,11 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **2,35 MB**, được viết b
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.3.0` (`versionCode = 10300`) |
+| **Phiên bản hiện tại** | `1.3.1` (`versionCode = 10301`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
-| **Dung lượng APK** | ~2,35 MB (140 module Java thuần + bộ lọc ~104.400 quy tắc chặn quảng cáo nén sẵn) |
-| **Kiểm định chất lượng** | 43 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
+| **Dung lượng APK** | ~2,35 MB (144 module Java thuần + bộ lọc ~104.400 quy tắc chặn quảng cáo nén sẵn) |
+| **Kiểm định chất lượng** | 54 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
 | **Ngôn ngữ giao diện** | Tiếng Việt |
 | **Giấy phép mã nguồn** | [GNU General Public License v3.0 (GPL-3.0)](LICENSE) • [Thông báo bên thứ ba](THIRD_PARTY_NOTICES.md) |
 
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.3.0](#điểm-mới-nổi-bật-trên-bản-v130)
+1. [Điểm mới nổi bật trên bản v1.3.1](#điểm-mới-nổi-bật-trên-bản-v131)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,7 +42,15 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.3.0
+## Điểm mới nổi bật trên bản v1.3.1
+
+- **Đăng nhập Google mượt trên AdMob và các trang quản trị tương tự:** sửa lỗi quy tắc chặn quảng cáo chặn nhầm liên kết mở tab đăng nhập hoặc tài nguyên chính chủ trên các bảng điều khiển nhà xuất bản (`admob.google.com` / `apps.admob.com`, Zalo Ads, Lazada/Tiki Ads...); giữ nguyên hàm DOM gốc trên trang đăng nhập Google/Apple/Microsoft và không chặn bước chuyển hướng trả về trang đích sau khi đăng nhập / xác minh 2 bước.
+- **Nút `+` mở tab mới trở lại trên thanh một dòng:** đặt cạnh ô số tab với kiểu đĩa mờ đồng bộ màu trang — chạm 1 lần mở tab mới ngay, nhấn giữ hoặc nhấn‑rê‑thả mở menu nhanh (Tab mới, Tab ẩn danh, Mở liên kết đã chép), hỗ trợ cả chế độ tay trái.
+- **Không còn tự bật chế độ dịch khi mở trang:** dọn sạch danh sách tự dịch lưu nhầm từ các bản cũ, giới hạn dịch một lần trong phạm vi trang đang xem (sang trang khác, tải lại hoặc về Trang chủ tự về bản gốc), và kiểm tra ngôn ngữ thật của nội dung để không bật thanh dịch trên trang tiếng Việt.
+- **Tải trang nhanh hơn, hết nghẽn luồng mạng:** tách riêng luồng phân giải DNS của bộ vượt chặn nhà mạng và gộp yêu cầu trùng tên miền CDN; giảm đọc header JNI và kiểm tra cookie trên luồng giao diện.
+- **Giảm tải pin nhưng giữ nguyên độ mượt & chất lượng:** bỏ quét DOM định kỳ trên trang chữ, chỉ bật bộ đếm tiến độ media khi đang phát, nhả ngay bộ xử lý âm thanh DSP khi nhạc nền tạm dừng, và tự cho nghỉ cảm biến nghiêng / hiệu ứng nền sau 20 giây không chạm (thức dậy tức thì khi chạm lại).
+
+### Từ bản v1.3.0
 
 - **Xoá dữ liệu duyệt web chuẩn chỉnh:** chọn từng mục (lịch sử, cookie và dữ liệu trang, bộ nhớ đệm, tab, quyền trang) có số lượng/dung lượng, khoảng thời gian cho lịch sử, “Xoá dữ liệu khi thoát”, xoá sạch cookie của một trang (cả cookie bảo mật và cookie tên miền chính) và xem từng cookie.
 - **Thanh công cụ và Magic Capsule mượt hơn:** quay lại app không còn khựng, không còn dải thanh trống, tên trang không bị chèn ép, chế độ tay trái cho mọi bố cục, trang đã dịch không làm thanh rung.
@@ -147,7 +155,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.0-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.1-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -164,14 +172,14 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### Lệnh biên dịch & kiểm định
 
 ```bash
-# 1. Chạy toàn bộ 43 bộ kiểm thử TDD trên JVM, biên dịch DEX, đóng gói, căn chỉnh và ký APK
+# 1. Chạy toàn bộ 54 bộ kiểm thử TDD trên JVM, biên dịch DEX, đóng gói, căn chỉnh và ký APK
 python3 -B build_velo_apk.py
 
 # 2. Chạy 8 cổng kiểm định chữ ký, bảo mật Manifest, biểu tượng, mã nguồn và dung lượng
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.3.0-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.3.1-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).

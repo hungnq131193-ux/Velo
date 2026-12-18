@@ -370,6 +370,15 @@ public final class VeloTranslator {
             wv.evaluateJavascript("window.__veloTr&&window.__veloTr.restore();", null);
         }
 
+        /** Drops any in-flight batches when leaving the current document without touching the next document. */
+        public void cancel() {
+            generation++;
+            requestCount.set(0);
+            failures.set(0);
+            reportedLang = false;
+            reportedFailure = false;
+        }
+
         @JavascriptInterface
         public void request(String givenToken, final int batchId, final String jsonTexts, final String tl) {
             if (!token.equals(givenToken) || jsonTexts == null || jsonTexts.length() > 60000

@@ -50,10 +50,16 @@ public final class ShieldsEngine {
      */
     static final String VELO_EXTRA_RULES = "! Velo extra rules\n"
             + "||xceotlsa.in^$third-party\n"
+            + "||xceotlsa.in^$popup\n"
             + "/sdk/v1/engine.js$script,third-party\n"
             + "/sdk/v1/p.js$script,third-party\n"
             + "/sdk/v1/ms.js$script,third-party\n"
-            + "/pop?url=$popup\n";
+            + "/pop?url=$popup\n"
+            + "@@||apps.admob.com^\n"
+            + "@@||ads.zalo.me^$popup\n"
+            + "@@||ads.lazada.vn^$popup\n"
+            + "@@||ads.tiki.vn^$popup\n"
+            + "@@||ads.shopee.vn^$popup\n";
 
     /** 1.2.7: {@code list} followed by {@link #VELO_EXTRA_RULES} (one parse, no second index copy). */
     static InputStream withVeloExtraRules(InputStream list) {

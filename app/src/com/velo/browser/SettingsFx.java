@@ -45,8 +45,17 @@ final class SettingsFx {
         private float scrollShift;
         private ValueAnimator tint;
         private ValueAnimator glide;
+        private static final long IDLE_REST_MS = 20_000L;
         private final long start = SystemClock.uptimeMillis();
+        private long activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
         private boolean live;
+
+        private void wake() {
+            activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
+            if (live) {
+                invalidate();
+            }
+        }
 
         Aurora(Context ctx, int base, int hue, boolean dark) {
             super(ctx);
@@ -96,6 +105,7 @@ final class SettingsFx {
 
         /** The room takes this colour (the open drawer's hue, or the accent when all are folded). */
         void tintTo(int hue) {
+            activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
             palette(hue, to);
             if (tint != null) {
                 tint.cancel();
@@ -128,6 +138,7 @@ final class SettingsFx {
 
         /** The main light glides to sit behind this y (in this view). */
         void focusOn(float y) {
+            activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
             if (Math.abs(y - focusTo) < 1f) {
                 return;
             }
@@ -158,6 +169,7 @@ final class SettingsFx {
 
         /** Follows a moving target (scrolling): jumps there, or retargets a glide in flight. */
         void track(float y) {
+            activeUntil = SystemClock.uptimeMillis() + IDLE_REST_MS;
             focusTo = y;
             if (glide == null || !glide.isRunning()) {
                 focusY = y;
@@ -168,14 +180,14 @@ final class SettingsFx {
         /** Scrolling moves the side lights a little slower than the page (depth). */
         void setScroll(int y) {
             scrollShift = -y * 0.18f;
-            invalidate();
+            wake();
         }
 
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             live = true;
-            invalidate();
+            wake();
         }
 
         @Override
@@ -195,7 +207,7 @@ final class SettingsFx {
             super.onWindowVisibilityChanged(v);
             live = v == VISIBLE;
             if (live) {
-                invalidate();
+                wake();
             }
         }
 
@@ -207,8 +219,9 @@ final class SettingsFx {
             if (w == 0 || radius <= 0f) {
                 return;
             }
-            boolean moving = live && VeloMotion.enabled(getContext());
-            float t = moving ? (SystemClock.uptimeMillis() - start) / 1000f : 0f;
+            long now = SystemClock.uptimeMillis();
+            boolean moving = live && now < activeUntil && VeloMotion.enabled(getContext());
+            float t = VeloMotion.enabled(getContext()) ? (Math.min(now, activeUntil) - start) / 1000f : 0f;
             for (int i = N - 1; i >= 0; i--) {
                 float cx = SettingsSpec.auroraX(t, i) * w;
                 float cy = i == 0

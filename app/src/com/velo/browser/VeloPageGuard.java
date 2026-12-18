@@ -29,6 +29,7 @@ final class VeloPageGuard {
     static final String[] CHECK_HOST_SUFFIXES = {
             "challenges.cloudflare.com", "hcaptcha.com", "arkoselabs.com", "funcaptcha.com",
             "captcha-delivery.com", "recaptcha.net",
+            "accounts.google.com", "appleid.apple.com", "login.microsoftonline.com", "login.live.com",
     };
 
     static boolean isCheckHost(String host) {

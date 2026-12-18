@@ -192,6 +192,7 @@ public final class NewTabPageView extends ScrollView {
         } else {
             buildNormalBody(ctx, dark);
         }
+        noteInteraction();
         syncTilt(breathing);
     }
 
@@ -875,6 +876,7 @@ public final class NewTabPageView extends ScrollView {
      */
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
+        noteInteraction();
         if (photon && backdrop != null) {
             int a = ev.getActionMasked();
             if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_MOVE) {
@@ -1001,6 +1003,7 @@ public final class NewTabPageView extends ScrollView {
     @Override
     protected void onScrollChanged(int l, int t, int oldl, int oldt) {
         super.onScrollChanged(l, t, oldl, oldt);
+        noteInteraction();
         updateFocal();
     }
 
@@ -1137,9 +1140,20 @@ public final class NewTabPageView extends ScrollView {
         }
     };
 
+    private static final long IDLE_REST_MS = 20_000L;
+    private long activeUntilUptime = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+
+    private void noteInteraction() {
+        activeUntilUptime = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+        if (!breathing && shouldBreathe()) {
+            updateBreathing();
+        }
+    }
+
     private boolean shouldBreathe() {
         if (backdrop == null || (backdrop.isStealth() && !playFx) || !isAttachedToWindow() || !isShown()
                 || !hasWindowFocus()
+                || (!fingerDown && android.os.SystemClock.uptimeMillis() >= activeUntilUptime)
                 || !VeloMotion.spatial(getContext())
                 || (listener != null && listener.isSearchOverlayOpen())) {
             return false;
@@ -1230,6 +1244,7 @@ public final class NewTabPageView extends ScrollView {
             backdrop.setWarp(0f);
         }
         if (visibility == VISIBLE && isShown()) {
+            activeUntilUptime = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
             removeCallbacks(shimmerSoon);
             postDelayed(shimmerSoon, 220);
         }
@@ -1239,6 +1254,9 @@ public final class NewTabPageView extends ScrollView {
     @Override
     public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus) {
+            activeUntilUptime = android.os.SystemClock.uptimeMillis() + IDLE_REST_MS;
+        }
         updateBreathing();
     }
 

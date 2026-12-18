@@ -47,14 +47,22 @@ public final class VeloVideoSniffer {
         return classifyMediaUrl(url, null, null);
     }
 
-    public static int classifyMediaUrl(String url, String secFetchDest, String acceptHeader) {
+    /**
+     * Fast pre-check returning true when {@link #classifyMediaUrl} will reject {@code url} regardless of
+     * {@code Sec-Fetch-Dest} or {@code Accept} headers, letting WebView interceptors skip JNI header-map copies.
+     */
+    public static boolean canSkipHeaderRead(String url) {
         if (url == null || url.length() < 10) {
-            return 0;
+            return true;
         }
         String lower = url.toLowerCase(Locale.ROOT);
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-            return 0;
+            return true;
         }
+        return isNonVideoStaticOrChunk(lower);
+    }
+
+    private static boolean isNonVideoStaticOrChunk(String lower) {
         String path = stripQueryAndFragment(lower);
         if (path.endsWith(".js") || path.endsWith(".css") || path.endsWith(".png")
                 || path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".webp")
@@ -65,12 +73,23 @@ public final class VeloVideoSniffer {
                 || path.endsWith(".m4s") || path.endsWith(".m4f") || path.endsWith(".cmfv")
                 || path.endsWith(".cmfa") || path.endsWith(".mp3") || path.endsWith(".m4a")
                 || path.endsWith(".aac") || path.endsWith(".ogg")) {
+            return true;
+        }
+        return isMseByteRangeFragment(lower);
+    }
+
+    public static int classifyMediaUrl(String url, String secFetchDest, String acceptHeader) {
+        if (url == null || url.length() < 10) {
             return 0;
         }
-        // Filter out segmented DASH/MSE byte-range chunks (unplayable 200KB fragments)
-        if (isMseByteRangeFragment(lower)) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
             return 0;
         }
+        if (isNonVideoStaticOrChunk(lower)) {
+            return 0;
+        }
+        String path = stripQueryAndFragment(lower);
         if (path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mkv")
                 || path.endsWith(".m4v") || path.endsWith(".mov") || path.endsWith(".3gp")
                 || lower.contains(".mp4?") || lower.contains("mime_type=video_mp4")) {

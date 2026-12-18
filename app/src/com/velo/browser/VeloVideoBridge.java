@@ -423,6 +423,10 @@ public final class VeloVideoBridge {
         if (req == null || req.getUrl() == null) {
             return;
         }
+        String resourceUrl = req.getUrl().toString();
+        if (VeloVideoSniffer.canSkipHeaderRead(resourceUrl)) {
+            return;
+        }
         String secFetchDest = null;
         String accept = null;
         String referer = null;
@@ -439,7 +443,7 @@ public final class VeloVideoBridge {
                 }
             }
         }
-        recordSniffedResource(webView, req.getUrl().toString(), pageUrl, secFetchDest, accept, referer);
+        recordSniffedResource(webView, resourceUrl, pageUrl, secFetchDest, accept, referer);
     }
 
     public static void onResourceRequest(final WebView webView, String resourceUrl, String pageUrl) {

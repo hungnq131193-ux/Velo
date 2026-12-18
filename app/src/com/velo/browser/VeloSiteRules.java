@@ -16,7 +16,7 @@ public final class VeloSiteRules {
 
     private static final String PREFS = "velo_site_rules";
     private static final String KEY_DESKTOP = "desktop_sites_v112";
-    private static final String KEY_TRANSLATE = "translate_sites_v112";
+    private static final String KEY_TRANSLATE = "translate_sites_v131";
     /** Keeps the stored sets small; the oldest-by-name entries are not special, so just refuse past it. */
     static final int MAX_SITES = 500;
 
@@ -96,11 +96,25 @@ public final class VeloSiteRules {
             return;
         }
         SharedPreferences p = prefs(ctx);
+        if (p.contains("translate_sites_v112")) {
+            p.edit().remove("translate_sites_v112").apply();
+        }
         if (desktop == null) {
             desktop = new HashSet<String>(p.getStringSet(KEY_DESKTOP, Collections.<String>emptySet()));
         }
         if (translate == null) {
             translate = new HashSet<String>(p.getStringSet(KEY_TRANSLATE, Collections.<String>emptySet()));
+        }
+    }
+
+    /** Clears all remembered per-site rules (desktop, auto-translate, text zoom, dark override). */
+    public static synchronized void clearAll(Context ctx) {
+        desktop = new HashSet<String>();
+        translate = new HashSet<String>();
+        zoom = new java.util.HashMap<String, Integer>();
+        dark = new java.util.HashMap<String, Integer>();
+        if (ctx != null) {
+            prefs(ctx).edit().clear().apply();
         }
     }
 

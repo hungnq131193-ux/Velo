@@ -479,6 +479,7 @@ final class VeloClearData {
             clearHttpCache(ctx, host);
         }
         if ((mask & PERMS) != 0) {
+            VeloSiteRules.clearAll(app);
             try {
                 GeolocationPermissions.getInstance().clearAll();
                 WebViewDatabase db = WebViewDatabase.getInstance(app);

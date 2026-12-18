@@ -256,6 +256,44 @@ public final class VeloGoogleSyncManager {
                 || lower.contains("disallowed_useragent");
     }
 
+    /** Extracts a safe https:// return URL from an accounts.google.com continue/followup/redirect_uri query. */
+    public static String extractContinueUrl(String url) {
+        String cur = url;
+        for (int depth = 0; depth < 3 && cur != null && !cur.isEmpty(); depth++) {
+            int q = cur.indexOf('?');
+            if (q < 0) {
+                break;
+            }
+            int hash = cur.indexOf('#', q);
+            String query = hash >= 0 ? cur.substring(q + 1, hash) : cur.substring(q + 1);
+            String found = null;
+            for (String key : new String[]{"continue", "followup", "redirect_uri"}) {
+                for (String pair : query.split("&")) {
+                    int eq = pair.indexOf('=');
+                    if (eq > 0 && key.equalsIgnoreCase(pair.substring(0, eq))) {
+                        try {
+                            found = java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8").trim();
+                        } catch (java.io.UnsupportedEncodingException | IllegalArgumentException e) {
+                            VeloLog.w(TAG, "Malformed continue parameter", e);
+                        }
+                        break;
+                    }
+                }
+                if (found != null && !found.isEmpty()) {
+                    break;
+                }
+            }
+            if (found == null || !found.regionMatches(true, 0, "https://", 0, 8)) {
+                break;
+            }
+            if (!"accounts.google.com".equals(UrlClassifier.extractHost(found))) {
+                return found;
+            }
+            cur = found;
+        }
+        return "";
+    }
+
     /** JS returning "1" when the current page is Google's insecure-browser refusal. */
     public static final String REJECTED_PAGE_PROBE_JS = "(function(){try{var t=(document.body&&document.body.innerText||'')"
             + ".toLowerCase();return (t.indexOf('may not be secure')>=0||t.indexOf('kh\u00f4ng an to\u00e0n')>=0"
@@ -358,15 +396,17 @@ public final class VeloGoogleSyncManager {
         return "(function(){try{if(!window.chrome){window.chrome={app:{isInstalled:false,"
                 + "InstallState:{DISABLED:'disabled',INSTALLED:'installed',NOT_INSTALLED:'not_installed'}},"
                 + "loadTimes:function(){return {};},csi:function(){return {};}};}}catch(e){}"
-                + "try{var n=navigator,d=n.userAgentData;"
-                + "var bad=!d||!d.brands||!d.brands.length||d.brands.some(function(b){return /WebView/i.test(b.brand);});"
-                + "if(!bad||n.__veloUaData)return;n.__veloUaData=1;"
+                + "try{var n=navigator,d=n.userAgentData,mob=!/X11;\\s*Linux/i.test(n.userAgent||'');"
+                + "var pl=mob?'Android':'Linux',pv=mob?'13.0.0':'';"
+                + "var bad=!d||!d.brands||!d.brands.length||d.mobile!==mob"
+                + "||d.brands.some(function(b){return /WebView/i.test(b.brand);});"
+                + "if(!bad&&n.__veloUaData===pl)return;n.__veloUaData=pl;"
                 + "var br=[{brand:'Chromium',version:'" + major + "'},{brand:'Google Chrome',version:'" + major + "'},{brand:'Not?A_Brand',version:'99'}];"
                 + "var fv=[{brand:'Chromium',version:'" + major + ".0.0.0'},{brand:'Google Chrome',version:'" + major + ".0.0.0'},{brand:'Not?A_Brand',version:'99.0.0.0'}];"
-                + "var o={brands:br,mobile:true,platform:'Android',"
-                + "getHighEntropyValues:function(h){return Promise.resolve({brands:br,mobile:true,platform:'Android',"
-                + "platformVersion:'13.0.0',architecture:'',bitness:'',model:'',uaFullVersion:'" + major + ".0.0.0',"
-                + "fullVersionList:fv,wow64:false});},toJSON:function(){return {brands:br,mobile:true,platform:'Android'};}};"
+                + "var o={brands:br,mobile:mob,platform:pl,"
+                + "getHighEntropyValues:function(h){return Promise.resolve({brands:br,mobile:mob,platform:pl,"
+                + "platformVersion:pv,architecture:'',bitness:'',model:'',uaFullVersion:'" + major + ".0.0.0',"
+                + "fullVersionList:fv,wow64:false});},toJSON:function(){return {brands:br,mobile:mob,platform:pl};}};"
                 + "Object.defineProperty(Navigator.prototype,'userAgentData',{get:function(){return o;},configurable:true});"
                 + "}catch(e){}})()";
     }
@@ -494,18 +534,18 @@ public final class VeloGoogleSyncManager {
         if (!isSyncHistoryEnabled(ctx)) {
             return;
         }
-        boolean signed = isGoogleSignedIn(ctx);
-        boolean cloudBound = hasBoundCloudDriveUri(ctx);
-        if (!signed && !cloudBound) {
-            return;
-        }
         // Reading + rewriting the whole sync file on Drive is expensive (network + battery), so page loads
-        // only trigger it every few minutes. Bookmark edits and leaving the app sync immediately instead.
+        // only trigger it every few minutes. Check the interval first to skip synchronous CookieManager reads.
         long now = System.currentTimeMillis();
         long prev = getLastSyncTimeMs(ctx);
-        if (shouldAutoSyncAfterPageLoad(prev, now)) {
-            syncCloudDriveAsync(ctx, storage);
+        if (!shouldAutoSyncAfterPageLoad(prev, now)) {
+            return;
         }
+        boolean cloudBound = hasBoundCloudDriveUri(ctx);
+        if (!cloudBound && !isGoogleSignedIn(ctx)) {
+            return;
+        }
+        syncCloudDriveAsync(ctx, storage);
     }
 
     public static final long AUTO_SYNC_MIN_INTERVAL_MS = 10L * 60L * 1000L;
@@ -532,7 +572,7 @@ public final class VeloGoogleSyncManager {
             return;
         }
         final Context appCtx = ctx.getApplicationContext();
-        Thread t = VeloExecutors.newThread("VeloGoogleCloudSync", new Runnable() {
+        VeloExecutors.io(new Runnable() {
             @Override
             public void run() {
                 try {
@@ -542,8 +582,6 @@ public final class VeloGoogleSyncManager {
                 }
             }
         });
-        t.setDaemon(true);
-        t.start();
     }
 
     public static synchronized boolean syncNowBlocking(Context ctx, BrowserStorage storage) {

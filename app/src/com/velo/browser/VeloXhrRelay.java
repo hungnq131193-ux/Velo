@@ -213,7 +213,8 @@ public final class VeloXhrRelay {
      * relaying them only costs HTTP/2 / QUIC and the WebView cache, so they always go direct.
      */
     static final String[] DIRECT_HOSTS = {
-            "google.com", "youtube.com", "googlevideo.com", "gstatic.com", "googleapis.com",
+            "google.com", "admob.com", "youtube.com", "googlevideo.com", "gstatic.com", "googleapis.com",
+            "apple.com", "icloud.com", "microsoft.com", "live.com", "microsoftonline.com",
             "facebook.com", "messenger.com", "instagram.com", "threads.net", "tiktok.com",
             "x.com", "twitter.com", "reddit.com", "zalo.me", "shopee.vn", "lazada.vn", "tiki.vn",
             "wikipedia.org", "github.com", "netflix.com", "spotify.com"};

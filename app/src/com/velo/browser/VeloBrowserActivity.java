@@ -190,6 +190,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         /** Target language while the page is shown translated (null = original). */
         String translateTarget;
         String translateSource;
+        String translateDocUrl;
+        boolean translateAuto;
+        long translateDocUptime;
         VeloTranslator.Bridge translator;
         /** YouTube page theme reported by the page (true = dark). */
         boolean ytDark;
@@ -233,6 +236,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean popupOnPlayer;
         /** 1.2.7: uptime when the current document started loading (taps before it were on another page). */
         long docStartUptime;
+        /** 1.3.1: target page before entering accounts.google.com, reopened if sign-in hands over. */
+        String preSignInUrl;
 
         BrowserTab(String id, String url, String title, boolean desktopMode) {
             this.id = id != null && !id.isEmpty() ? id : UUID.randomUUID().toString();
@@ -812,10 +817,21 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         newTabBtn.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent ev) {
+                int a = ev.getActionMasked();
+                if (VeloMotion.spatial(v.getContext())) {
+                    if (a == MotionEvent.ACTION_DOWN) {
+                        v.animate().withEndAction(null).scaleX(VeloMotion.PRESS_SCALE).scaleY(VeloMotion.PRESS_SCALE)
+                                .setDuration(VeloMotion.PRESS_MS).setInterpolator(VeloMotion.DECELERATE)
+                                .setStartDelay(0).start();
+                    } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                        v.animate().withEndAction(null).scaleX(1f).scaleY(1f)
+                                .setDuration(VeloMotion.PRESS_MS).setInterpolator(VeloMotion.DECELERATE)
+                                .setStartDelay(0).start();
+                    }
+                }
                 // after the long press the same finger slides onto an item and lifts to pick it
                 PlusMenu m = plusMenu;
                 if (m != null && m.isShowing()) {
-                    int a = ev.getActionMasked();
                     if (a == MotionEvent.ACTION_MOVE) {
                         m.onDrag(ev);
                     } else if (a == MotionEvent.ACTION_UP) {
@@ -1416,6 +1432,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             tabSplitDivider.setBackgroundColor(CapsuleBar.alpha(solid, 0x40));
         } else {
             tabCounterBox.setTextColor(fg);
+            tintIcon(newTabBtn, fg);
             if (tabCounterFrame != null) {
                 tabCounterFrame.setStroke(Math.max(2, dp(1.7f)), fg);
             }
@@ -1518,6 +1535,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             tabCounterBox.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
             tabCounterBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, !dark));
+            newTabBtn.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            newTabBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.PLUS, 20, Color.WHITE));
             newTabBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 20f, !dark));
         } else {
             tabCounterFrame = VeloTheme.rounded(this, Color.TRANSPARENT, 6.5f, Math.max(2, dp(1.9f)), pri);
@@ -1526,6 +1545,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             tabCounterBox.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 10.5f);
             tabCounterBox.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
             tabCounterBtn.setBackground(chipFor(pri, dark));
+            newTabBtn.setScaleType(ImageView.ScaleType.CENTER);
+            newTabBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.PLUS, 20, pri, 2.1f));
+            newTabBtn.setBackground(chipFor(pri, dark));
         }
         styleBarButton(ytSearchBtn, VeloIcons.SEARCH, pri, dark);
         // keep the on-screen (possibly mid-fade) colours
@@ -1724,9 +1746,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     /**
-     * 1.3.0 single bar (top or bottom), ordered for the thumb: Back | capsule | tab box | ⋮ — every
-     * button 48 dp; the tab box is one button (tap: tabs, hold: new tab / incognito / close), the menu
-     * sits in the corner. Left-handed: the same row mirrored (menu in the bottom-left corner).
+     * 1.3.1 single bar (top or bottom), ordered for the thumb: Back | capsule | tab box | + | ⋮ — every
+     * button 48 dp tall on its frosted disc; "+" opens a new tab in one tap (hold-drag-release: PlusMenu),
+     * the menu sits in the corner. Left-handed: the same row mirrored (menu in the bottom-left corner).
      */
     private void addMergedBarItems(LinearLayout bar) {
         boolean left = VeloConfig.isLeftHanded(this);
@@ -1734,17 +1756,19 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         List<LinearLayout.LayoutParams> lps = new ArrayList<>();
         if (VeloConfig.isShowBackButton(this)) {
             items.add(navBackBtn);
-            lps.add(new LinearLayout.LayoutParams(dp(48), dp(48))); // 1.3.0: full 48 dp target, same disc as the tab box
+            lps.add(new LinearLayout.LayoutParams(dp(44), dp(48)));
         }
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, dp(44), 1f);
         pillLp.leftMargin = dp(2);
         pillLp.rightMargin = dp(2);
-        capsuleFrame.setMinimumWidth(dp(120));
+        capsuleFrame.setMinimumWidth(dp(112));
         items.add(capsuleFrame);
         lps.add(pillLp);
-        placeTabCounter(false); // one tab button, no "+" beside it
+        placeTabCounter(false);
         items.add(tabCounterBtn);
-        lps.add(new LinearLayout.LayoutParams(dp(48), dp(48)));
+        lps.add(new LinearLayout.LayoutParams(dp(44), dp(48)));
+        items.add(newTabBtn);
+        lps.add(new LinearLayout.LayoutParams(dp(44), dp(48)));
         items.add(menuBtn);
         lps.add(new LinearLayout.LayoutParams(dp(48), dp(48)));
         if (left) {
@@ -1789,15 +1813,23 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     /** True while the single bar (1.3.0 layout) is on screen: the menu button gets its accent disc. */
     private boolean mergedBarLayout;
 
-    /** The tab count sits in the split button except in YouTube app mode (a plain button there). */
+    /** The tab count and "+" sit in the split button in 2-bar mode, or as separate discs on the single bar. */
     private void placeTabCounter(boolean inSplit) {
         if (inSplit) {
             if (tabCounterBtn.getParent() != tabSplitBtn) {
                 detachFromParent(tabCounterBtn);
                 tabSplitBtn.addView(tabCounterBtn, 0, new LinearLayout.LayoutParams(dp(40), dp(40)));
             }
+            if (newTabBtn.getParent() != tabSplitBtn) {
+                detachFromParent(newTabBtn);
+                int ntp = dp(10);
+                newTabBtn.setPadding(ntp, ntp, ntp, ntp);
+                tabSplitBtn.addView(newTabBtn, new LinearLayout.LayoutParams(dp(42), dp(40)));
+            }
         } else {
             detachFromParent(tabCounterBtn);
+            detachFromParent(newTabBtn);
+            newTabBtn.setPadding(0, 0, 0, 0);
         }
     }
 
@@ -1834,6 +1866,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         detachFromParent(homeBtn);
         detachFromParent(capsuleFrame);
         detachFromParent(tabSplitBtn);
+        detachFromParent(newTabBtn);
         detachFromParent(menuBtn);
         detachFromParent(navBackBtn);
         detachFromParent(navForwardBtn);
@@ -2210,7 +2243,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         String incoming = extractIntentUrl(intent);
         if (!TextUtils.isEmpty(incoming)) {
-            if (incoming.startsWith("velo://shields") || incoming.startsWith("velo://dns")) {
+            BrowserTab cur = activeTab();
+            if (incoming.startsWith("velo://shields") || incoming.startsWith("velo://dns")
+                    || (cur != null && "accounts.google.com".equals(UrlClassifier.extractHost(cur.url)))) {
                 openUrlInCurrentTab(incoming);
             } else {
                 createNewTab(incoming, true);
@@ -3549,10 +3584,17 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         });
     }
 
+    private String appliedDspIconKey;
+
     private void styleDspToolbarIcons(int barForeground) {
         boolean inc = isIncognitoMode();
         boolean dark = VeloTheme.isDark(this, inc);
         boolean dspOn = VeloAudioDsp.isEnabled(this);
+        String key = dspOn + ":" + barForeground + ":" + dark + ":" + inc;
+        if (key.equals(appliedDspIconKey)) {
+            return;
+        }
+        appliedDspIconKey = key;
         if (dspBarBtn != null) {
             int ic = dspOn ? 0xFF00E0C8 : VeloTheme.accent(this, inc);
             int bg = dspOn ? (dark ? 0x387C5CFF : 0x247C5CFF) : VeloTheme.accentSoft(this, inc);
@@ -3856,7 +3898,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             readingIsland.setMediaContent(playing, pageReader.elapsedSeconds(), accent, pageReader.progressFraction());
             bindMediaIslandDeckIfOpen("\u0110\u1ecdc to \u00b7 " + UrlClassifier.formatDisplayHost(pageReader.pageUrl()),
                     playing, pageReader.currentRateLabel());
-            scheduleMediaIslandTick();
+            if (playing) {
+                scheduleMediaIslandTick();
+            } else {
+                rootStack.removeCallbacks(mediaIslandTick);
+            }
             return;
         }
         BrowserTab bgTab = backgroundMediaTab();
@@ -3870,7 +3916,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     ? info.title : UrlClassifier.formatDisplayHost(bgTab.url);
             float rate = info != null && info.rate > 0f ? info.rate : 1f;
             bindMediaIslandDeckIfOpen(title, playing, VeloMediaFx.RATE_LABELS[VeloMediaFx.rateIndex(rate)]);
-            scheduleMediaIslandTick();
+            if (playing) {
+                scheduleMediaIslandTick();
+            } else {
+                rootStack.removeCallbacks(mediaIslandTick);
+            }
             return;
         }
         rootStack.removeCallbacks(mediaIslandTick);
@@ -4627,8 +4677,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             st.shieldsOn = ShieldsEngine.isSiteShieldsEnabled(st.url);
             st.blockedHere = ShieldsEngine.getSiteBlockedCount(st.url);
             st.desktopRemembered = VeloSiteRules.isDesktopSite(this, st.url);
-            st.autoTranslate = VeloSiteRules.isAutoTranslateSite(this, st.url)
-                    && !VeloSiteRules.siteKey(st.url).equals(cur.autoTranslateSuppressed);
+            st.autoTranslate = VeloSiteRules.isAutoTranslateSite(this, st.url);
             st.certAccepted = VeloXhrRelay.hasAcceptedCertificate(st.url);
             int tint = cur.pageTint;
             if (tint == 0) {
@@ -4701,7 +4750,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     if (on) {
                         t.autoTranslateSuppressed = null;
                         if (t.translateTarget == null) {
-                            startTranslation(t, VeloConfig.getTranslateTarget(VeloBrowserActivity.this));
+                            startTranslation(t, VeloConfig.getTranslateTarget(VeloBrowserActivity.this), true);
+                        } else {
+                            t.translateAuto = true;
                         }
                         return t.translateTarget != null;
                     }
@@ -4898,8 +4949,14 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             case OverflowMenu.ACTION_TRANSLATE:
                 if (cur != null && cur.translateTarget != null) {
                     stopTranslation(cur);
+                } else if (cur != null && !cur.isNtp()
+                        && VeloSiteRules.isAutoTranslateSite(this, cur.url)
+                        && VeloSiteRules.siteKey(cur.url).equals(cur.autoTranslateSuppressed)) {
+                    VeloSiteRules.setAutoTranslateSite(this, cur.url, false, isIncognitoMode());
+                    cur.autoTranslateSuppressed = null;
+                    Toast.makeText(this, "Đã tắt dịch tự động", Toast.LENGTH_SHORT).show();
                 } else if (cur != null) {
-                    startTranslation(cur, VeloConfig.getTranslateTarget(this));
+                    startTranslation(cur, VeloConfig.getTranslateTarget(this), false);
                 }
                 break;
             case OverflowMenu.ACTION_TOGGLE_WEB_DARK: {
@@ -5367,6 +5424,59 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
 
     private long lastSignInRefusalMs = 0L;
 
+    static String resolveGoogleSignInReturnUrl(String currentUrl, String tabUrl, String savedPreSignInUrl) {
+        String cont = VeloGoogleSyncManager.extractContinueUrl(currentUrl);
+        if (!cont.isEmpty()) {
+            return cont;
+        }
+        cont = VeloGoogleSyncManager.extractContinueUrl(tabUrl);
+        if (!cont.isEmpty()) {
+            return cont;
+        }
+        if (tabUrl != null && tabUrl.startsWith("https://")
+                && !"accounts.google.com".equals(UrlClassifier.extractHost(tabUrl))) {
+            return tabUrl;
+        }
+        if (savedPreSignInUrl != null && savedPreSignInUrl.startsWith("https://")
+                && !"accounts.google.com".equals(UrlClassifier.extractHost(savedPreSignInUrl))) {
+            return savedPreSignInUrl;
+        }
+        return null;
+    }
+
+    private static void notePreSignInUrl(BrowserTab tab, String nextUrl) {
+        if (tab == null || nextUrl == null) {
+            return;
+        }
+        String host = UrlClassifier.extractHost(nextUrl);
+        if ("accounts.google.com".equals(host)) {
+            String cont = VeloGoogleSyncManager.extractContinueUrl(nextUrl);
+            if (!cont.isEmpty()) {
+                tab.preSignInUrl = cont;
+            } else if (tab.url != null && tab.url.startsWith("https://")
+                    && !"accounts.google.com".equals(UrlClassifier.extractHost(tab.url))) {
+                tab.preSignInUrl = tab.url;
+            }
+        } else if (nextUrl.startsWith("https://")) {
+            tab.preSignInUrl = nextUrl;
+        }
+    }
+
+    private void handOverRefusedGoogleSignIn(WebView view, BrowserTab tab, String url) {
+        long now = System.currentTimeMillis();
+        if (now - lastSignInRefusalMs < 5000L) {
+            return;
+        }
+        lastSignInRefusalMs = now;
+        String back = resolveGoogleSignInReturnUrl(url, tab != null ? tab.url : null,
+                tab != null ? tab.preSignInUrl : null);
+        Toast.makeText(this, "Mở màn hình đăng nhập Google của Velo...", Toast.LENGTH_SHORT).show();
+        VeloGoogleSyncActivity.launchSignIn(this, back);
+        if (view != null && view.canGoBack()) {
+            view.goBack();
+        }
+    }
+
     /**
      * Google refused to sign in inside a normal tab ("This browser or app may not be secure"): hand over to
      * Velo's sign-in screen, which retries with a compatible identity and then reopens the page.
@@ -5376,18 +5486,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return false;
         }
         view.stopLoading();
-        long now = System.currentTimeMillis();
-        if (now - lastSignInRefusalMs < 5000L) {
-            return true;
-        }
-        lastSignInRefusalMs = now;
-        String back = tab != null && tab.url != null && tab.url.startsWith("https://")
-                && !"accounts.google.com".equals(UrlClassifier.extractHost(tab.url)) ? tab.url : null;
-        Toast.makeText(this, "Mở màn hình đăng nhập Google của Velo...", Toast.LENGTH_SHORT).show();
-        VeloGoogleSyncActivity.launchSignIn(this, back);
-        if (view.canGoBack()) {
-            view.goBack();
-        }
+        handOverRefusedGoogleSignIn(view, tab, url);
         return true;
     }
 
@@ -5429,6 +5528,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             cur.title = "";
             cur.loading = false;
             cur.pendingHttpUpgradeHost = null;
+            resetTabTranslation(cur, false);
             if (cur.webView != null) {
                 cur.webView.stopLoading();
                 VeloVideoBridge.onMainFrameNavigation(cur.webView, "about:blank");
@@ -5474,6 +5574,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (!cur.desktopMode && VeloSiteRules.isDesktopSite(this, cur.url)) {
             cur.desktopMode = true; // "Bản máy tính" remembered for this site (menu site card)
             applyDesktopUserAgent(cur);
+        }
+        if (shouldResetTranslationOnNavigation(cur.translateTarget, cur.translateAuto, cur.translateDocUrl, cur.url)) {
+            resetTabTranslation(cur, false);
         }
         endCacheFirst(cur);
         VeloVideoBridge.onMainFrameNavigation(wv, cur.url);
@@ -5629,10 +5732,15 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             @Override
             public void onSourceLanguage(WebView view, String lang) {
                 tab.translateSource = lang;
-                if (tab.translateTarget != null && VeloTranslator.sameLanguage(lang, tab.translateTarget)
-                        && tab == activeTab()) {
-                    Toast.makeText(VeloBrowserActivity.this, "Trang này đã ở "
-                            + VeloTranslator.labelFor(tab.translateTarget), Toast.LENGTH_SHORT).show();
+                if (tab.translateTarget != null && VeloTranslator.sameLanguage(lang, tab.translateTarget)) {
+                    if (tab.translateAuto) {
+                        resetTabTranslation(tab, true);
+                        return;
+                    }
+                    if (tab == activeTab()) {
+                        Toast.makeText(VeloBrowserActivity.this, "Trang này đã ở "
+                                + VeloTranslator.labelFor(tab.translateTarget), Toast.LENGTH_SHORT).show();
+                    }
                 }
                 if (tab == activeTab()) {
                     updateTranslateBar();
@@ -5771,6 +5879,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     openUrlInCurrentTab(target);
                     return true;
                 }
+                if (request.isForMainFrame()) {
+                    notePreSignInUrl(tab, target);
+                }
                 if (request.isForMainFrame() && maybeHandleGoogleSignInRefusal(view, tab, target)) {
                     return true;
                 }
@@ -5827,7 +5938,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     boolean sameSite = pageHost.isEmpty() || destHost.isEmpty()
                             || ShieldsMatcher.isSameSite(pageHost, destHost);
                     boolean blockOn = VeloConfig.isBlockAutoRedirectsEnabled(VeloBrowserActivity.this);
-                    if (!sameSite && !isTrustedOAuthPopupUrl(target)) {
+                    if (!sameSite && !isTrustedOAuthPopupUrl(target) && !isTrustedOAuthOriginUrl(tab.url)) {
                         boolean hasTouch = VeloVideoBridge.hasRecentRealTouch(view, 2200L);
                         boolean adPopup = ShieldsEngine.shouldBlockPopup(target, tab.url);
                         if (shouldBlockAutoRedirectOrJump(blockOn,
@@ -5935,6 +6046,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     zapper.stop();
                 }
                 if (!TextUtils.isEmpty(url) && !url.startsWith("data:") && !url.startsWith("about:")) {
+                    notePreSignInUrl(tab, url);
                     tab.url = url;
                     ShieldsEngine.setLastActivePageUrl(url);
                     VeloVideoBridge.onMainFrameNavigation(view, url);
@@ -5955,7 +6067,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     view.evaluateJavascript(VeloGoogleSyncManager.buildUaDataShim(
                             view.getSettings().getUserAgentString()), null);
                 }
-                tab.translateSource = null;
+                if (tab.translateTarget != null) {
+                    resetTabTranslation(tab, false);
+                } else {
+                    tab.translateSource = null;
+                }
                 if (tab.faviconHost != null && url != null && !tab.faviconHost.equals(UrlClassifier.extractHost(url))) {
                     tab.favicon = null; // another site: its letter until its own icon arrives
                     tab.faviconHost = null;
@@ -5981,6 +6097,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 super.onPageCommitVisible(view, url);
                 if (!TextUtils.isEmpty(url) && !url.startsWith("about:") && !url.startsWith("data:")) {
                     applyDesktopViewport(view, tab);
+                    if ("accounts.google.com".equals(UrlClassifier.extractHost(url))) {
+                        view.evaluateJavascript(VeloGoogleSyncManager.buildUaDataShim(
+                                view.getSettings().getUserAgentString()), null);
+                    }
                     injectShieldsAndMediaScripts(view, url);
                     probePageTint(tab, view, 0L);
                     probePageTint(tab, view, 350L);
@@ -6001,9 +6121,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         tab.readPermille = -1;
                         tab.readUrl = url;
                     }
+                    if (!isReload && shouldResetTranslationOnNavigation(
+                            tab.translateTarget, tab.translateAuto, tab.translateDocUrl, url)) {
+                        resetTabTranslation(tab, true);
+                    }
                     tab.url = url;
                     VeloVideoBridge.onMainFrameNavigation(view, url);
                     injectShieldsAndMediaScripts(view, url);
+                    if (!isReload) {
+                        maybeAutoTranslate(tab, view, url);
+                    }
                     probePageTint(tab, view, 150L);
                     probePageTint(tab, view, 600L);
                     if (tab == activeTab()) {
@@ -6062,11 +6189,27 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     if (!searched.isEmpty()) {
                         storage.recordSearchAsync(searched, System.currentTimeMillis(), inc);
                     }
+                    if ("accounts.google.com".equals(UrlClassifier.extractHost(url))) {
+                        CookieManager.getInstance().flush();
+                        if (!inc) {
+                            final String finishedUrl = url;
+                            view.evaluateJavascript(VeloGoogleSyncManager.REJECTED_PAGE_PROBE_JS,
+                                    new ValueCallback<String>() {
+                                        @Override
+                                        public void onReceiveValue(String v) {
+                                            if (v != null && v.contains("1") && tab.webView == view) {
+                                                handOverRefusedGoogleSignIn(view, tab, finishedUrl);
+                                            }
+                                        }
+                                    });
+                        }
+                    }
                     VeloGoogleSyncManager.onPageLoadedCheckSync(VeloBrowserActivity.this, storage, url, inc);
                     persistNormalTabs();
                     applyDesktopViewport(view, tab);
                     fitDesktopPageToWidth(view, tab);
                     injectShieldsAndMediaScripts(view, url);
+                    maybeAutoTranslate(tab, view, url);
                     VeloPasswordBridge.onPageFinished(view, url);
                     probePageTint(tab, view, 0L);
                     probePageTint(tab, view, 1200L, true);
@@ -6230,7 +6373,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 // Hide ads as soon as the document exists instead of after the first paint.
                 String pu = view.getUrl();
                 if (newProgress >= 20 && pu != null && (pu.startsWith("http://") || pu.startsWith("https://"))
-                        && !pu.equals(tab.earlyCosmeticUrl) && ShieldsEngine.areRulesLoaded()) {
+                        && !pu.equals(tab.earlyCosmeticUrl) && !VeloPageGuard.isCheckUrl(pu)
+                        && ShieldsEngine.areRulesLoaded()) {
                     tab.earlyCosmeticUrl = pu;
                     injectCosmeticCss(view, pu);
                 }
@@ -6314,6 +6458,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 pop.openedByScript = true;
                 pop.popupOpenerId = tab.id;
                 pop.popupOpenerUrl = tab.url;
+                pop.preSignInUrl = tab.url;
                 pop.popupGesture = isUserGesture;
                 pop.popupTouch = hasRecentTouch;
                 pop.popupBlockOn = blockPopupsOn;
@@ -6340,6 +6485,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
                 transport.setWebView(popWv);
                 resultMsg.sendToTarget();
+                VeloWebViewCompat.addDocumentStartScript(popWv,
+                        VeloGoogleSyncManager.buildUaDataShim(pop.defaultMobileUa),
+                        new String[]{"https://accounts.google.com"});
                 return true;
             }
 
@@ -6428,6 +6576,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     viewportContainer.setBackgroundColor(Color.BLACK);
                     viewportContainer.setPadding(0, 0, 0, 0);
                     if (tab.webView != null) {
+                        pipGuardsMayBeArmed = true;
                         tab.webView.onResume();
                         tab.webView.evaluateJavascript(
                                 "if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(true,true);", null);
@@ -6969,13 +7118,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
             });
         }
-        if (tab.translateTarget == null && tab.translator != null && tab.webView == view && !tab.isNtp()
-                && VeloSiteRules.isAutoTranslateSite(this, url)
-                && !VeloSiteRules.siteKey(url).equals(tab.autoTranslateSuppressed)) {
-            startTranslation(tab, VeloConfig.getTranslateTarget(this)); // "Tự dịch" remembered for this site
-            return;
-        }
-        if (tab.translateTarget != null && tab.translator != null) {
+        if (tab.translateTarget != null && tab.translator != null
+                && !shouldResetTranslationOnNavigation(tab.translateTarget, tab.translateAuto, tab.translateDocUrl, url)) {
             view.evaluateJavascript("!!window.__veloTr", new ValueCallback<String>() {
                 @Override
                 public void onReceiveValue(String has) {
@@ -7022,7 +7166,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         boolean appDark = VeloTheme.isDark(this, isIncognitoMode());
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             try {
-                wv.getSettings().setAlgorithmicDarkeningAllowed(appDark && webDarkFor(url));
+                boolean allowDark = appDark && webDarkFor(url)
+                        && !"accounts.google.com".equals(UrlClassifier.extractHost(url));
+                wv.getSettings().setAlgorithmicDarkeningAllowed(allowDark);
             } catch (RuntimeException e) {
                 VeloLog.w(TAG, "Algorithmic darkening unavailable", e);
             }
@@ -7106,12 +7252,134 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
+    private static final String AUTO_TRANSLATE_PROBE_JS = "(function(){try{"
+            + "var lang=((document.documentElement&&document.documentElement.getAttribute('lang'))||'').trim().toLowerCase();"
+            + "var root=document.querySelector('article')||document.querySelector('main')||document.body;"
+            + "var txt=root?(root.innerText||root.textContent||''):'';"
+            + "txt=txt.replace(/\\s+/g,' ').trim().substring(0,600);"
+            + "return lang.replace(/[|]/g,'')+'|'+txt;}catch(e){return '';}})()";
+
+    /**
+     * True when active translation on {@code translatedDocUrl} should clear upon navigating to {@code nextUrl}.
+     * Manual one-time translation applies only to the current document (same-document #hash jumps stay);
+     * navigating to another page/site or Home resets it so translate mode never turns on unexpectedly.
+     */
+    static boolean shouldResetTranslationOnNavigation(String currentTarget, boolean autoMode,
+                                                      String translatedDocUrl, String nextUrl) {
+        if (currentTarget == null || currentTarget.isEmpty()) {
+            return false;
+        }
+        if (nextUrl == null || nextUrl.isEmpty() || nextUrl.startsWith("velo://") || nextUrl.startsWith("about:")
+                || nextUrl.startsWith("data:")) {
+            return true;
+        }
+        String prevDoc = VeloXhrRelay.stripFragment(translatedDocUrl == null ? "" : translatedDocUrl);
+        String nextDoc = VeloXhrRelay.stripFragment(nextUrl);
+        return prevDoc.isEmpty() || !prevDoc.equals(nextDoc) || autoMode;
+    }
+
+    /**
+     * Pure gate for explicit per-site "Luôn dịch": returns true only when the loaded document has enough real
+     * readable text and its detected language genuinely differs from {@code targetLang}.
+     */
+    static boolean shouldAutoTranslateProbe(String probeRaw, String targetLang) {
+        if (probeRaw == null || targetLang == null || targetLang.isEmpty()) {
+            return false;
+        }
+        String unq = SiteCardMenu.unquote(probeRaw);
+        int bar = unq.indexOf('|');
+        if (bar < 0) {
+            return false;
+        }
+        String htmlLang = unq.substring(0, bar).trim();
+        String sample = unq.substring(bar + 1).trim();
+        int letters = 0;
+        for (int i = 0; i < sample.length(); i++) {
+            if (Character.isLetter(sample.charAt(i))) {
+                letters++;
+            }
+        }
+        if (letters < 24) {
+            return false;
+        }
+        String textDetected = VeloLang.detectLang(sample, "");
+        if (VeloTranslator.sameLanguage(textDetected, targetLang)) {
+            return false;
+        }
+        String detected = VeloLang.detectLang(sample, htmlLang);
+        if (VeloTranslator.sameLanguage(detected, targetLang)) {
+            return false;
+        }
+        if (!htmlLang.isEmpty() && VeloTranslator.sameLanguage(htmlLang, targetLang)) {
+            return false;
+        }
+        if (htmlLang.isEmpty() && "en".equals(detected) && !VeloLang.hasConfidentEnglishWords(sample)) {
+            return false;
+        }
+        return true;
+    }
+
+    private void maybeAutoTranslate(final BrowserTab tab, final WebView view, final String url) {
+        if (tab == null || view == null || url == null || tab.webView != view || tab.isNtp()
+                || tab.translateTarget != null || tab.translator == null
+                || VeloPageGuard.isCheckUrl(url)
+                || !VeloSiteRules.isAutoTranslateSite(this, url)
+                || VeloSiteRules.siteKey(url).equals(tab.autoTranslateSuppressed)) {
+            return;
+        }
+        final String expectedDoc = VeloXhrRelay.stripFragment(url);
+        final String targetLang = VeloConfig.getTranslateTarget(this);
+        view.evaluateJavascript(AUTO_TRANSLATE_PROBE_JS, new ValueCallback<String>() {
+            @Override
+            public void onReceiveValue(String probeRaw) {
+                if (isFinishing() || tab.webView != view || tab.isNtp() || tab.translateTarget != null) {
+                    return;
+                }
+                if (!expectedDoc.equals(VeloXhrRelay.stripFragment(tab.url == null ? "" : tab.url))) {
+                    return;
+                }
+                if (shouldAutoTranslateProbe(probeRaw, targetLang)) {
+                    startTranslation(tab, targetLang, true);
+                }
+            }
+        });
+    }
+
+    private void resetTabTranslation(BrowserTab tab, boolean restoreDom) {
+        if (tab == null) {
+            return;
+        }
+        boolean hadTarget = tab.translateTarget != null;
+        tab.translateTarget = null;
+        tab.translateSource = null;
+        tab.translateDocUrl = null;
+        tab.translateAuto = false;
+        tab.translateDocUptime = 0L;
+        if (tab.translator != null) {
+            if (restoreDom && hadTarget) {
+                tab.translator.restore();
+            } else {
+                tab.translator.cancel();
+            }
+        }
+        if (hadTarget && tab == activeTab()) {
+            updateTranslateBar();
+        }
+    }
+
     private void startTranslation(BrowserTab tab, String lang) {
+        startTranslation(tab, lang, tab != null && tab.translateAuto);
+    }
+
+    private void startTranslation(BrowserTab tab, String lang, boolean auto) {
         if (tab == null || tab.isNtp() || tab.webView == null || tab.translator == null) {
             return;
         }
         tab.translateTarget = lang;
         tab.translateSource = null;
+        tab.translateDocUrl = tab.url;
+        tab.translateAuto = auto;
+        tab.translateDocUptime = tab.docStartUptime;
         tab.translator.start(lang);
         updateTranslateBar();
     }
@@ -7125,6 +7393,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         tab.translateTarget = null;
         tab.translateSource = null;
+        tab.translateDocUrl = null;
+        tab.translateAuto = false;
+        tab.translateDocUptime = 0L;
         if (tab.translator != null) {
             tab.translator.restore();
         }
@@ -7387,7 +7658,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             int colon = target.indexOf(':');
             return colon <= 0 || !link.regionMatches(true, 0, target, 0, colon + 1);
         }
-        if (isTrustedOAuthPopupUrl(target)) {
+        if (isTrustedOAuthPopupUrl(target) || isTrustedOAuthOriginUrl(pageUrl)) {
             return false;
         }
         String destHost = UrlClassifier.extractHost(target);
@@ -7540,14 +7811,23 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return false;
         }
         String host = UrlClassifier.extractHost(url);
-        if ("accounts.google.com".equals(host) || "appleid.apple.com".equals(host)
-                || "login.microsoftonline.com".equals(host) || "login.live.com".equals(host)) {
+        if ("accounts.google.com".equals(host) || "accounts.youtube.com".equals(host)
+                || "appleid.apple.com".equals(host) || "login.microsoftonline.com".equals(host)
+                || "login.live.com".equals(host) || "id.zalo.me".equals(host)) {
             return true;
         }
         String lower = url.toLowerCase(java.util.Locale.ROOT);
         return ("github.com".equals(host) && lower.contains("/login"))
                 || ((host.equals("facebook.com") || host.endsWith(".facebook.com"))
                 && (lower.contains("/dialog/oauth") || lower.contains("/login.php")));
+    }
+
+    public static boolean isTrustedOAuthOriginUrl(String url) {
+        if (isTrustedOAuthPopupUrl(url)) {
+            return true;
+        }
+        String host = UrlClassifier.extractHost(url);
+        return "auth0.com".equals(host) || host.endsWith(".auth0.com");
     }
 
     public static boolean shouldAllowPopupWindow(boolean blockPopupsSetting, boolean isUserGesture,
@@ -8106,8 +8386,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                     endPipPresentation();
                 }
             }
-        } else if (pipCropMode) {
-            pipSessionFromFullscreen = true;
+        } else {
+            pipGuardsMayBeArmed = true;
+            if (pipCropMode) {
+                pipSessionFromFullscreen = true;
+            }
         }
     }
 
@@ -8175,6 +8458,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        pipGuardsMayBeArmed = true;
         pipSessionFromFullscreen = isInPictureInPictureMode;
         justLeftPip = !isInPictureInPictureMode && !activityResumed;
         if (isInPictureInPictureMode) {
@@ -8694,6 +8978,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             // Arm PiP session & JS playback guard only when the video was actually playing.
             pipSessionFromFullscreen = fsPlaying;
             if (fsPlaying && cur != null && cur.webView != null) {
+                pipGuardsMayBeArmed = true;
                 VeloVideoBridge.armPipTransition(cur.webView, true);
             }
             return;
@@ -8818,6 +9103,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 VeloUpdateManager.autoCheckForUpdates(this);
             }
         } else {
+            pipGuardsMayBeArmed = true;
             applyPipWebViewScaling();
         }
         resumeWebViewTimersIfFrozen();
@@ -8845,9 +9131,16 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
+    private boolean pipGuardsMayBeArmed = false;
+
     /** Clears any stuck JS PiP hold/guard or post-exit auto-play timer when back in foreground browser mode. */
     private void disarmPipGuardsInWebViews() {
+        boolean needed = pipGuardsMayBeArmed || pipSessionFromFullscreen || justLeftPip || activeCustomVideoView != null;
         pipSessionFromFullscreen = false;
+        pipGuardsMayBeArmed = false;
+        if (!needed) {
+            return;
+        }
         for (int i = 0; i < tabs.size(); i++) {
             WebView wv = tabs.get(i).webView;
             if (wv != null) {

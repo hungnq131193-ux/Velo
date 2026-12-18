@@ -188,6 +188,22 @@ final class VeloLang {
         }
     }
 
+    /** True when unmarked Latin text contains >= 2 clear English function/common words (not just menu labels). */
+    static boolean hasConfidentEnglishWords(String text) {
+        if (text == null || text.isEmpty()) {
+            return false;
+        }
+        String low = text.length() > 600 ? text.substring(0, 600).toLowerCase(Locale.ROOT)
+                : text.toLowerCase(Locale.ROOT);
+        int hits = 0;
+        for (String raw : low.split("[^a-zA-Z\\u00C0-\\u024F']+")) {
+            if (!raw.isEmpty() && EN_WORDS.contains(raw) && ++hits >= 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Letters only Vietnamese uses among Latin languages (ă, ơ, ư, đ and the tone-marked vowels). */
     static boolean isVietnameseLetter(char c) {
         char l = Character.toLowerCase(c);
