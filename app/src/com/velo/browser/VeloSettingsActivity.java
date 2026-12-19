@@ -129,6 +129,28 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         }
     }
 
+    private static final int REQ_LOCATION = 7410;
+    /** The location switch waiting for Android's answer. */
+    private CompoundButton locationSwitch;
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode != REQ_LOCATION) {
+            return;
+        }
+        boolean ok = VeloAssistantPlace.granted(this);
+        VeloAssistant.setLocationOn(this, ok);
+        if (!ok) {
+            if (locationSwitch != null) {
+                locationSwitch.setChecked(false);
+            }
+            Toast.makeText(this, "Chưa có quyền vị trí. Có thể cấp trong Cài đặt máy › Ứng dụng › Velo",
+                    Toast.LENGTH_LONG).show();
+        }
+        locationSwitch = null;
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
         if (requestCode == REQ_BOOKMARKS_EXPORT || requestCode == REQ_BOOKMARKS_IMPORT) {
@@ -882,6 +904,19 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                             VeloAssistant.setWebSearch(a, checked);
                         }
                     });
+            toggle(gAccount, "Cho trợ lý dùng vị trí", "Chỉ lấy vị trí gần đúng (khoảng 1 km) khi câu hỏi cần: thời tiết, quán ăn, cây xăng, ATM gần đây. "
+                            + "Vị trí đã làm tròn được gửi cho Gemini và dịch vụ thời tiết; không theo dõi, không lưu, không dùng khi ẩn danh.",
+                    VeloAssistant.isLocationOn(this) && VeloAssistantPlace.granted(this), new CompoundButton.OnCheckedChangeListener() {
+                        @Override
+                        public void onCheckedChanged(CompoundButton b, boolean checked) {
+                            if (checked && !VeloAssistantPlace.granted(a)) {
+                                locationSwitch = b;
+                                requestPermissions(new String[]{VeloAssistantPlace.PERMISSION}, REQ_LOCATION);
+                                return;
+                            }
+                            VeloAssistant.setLocationOn(a, checked);
+                        }
+                    });
             choice(gAccount, "Phong cách trả lời", "Chọn cá tính cho Trợ lý Velo (Chuẩn mực, Dễ thương, Giang hồ, Cà khịa). Cả 4 chế độ đều giữ chuẩn nguyên tắc thông tin chính xác 100%, không bịa số liệu.",
                     VeloAssistant.STYLE_LABELS, new SettingsKit.Chips(this, incognito,
                             VeloAssistant.STYLE_LABELS, VeloAssistant.getAnswerStyle(this), new SettingsKit.OnPick() {
@@ -1239,13 +1274,6 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                 }
             });
         }
-        link(gApp, VeloIcons.HOME, "Thêm biểu tượng Velo ra màn hình chính", "Khi chủ đề của máy hiện biểu tượng khác cho Velo",
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View v) {
-                        VeloHomeShortcut.requestPin(a);
-                    }
-                });
         link(gApp, VeloIcons.SPEED, "Tốc độ mở ứng dụng", VeloStartupStats.summary(this), new View.OnClickListener() {
             @Override
             public void onClick(View v) {

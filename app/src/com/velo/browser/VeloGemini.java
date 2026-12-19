@@ -41,7 +41,7 @@ import javax.crypto.spec.GCMParameterSpec;
  *
  * <p>No Google cookies are ever used for AI calls: the key belongs to the user's own AI Studio project and
  * its free quota. The key is stored encrypted with an Android Keystore AES-GCM key. Model names change
- * often (Gemini 4 Hydrogen, 3.5 Flash-Lite, 3.8 Flash in Dec 2026), so the model is chosen from the
+ * often (Gemini Helium, Gemini 4 Hydrogen, 3.5 Flash-Lite in Dec 2026), so the model is chosen from the
  * account's own {@code models.list} with a preference order, and a busy/exhausted model (429/503/404)
  * falls through to the next one.
  */
@@ -54,9 +54,11 @@ public final class VeloGemini {
     private static final String KEY_SEALED = "key_sealed";
     private static final String KEY_MODELS = "models";
     private static final String KEY_MODELS_AT = "models_at";
-    private static final String KEY_MODELS_SCHEMA = "models_schema_v2_h4";
+    private static final String KEY_MODELS_SCHEMA = "models_schema_v3_helium";
     private static final String KEY_LAST_GOOD = "last_good_model";
     private static final String KEY_LAST_FALLBACK_AT = "last_fallback_at";
+    /** 1.3.4: milliseconds from sending the last question to its full answer. */
+    private static final String KEY_LAST_MS = "last_answer_ms";
     private static final String KEY_CONSENT = "consent_v1";
     private static final String KEY_CONNECT_PENDING_AT = "connect_pending_at";
     private static final String KEY_USES_DAY = "uses_day";
@@ -108,6 +110,7 @@ public final class VeloGemini {
 
     /** Preferred models, best first. Anything else the account lists is ranked by {@link #heuristicRank}. */
     static final String[] PREFERRED = {
+            "gemini-helium", "gemini-helium-latest", "gemini-helium-preview",
             "gemini-4-hydrogen", "gemini-4.0-hydrogen", "gemini-4-hydrogen-latest",
             "gemini-3.5-flash-lite", "gemini-flash-lite-latest", "gemini-3.8-flash",
             "gemini-3.6-flash", "gemini-flash-latest", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite",
@@ -256,37 +259,32 @@ public final class VeloGemini {
         }
     }
 
-    /** True when {@code id} is a Gemini 4 Hydrogen text generation model (stable, point release or preview). */
-    public static boolean isHydrogen4Model(String id) {
-        if (id == null) {
-            return false;
+    static final int TIER_HELIUM = 0;
+    static final int TIER_HYDROGEN = 1;
+    static final int TIER_OTHER = 2;
+
+    /** 1.3.4: which everyday generation a model belongs to: Helium first, its predecessor Hydrogen as backup. */
+    static int tier(String id) {
+        if (id == null || !isTextModel(id)) {
+            return TIER_OTHER;
         }
         String l = id.toLowerCase(Locale.ROOT);
-        return l.startsWith("gemini-4") && l.contains("hydrogen") && isTextModel(id);
-    }
-
-    static String bestHydrogen4(List<String> models) {
-        if (models == null) {
-            return null;
-        }
-        String best = null;
-        for (String m : models) {
-            if (isHydrogen4Model(m) && (best == null || heuristicRank(m) < heuristicRank(best))) {
-                best = m;
-            }
-        }
-        return best;
+        return l.contains("helium") ? TIER_HELIUM : l.contains("hydrogen") ? TIER_HYDROGEN : TIER_OTHER;
     }
 
     /**
      * Keeps a fallback model sticky only during {@link #FALLBACK_STICKY_MS} after a quota/server fallback;
-     * otherwise promotes back to Gemini 4 Hydrogen whenever the account lists it.
+     * otherwise goes back to the best generation the account lists (Helium, then Hydrogen).
      */
     static String effectiveLastGood(List<String> available, String lastGood, long fallbackAtMs, long nowMs) {
-        if (lastGood == null || isHydrogen4Model(lastGood)) {
+        if (lastGood == null || available == null) {
             return lastGood;
         }
-        if (bestHydrogen4(available) != null && (fallbackAtMs <= 0L || nowMs - fallbackAtMs > FALLBACK_STICKY_MS)) {
+        int best = TIER_OTHER;
+        for (String m : available) {
+            best = Math.min(best, tier(m));
+        }
+        if (best < tier(lastGood) && (fallbackAtMs <= 0L || nowMs - fallbackAtMs > FALLBACK_STICKY_MS)) {
             return null;
         }
         return lastGood;
@@ -307,20 +305,16 @@ public final class VeloGemini {
         return true;
     }
 
-    /** Lower is better. Gemini 4 Hydrogen variants always rank ahead of 3.x / 2.5 models. */
+    /** Lower is better: Helium (stable, latest, preview), then Hydrogen, then the {@link #PREFERRED} rest. */
     static int heuristicRank(String id) {
-        if ("gemini-4-hydrogen".equals(id)) {
-            return 0;
-        }
-        if ("gemini-4.0-hydrogen".equals(id)) {
-            return 1;
-        }
-        if ("gemini-4-hydrogen-latest".equals(id)) {
-            return 2;
-        }
         String l = id.toLowerCase(Locale.ROOT);
-        if (l.startsWith("gemini-4") && l.contains("hydrogen")) {
-            return l.contains("preview") ? 4 : 3;
+        int tier = tier(id);
+        if (tier != TIER_OTHER) {
+            int base = tier * 5;
+            if (l.equals("gemini-helium") || l.equals("gemini-4-hydrogen")) {
+                return base;
+            }
+            return base + (l.contains("preview") ? 4 : l.endsWith("-latest") ? 2 : l.matches("gemini-4\\.0-hydrogen") ? 1 : 3);
         }
         for (int i = 0; i < PREFERRED.length; i++) {
             if (PREFERRED[i].equals(id)) {
@@ -328,7 +322,7 @@ public final class VeloGemini {
             }
         }
         int r = 100;
-        if (l.contains("hydrogen") || l.contains("flash-lite")) {
+        if (l.contains("flash-lite")) {
             r = 110;
         } else if (l.contains("flash") || l.contains("neon")) {
             r = 120;
@@ -341,24 +335,73 @@ public final class VeloGemini {
         return r;
     }
 
-    /** True when {@code id} belongs to the Gemini 4 reasoning model family (controls {@code thinkingConfig}). */
-    static boolean isGemini4Model(String id) {
-        return id != null && id.toLowerCase(Locale.ROOT).startsWith("gemini-4");
+    static final String THINK_MINIMAL = "minimal";
+    static final String THINK_LOW = "low";
+    static final String THINK_MEDIUM = "medium";
+    static final String THINK_HIGH = "high";
+
+    /**
+     * 1.3.4: recognised by what a model can do, not by one brand name: every generation after Gemini 2 takes
+     * {@code thinkingLevel} (2.5 takes a token budget instead). Flash-Lite stays as it is: it answers almost
+     * without thinking by default and is the quick last resort.
+     */
+    static boolean usesThinkingLevel(String id) {
+        if (id == null) {
+            return false;
+        }
+        String l = id.toLowerCase(Locale.ROOT);
+        return l.startsWith("gemini-") && !l.matches("gemini-[12][.-].*") && !l.contains("flash-lite");
+    }
+
+    private static final java.util.regex.Pattern GEN_CONFIG = java.util.regex.Pattern.compile(
+            "\"generationConfig\"\\s*:\\s*\\{\\s*\"temperature\"\\s*:\\s*([0-9.]+)\\s*"
+                    + "(?:,\"thinkingConfig\":\\{\"thinkingLevel\":\"([a-z]+)\"\\})?\\}");
+
+    /** The {@code generationConfig} every Velo body carries; {@link #prepareBodyForModel} fits it to the model. */
+    static String generationConfig(double temperature, String level) {
+        return "\"generationConfig\":{\"temperature\":" + temperature
+                + (level == null ? "" : ",\"thinkingConfig\":{\"thinkingLevel\":\"" + level + "\"}") + "}";
+    }
+
+    /** The thinking level asked for in a body ("low" when it names none). */
+    static String levelOf(String body) {
+        java.util.regex.Matcher m = GEN_CONFIG.matcher(body == null ? "" : body);
+        return m.find() && m.group(2) != null ? m.group(2) : THINK_LOW;
     }
 
     /**
-     * Adapts a {@code generateContent} JSON body to the target model's generation parameters:
-     * Gemini 4 models default to {@code thinkingLevel: "high"} and discourage forced low temperatures
-     * (which cause long hidden-thought stalls or 503 timeouts on free-tier keys), so we set
-     * {@code thinkingLevel: "low"} and let Gemini 4 use its native sampling temperature.
+     * Fits a body to the model: reasoning models get the thinking level and their own temperature (a forced
+     * low one makes them loop), the others get the temperature and no thinking field.
      */
     static String prepareBodyForModel(String body, String model) {
-        if (body == null || !isGemini4Model(model)) {
+        return body == null ? null : withGenConfig(body, usesThinkingLevel(model) ? model : null);
+    }
+
+    /** {@code model} null: temperature only, the schema every model accepts. */
+    private static String withGenConfig(String body, String model) {
+        java.util.regex.Matcher m = GEN_CONFIG.matcher(body);
+        if (!m.find()) {
             return body;
         }
-        return body.replaceFirst(
-                "\"generationConfig\"\\s*:\\s*\\{\\s*\"temperature\"\\s*:\\s*[0-9.]+\\s*\\}",
-                "\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"low\"}}");
+        String cfg;
+        if (model == null) {
+            cfg = generationConfig(Double.parseDouble(m.group(1)), null);
+        } else {
+            String level = m.group(2) == null ? THINK_LOW : m.group(2);
+            if (THINK_MINIMAL.equals(level) && tier(model) != TIER_HELIUM) {
+                level = THINK_LOW; // of the models Velo prefers only Helium has "minimal"
+            }
+            cfg = "\"generationConfig\":{\"thinkingConfig\":{\"thinkingLevel\":\"" + level + "\"}}";
+        }
+        return body.substring(0, m.start()) + cfg + body.substring(m.end());
+    }
+
+    /** More thinking needs a longer wait for the first visible word before another model is tried. */
+    static int firstTokenTimeoutMs(String body) {
+        boolean heavy = body != null && (body.contains("\"tools\"") || body.contains("\"fileUri\""));
+        int ms = heavy ? FIRST_TOKEN_TOOL_TIMEOUT_MS : FIRST_TOKEN_TIMEOUT_MS;
+        String level = levelOf(body);
+        return THINK_HIGH.equals(level) ? ms + 18_000 : THINK_MEDIUM.equals(level) ? ms + 8_000 : ms;
     }
 
     /**
@@ -439,8 +482,8 @@ public final class VeloGemini {
 
     /**
      * Up to {@link #MAX_CHAIN} models to try, best first. {@code lastGood} (the model that answered last)
-     * goes first when the account still lists it. At most one Gemini 4 Hydrogen variant is placed in the
-     * chain so fallback slots always reach distinct, fast Flash / Flash-Lite models.
+     * goes first when the account still lists it. At most one Helium and one Hydrogen variant is placed in the
+     * chain so the last slot always reaches a distinct, fast Flash / Flash-Lite model.
      */
     public static List<String> modelChain(List<String> available, String lastGood) {
         List<String> pool = new ArrayList<String>();
@@ -459,21 +502,20 @@ public final class VeloGemini {
             });
         }
         List<String> out = new ArrayList<String>();
-        boolean hasH4 = false;
+        boolean[] has = new boolean[3];
         if (lastGood != null && pool.contains(lastGood)) {
             out.add(lastGood);
-            hasH4 = isHydrogen4Model(lastGood);
+            has[tier(lastGood)] = true;
         }
         for (String m : pool) {
             if (out.size() >= MAX_CHAIN) {
                 break;
             }
-            if (isHydrogen4Model(m)) {
-                if (hasH4) {
-                    continue;
-                }
-                hasH4 = true;
+            int t = tier(m);
+            if (t != TIER_OTHER && has[t]) {
+                continue;
             }
+            has[t] = true;
             if (!out.contains(m)) {
                 out.add(m);
             }
@@ -656,13 +698,13 @@ public final class VeloGemini {
 
     public static String buildBody(String title, String url, String pageText, String youtubeUrl,
                                    List<Turn> turns, int style) {
-        String sys = SYSTEM_PROMPT + " " + VeloAssistant.styleDirective(style, false);
+        String sys = SYSTEM_PROMPT + " " + VeloAssistant.nowLine(System.currentTimeMillis()) + " "
+                + VeloAssistant.styleDirective(style, false);
         double temp = Math.min(0.35, VeloAssistant.temperatureForStyle(style));
         StringBuilder b = new StringBuilder(pageText == null ? 1024 : pageText.length() + 2048);
         b.append("{\"systemInstruction\":{\"parts\":[{\"text\":").append(MiniJson.quote(sys))
-                .append("}]},\"generationConfig\":{\"temperature\":")
-                .append(temp)
-                .append("},\"contents\":[");
+                .append("}]},").append(generationConfig(temp, THINK_MEDIUM))
+                .append(",\"contents\":[");
         for (int i = 0; i < turns.size(); i++) {
             Turn t = turns.get(i);
             if (i > 0) {
@@ -779,12 +821,51 @@ public final class VeloGemini {
         if (!isConnected(ctx)) {
             return "Chưa kết nối • Tóm tắt trang, hỏi đáp, tóm tắt video bằng key miễn phí của bạn";
         }
-        return "Đã kết nối • Hôm nay: " + usesToday(ctx) + " lượt";
+        return "Đã kết nối • Hôm nay: " + usesToday(ctx) + " lượt"
+                + modelLine(lastModel(ctx), prefs(ctx).getLong(KEY_LAST_MS, 0L));
+    }
+
+    /** 1.3.4: " • Gemini Helium, 2,4 giây" (+ "(dự phòng)" when it was not Helium); "" before the first answer. */
+    static String modelLine(String model, long ms) {
+        if (model == null || ms <= 0L) {
+            return "";
+        }
+        StringBuilder b = new StringBuilder(" •");
+        for (String w : model.split("-")) {
+            if (!w.isEmpty()) {
+                b.append(' ').append(Character.toUpperCase(w.charAt(0))).append(w, 1, w.length());
+            }
+        }
+        if (tier(model) != TIER_HELIUM) {
+            b.append(" (dự phòng)");
+        }
+        return b.append(", ").append(String.format(Locale.ROOT, "%.1f", ms / 1000.0).replace('.', ','))
+                .append(" giây").toString();
+    }
+
+    /** 1.3.4: a model that answered 404 leaves the stored list at once, so no later question is spent on it. */
+    static String withoutModel(String csv, String model) {
+        StringBuilder b = new StringBuilder();
+        for (String m : csv == null ? new String[0] : csv.split(",")) {
+            if (!m.isEmpty() && !m.equals(model)) {
+                b.append(b.length() > 0 ? "," : "").append(m);
+            }
+        }
+        return b.toString();
+    }
+
+    private static void dropModel(Context ctx, String model) {
+        SharedPreferences p = prefs(ctx);
+        SharedPreferences.Editor ed = p.edit().putString(KEY_MODELS, withoutModel(p.getString(KEY_MODELS, ""), model));
+        if (model.equals(p.getString(KEY_LAST_GOOD, null))) {
+            ed.remove(KEY_LAST_GOOD).remove(KEY_LAST_FALLBACK_AT);
+        }
+        ed.apply();
     }
 
     public static void disconnect(Context ctx) {
         prefs(ctx).edit().remove(KEY_SEALED).remove(KEY_MODELS).remove(KEY_MODELS_AT)
-                .remove(KEY_LAST_GOOD).remove(KEY_LAST_FALLBACK_AT).remove(KEY_AUTH_MODE).apply();
+                .remove(KEY_LAST_GOOD).remove(KEY_LAST_FALLBACK_AT).remove(KEY_LAST_MS).remove(KEY_AUTH_MODE).apply();
         sQueryAuth = false;
         sCachedKey = null;
         synchronized (CACHE) {
@@ -991,6 +1072,14 @@ public final class VeloGemini {
         /** 1.2.3: web sources ({title, uri}) when the answer used Google Search (background thread). */
         default void onSources(List<String[]> sources) {
         }
+
+        /** 1.3.4: the raw chunk whose {@code groundingSupports} tie sentences to sources (background thread). */
+        default void onGrounding(String dataJson) {
+        }
+
+        /** 1.3.4: the model does not exist (any more) for this key. */
+        default void onModelGone(String model) {
+        }
     }
 
     public static String cacheKey(String url, String mode) {
@@ -1041,8 +1130,7 @@ public final class VeloGemini {
             String sticky = effectiveLastGood(available, lastGood,
                     prefs(ctx).getLong(KEY_LAST_FALLBACK_AT, 0L), now0);
             List<String> chain = modelChain(available, sticky);
-            boolean heavy = body != null && (body.contains("\"google_search\"") || body.contains("\"fileUri\""));
-            int firstTokenMs = heavy ? FIRST_TOKEN_TOOL_TIMEOUT_MS : FIRST_TOKEN_TIMEOUT_MS;
+            int firstTokenMs = firstTokenTimeoutMs(body);
 
             final String[] capturedText = {null};
             final String[] capturedErr = {null};
@@ -1055,6 +1143,16 @@ public final class VeloGemini {
                 @Override
                 public void onSources(List<String[]> sources) {
                     l.onSources(sources);
+                }
+
+                @Override
+                public void onGrounding(String dataJson) {
+                    l.onGrounding(dataJson);
+                }
+
+                @Override
+                public void onModelGone(String model) {
+                    dropModel(ctx, model);
                 }
 
                 @Override
@@ -1088,7 +1186,8 @@ public final class VeloGemini {
             }
             if (win != null && capturedText[0] != null) {
                 String text = capturedText[0];
-                SharedPreferences.Editor ed = prefs(ctx).edit().putString(KEY_LAST_GOOD, win);
+                SharedPreferences.Editor ed = prefs(ctx).edit().putString(KEY_LAST_GOOD, win)
+                        .putLong(KEY_LAST_MS, System.currentTimeMillis() - now0);
                 if (!win.equals(chain.get(0))) {
                     ed.putLong(KEY_LAST_FALLBACK_AT, System.currentTimeMillis());
                 } else {
@@ -1129,6 +1228,7 @@ public final class VeloGemini {
         String body = body0;
         String fallbackBody = fallbackBody0;
         boolean plainFallbackActive = false;
+        int plainConfigFor = -1;
         boolean forceFreshConn = false;
         boolean retriedStaleSocket = false;
         String lastError = "Không nhận được câu trả lời từ Gemini.";
@@ -1178,7 +1278,8 @@ public final class VeloGemini {
                     c.setRequestMethod("POST");
                     c.setDoOutput(true);
                     c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                    String wireBody = plainFallbackActive ? body : prepareBodyForModel(body, model);
+                    String wireBody = body == null ? null
+                            : plainConfigFor == mi ? withGenConfig(body, null) : prepareBodyForModel(body, model);
                     byte[] payload = (wireBody == null ? "{}" : wireBody).getBytes(StandardCharsets.UTF_8);
                     c.setFixedLengthStreamingMode(payload.length);
                     try (OutputStream os = c.getOutputStream()) {
@@ -1195,6 +1296,15 @@ public final class VeloGemini {
                             plainFallbackActive = true;
                             mi--; // retry same model with plain schema
                             continue;
+                        }
+                        if (code == 400 && plainConfigFor != mi && usesThinkingLevel(model)
+                                && !lastError.startsWith("Key Gemini")) {
+                            plainConfigFor = mi;
+                            mi--; // this model refuses the thinking level: same model, plain schema
+                            continue;
+                        }
+                        if (code == 404) {
+                            l.onModelGone(model);
                         }
                         if (tryNextModel(code)) {
                             continue;
@@ -1245,10 +1355,13 @@ public final class VeloGemini {
                                         l.onText(full.toString());
                                     }
                                 }
-                                if (data.contains("groundingMetadata")) {
+                                if (data.contains("groundingMetadata") || data.contains("rlContextMetadata")) {
                                     List<String[]> src = VeloAssistant.parseSources(data);
                                     if (!src.isEmpty()) {
                                         l.onSources(src);
+                                    }
+                                    if (data.contains("groundingSupports")) {
+                                        l.onGrounding(data);
                                     }
                                 }
                                 if (data.contains("\"finishReason\"")) {

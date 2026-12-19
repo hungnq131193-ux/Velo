@@ -90,15 +90,15 @@ public class Velo128Test {
         Velo113FeaturesTest.assertNoNewIn("TabStrip.java", "private void drawCard(");
         String swipe = src("ToolbarSwipeController.java");
         assert swipe.contains("host.stripScrub(ev.getX(), ev.getY());");
-        String act = src("VeloBrowserActivity.java");
-        String fromStrip = Velo113FeaturesTest.body(act, act.indexOf("private void closeTabFromStrip(int index)"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String fromStrip = Velo113FeaturesTest.body(act, act.indexOf("void closeTabFromStrip(int index)"));
         assert fromStrip.contains("closeTabAt(index);") && fromStrip.contains("wipeIncognitoAndFinish();")
                 && fromStrip.contains("createNewTab(UrlClassifier.NTP_URL, true);") : "same rules as the tab switcher";
-        String restore = Velo113FeaturesTest.body(act, act.indexOf("private void restoreClosedTab(ClosedTab c)"));
+        String restore = Velo113FeaturesTest.body(act, act.indexOf("void restoreClosedTab(ClosedTab c)"));
         assert restore.contains("tabStrip.reload();") : "Hoàn tác refreshes an open strip";
-        String margin = Velo113FeaturesTest.body(act, act.indexOf("private int undoBarBottomMargin()"));
+        String margin = Velo113FeaturesTest.body(act, act.indexOf("int undoBarBottomMargin()"));
         assert margin.contains("tabStrip.farEdge()") : "the undo bar does not cover the cards";
-        String covers = Velo113FeaturesTest.body(act, act.indexOf("private boolean overlayCoversPage()"));
+        String covers = Velo113FeaturesTest.body(act, act.indexOf("boolean overlayCoversPage()"));
         assert covers.contains("tabStrip") : "previews never copy the strip";
     }
 
@@ -127,14 +127,14 @@ public class Velo128Test {
     }
 
     static void pageGuardWiring() throws Exception {
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         int prelude = act.indexOf("addDocumentStartScript(wv, VeloPageGuard.PRELUDE_JS, new String[]{\"*\"})");
-        int frame = act.indexOf("VeloPageGuard.guard(VeloVideoBridge.buildFrameScript(this))");
+        int frame = act.indexOf("VeloPageGuard.guard(VeloVideoBridge.buildFrameScript(ui))");
         int blob = act.indexOf("addDocumentStartScript(wv, VeloPageGuard.guard(BLOB_KEEP_JS)");
         int xhr = act.indexOf("VeloPageGuard.guard(VeloXhrRelay.SHIM_JS)");
         assert prelude > 0 && prelude < frame && frame < blob && blob < xhr : "the prelude runs first";
         assert act.contains("VeloPageGuard.onCheckPage(\"function(){URL.revokeObjectURL=R;HTMLAnchorElement.prototype.click=C;}\")");
-        String inject = Velo113FeaturesTest.body(act, act.indexOf("private void injectShieldsAndMediaScripts("));
+        String inject = Velo113FeaturesTest.body(act, act.indexOf("void injectShieldsAndMediaScripts("));
         assert inject.contains("VeloPageGuard.isCheckUrl(url)") && inject.contains("VeloPageGuard.OFF_EXPR")
                 && inject.contains("!\"true\".equals(off)") && inject.contains("injectPageScriptsNow(view, url)");
         String relay = VeloXhrRelay.SHIM_JS;
@@ -161,18 +161,18 @@ public class Velo128Test {
     }
 
     static void blockCheckWiring() throws Exception {
-        String act = src("VeloBrowserActivity.java");
-        String offer = Velo113FeaturesTest.body(act, act.indexOf("private void maybeOfferSecureDnsFor("));
+        String act = Velo113FeaturesTest.browserSrc();
+        String offer = Velo113FeaturesTest.body(act, act.indexOf("void maybeOfferSecureDnsFor("));
         assert offer.contains("host.equals(blockCheckedHost)") && offer.contains("VeloUnblock.routeAfterFailure(host,")
                 : "once per host, the proxy first";
-        String fallback = Velo113FeaturesTest.body(act, act.indexOf("private void offerSecureDnsIfBlocked("));
+        String fallback = Velo113FeaturesTest.body(act, act.indexOf("void offerSecureDnsIfBlocked("));
         assert fallback.contains("VeloDnsVpnService.isRunning()") && fallback.contains("isIncognitoMode()")
                 : "the Secure DNS offer only when it is off";
         assert fallback.contains("VeloBlockCheck.DNS_BLOCKED") && fallback.contains("\"Mở bằng DNS bảo mật\"");
         assert fallback.contains("verdict == VeloBlockCheck.UNKNOWN && h.equals(blockCheckedHost)")
                 && fallback.contains("blockCheckedHost = null;") : "a DoH timeout does not lock the host out";
-        String open = Velo113FeaturesTest.body(act, act.indexOf("private void openThroughSecureDns("));
-        assert open.contains("VeloConfig.setDnsEnabled(this, true);") && open.contains("syncFromSettings(this, true)")
+        String open = Velo113FeaturesTest.body(act, act.indexOf("void openThroughSecureDns("));
+        assert open.contains("VeloConfig.setDnsEnabled(ui, true);") && open.contains("syncFromSettings(ui, true)")
                 && open.contains("tab.webView.loadUrl(url)");
         assert act.contains("if (VeloBlockCheck.worthChecking(errCode)) {");
         String check = src("VeloBlockCheck.java");
@@ -180,16 +180,16 @@ public class Velo128Test {
     }
 
     static void smootherClose() throws Exception {
-        String act = src("VeloBrowserActivity.java");
-        String close = Velo113FeaturesTest.body(act, act.indexOf("private void closeTabAt(int index)"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String close = Velo113FeaturesTest.body(act, act.indexOf("void closeTabAt(int index)"));
         assert close.contains("retireClosedWebView(removed);") && !close.contains("destroyTabWebView(removed)");
-        String retire = Velo113FeaturesTest.body(act, act.indexOf("private void retireClosedWebView("));
+        String retire = Velo113FeaturesTest.body(act, act.indexOf("void retireClosedWebView("));
         assert retire.contains("wv.setWebViewClient(new WebViewClient());") && retire.contains("wv.setWebChromeClient(null);")
                 : "no callbacks reach the closed tab";
         assert retire.contains("wv.loadUrl(\"about:blank\");") : "sound stops at once";
         assert retire.contains("rootStack.postDelayed(finish, 450L);") && retire.contains("wv.destroy();");
         assert !retire.contains("saveState") : "a closed tab keeps no page state";
-        String open = Velo113FeaturesTest.body(act, act.indexOf("private void openTabStrip("));
+        String open = Velo113FeaturesTest.body(act, act.indexOf("void openTabStrip("));
         assert open.contains("tabStrip.refreshThumbs();") : "the current card gets its fresh preview";
     }
 
@@ -197,7 +197,7 @@ public class Velo128Test {
         String bar = src("UndoBar.java");
         assert bar.contains("void show(String message, String actionLabel, final Runnable action, long showMs)");
         assert bar.contains("hide(false);\n                action.run();") : "action closes the bar first";
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert !act.contains("new LinearLayout(this);\n        bar.setOrientation") : "moved out of the activity";
         assert act.contains("undoBar().show(message, actionLabel, undo, showMs);");
     }
@@ -237,11 +237,11 @@ public class Velo128Test {
         assert !Velo113FeaturesTest.body(u, u.indexOf("static boolean isActive()")).contains("VeloDnsVpnService")
                 : "1.2.8: Secure DNS does not get past the TLS name check, the proxy stays on";
         assert u.contains("!incognito") : "incognito never writes the site list";
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("VeloUnblock.init(this, isIncognitoMode());");
-        int ad = act.indexOf("return ShieldsEngine.createBlockedResponse(request);\n                }\n                if (request.isForMainFrame() || isFrameRequest(request)) {");
+        int ad = act.indexOf("return ShieldsEngine.createBlockedResponse(request);\n        }\n        if (request.isForMainFrame() || isFrameRequest(request)) {");
         assert ad > 0 && act.indexOf("VeloUnblock.precheck(") > ad : "ad-block first, then the DNS check";
-        String offer = Velo113FeaturesTest.body(act, act.indexOf("private void maybeOfferSecureDnsFor("));
+        String offer = Velo113FeaturesTest.body(act, act.indexOf("void maybeOfferSecureDnsFor("));
         String failed = Velo113FeaturesTest.body(u, u.indexOf("static void routeAfterFailure("));
         assert failed.contains("dohLookup(host)") && failed.contains("routeAndThen(host, reload)")
                 : "any failed connection with a public DoH address is routed";
@@ -266,7 +266,7 @@ public class Velo128Test {
         assert u.contains("new java.util.concurrent.ThreadPoolExecutor(") : "connection threads are reused";
         String doh = Velo113FeaturesTest.body(u, u.indexOf("private static synchronized DoHClient doh("));
         assert doh.indexOf("PROVIDER_GOOGLE") > 0;
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("VeloUnblock.precheckAsync(request.getUrl().toString());");
         assert act.contains("if (VeloUnblock.precheck(docUrl) && request.isForMainFrame()) {")
                 : "the first request, made before the proxy, is dropped and loaded again";
@@ -278,7 +278,7 @@ public class Velo128Test {
         assert act.indexOf("new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class)")
                 == act.lastIndexOf("new Intent(VeloBrowserActivity.this, VeloIncognitoActivity.class)")
                 && !act.contains("new Intent(this, VeloIncognitoActivity.class)") : "every way in plays the night";
-        String ecl = Velo113FeaturesTest.body(act, act.indexOf("private void openIncognitoWithEclipse(String initialUrl)"));
+        String ecl = Velo113FeaturesTest.body(act, act.indexOf("void openIncognitoWithEclipse(String initialUrl)"));
         assert ecl.contains("ActivityOptions.makeCustomAnimation(") && ecl.contains("VeloMotion.startActivity(this, i);");
         String inc = src("VeloIncognitoActivity.java");
         assert inc.contains("overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)");
@@ -286,7 +286,7 @@ public class Velo128Test {
                 .contains("IncognitoSessionStore.wipe(this);");
         assert Velo113FeaturesTest.body(inc, inc.indexOf("protected void onDestroy()"))
                 .contains("if (!IncognitoSessionStore.hasSession(this)) {") : "leaving keeps the session";
-        String persist = Velo113FeaturesTest.body(act, act.indexOf("private void persistNormalTabs()"));
+        String persist = Velo113FeaturesTest.body(act, act.indexOf("void persistNormalTabs()"));
         assert persist.contains("IncognitoSessionStore.saveAsync(this, list,");
         String back = Velo113FeaturesTest.body(act, act.indexOf("public void onBackPressed()"));
         assert back.contains("switchToNormalTabs();") : "1.2.9: Back goes to the normal tabs, keeping incognito";

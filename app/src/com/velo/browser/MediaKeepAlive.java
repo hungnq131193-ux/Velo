@@ -10,11 +10,23 @@ final class MediaKeepAlive {
 
     static final long PAUSE_GRACE_MS = 90_000L;
 
+    /** (1.3.4) The CPU lock is a short lease, renewed only while sound really comes out. */
+    static final long WAKE_LEASE_MS = 10L * 60L * 1000L;
+    static final long WAKE_RENEW_MS = 3L * 60L * 1000L;
+
     private MediaKeepAlive() {
     }
 
     /** {@code lastPlayingAt} / {@code now}: elapsedRealtime millis; 0 = never played. */
     static boolean inPauseGrace(long lastPlayingAt, long now) {
         return lastPlayingAt > 0L && now >= lastPlayingAt && now - lastPlayingAt < PAUSE_GRACE_MS;
+    }
+
+    /**
+     * Take the CPU lock now? The first time a page starts playing: yes. Once the lease ran out (the page
+     * says "playing" but nothing was heard at any renewal): only when sound is really there again.
+     */
+    static boolean shouldTakeLock(boolean held, boolean leasedBefore, boolean soundActive) {
+        return !held && (!leasedBefore || soundActive);
     }
 }

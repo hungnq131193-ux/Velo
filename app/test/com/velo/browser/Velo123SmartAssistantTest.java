@@ -304,11 +304,11 @@ public class Velo123SmartAssistantTest {
         assert merged.contains("gemini-4-hydrogen") && !merged.contains("gemini-4-hydrogen-tts") : merged;
 
         // 2. Accurate ranking: gemini-4-hydrogen & point/preview variants always beat 3.x / 2.5
-        assert VeloGemini.isHydrogen4Model("gemini-4-hydrogen");
-        assert VeloGemini.isHydrogen4Model("gemini-4.0-hydrogen-001");
-        assert VeloGemini.isHydrogen4Model("gemini-4-hydrogen-preview");
-        assert !VeloGemini.isHydrogen4Model("gemini-4-hydrogen-tts");
-        assert !VeloGemini.isHydrogen4Model("gemini-3.5-flash-lite");
+        assert VeloGemini.tier("gemini-4-hydrogen") == VeloGemini.TIER_HYDROGEN;
+        assert VeloGemini.tier("gemini-4.0-hydrogen-001") == VeloGemini.TIER_HYDROGEN;
+        assert VeloGemini.tier("gemini-4-hydrogen-preview") == VeloGemini.TIER_HYDROGEN;
+        assert VeloGemini.tier("gemini-4-hydrogen-tts") != VeloGemini.TIER_HYDROGEN;
+        assert VeloGemini.tier("gemini-3.5-flash-lite") != VeloGemini.TIER_HYDROGEN;
 
         assert VeloGemini.heuristicRank("gemini-4-hydrogen") < VeloGemini.heuristicRank("gemini-3.5-flash-lite");
         assert VeloGemini.heuristicRank("gemini-4.0-hydrogen-001") < VeloGemini.heuristicRank("gemini-3.5-flash-lite");
@@ -440,7 +440,7 @@ public class Velo123SmartAssistantTest {
         assert code == 0 && out.contains("NODE_PAUSE_OK") : "Node video pause test failed (" + code + "): " + out;
 
         // 2. Lifecycle & touch cleanup checks in VeloBrowserActivity & FullscreenVideoLayer
-        String ba = read("app/src/com/velo/browser/VeloBrowserActivity.java");
+        String ba = Velo113FeaturesTest.browserSrc();
         assert ba.contains("disarmPipGuardsInWebViews()") : "onResume unconditionally disarms stuck pipHold/pipGuard";
         assert ba.contains("FullscreenVideoLayer.cancelKeepPlayingAfterExit(") : "cancels post-exit play retries on touch/resume";
         String fsl = read("app/src/com/velo/browser/FullscreenVideoLayer.java");
@@ -465,16 +465,17 @@ public class Velo123SmartAssistantTest {
         // 1. modelChain never wastes all 3 slots on duplicate gemini-4-hydrogen aliases
         List<String> emptyChain = VeloGemini.modelChain(new ArrayList<String>(), null);
         assert emptyChain.size() == 3 : emptyChain;
-        assert "gemini-4-hydrogen".equals(emptyChain.get(0)) : emptyChain;
-        assert !VeloGemini.isHydrogen4Model(emptyChain.get(1)) && !VeloGemini.isHydrogen4Model(emptyChain.get(2))
-                : "slots 1 & 2 must be distinct non-Hydrogen fallback models: " + emptyChain;
+        assert "gemini-helium".equals(emptyChain.get(0)) : emptyChain;
+        assert VeloGemini.tier(emptyChain.get(1)) == VeloGemini.TIER_HYDROGEN
+                && VeloGemini.tier(emptyChain.get(2)) == VeloGemini.TIER_OTHER
+                : "Helium, then Hydrogen, then a distinct quick model: " + emptyChain;
 
         List<String> dupH4 = Arrays.asList("gemini-4-hydrogen", "gemini-4.0-hydrogen", "gemini-4-hydrogen-preview",
                 "gemini-3.8-flash", "gemini-3.5-flash-lite");
         List<String> dedupChain = VeloGemini.modelChain(dupH4, null);
         int h4Count = 0;
         for (String m : dedupChain) {
-            if (VeloGemini.isHydrogen4Model(m)) {
+            if (VeloGemini.tier(m) == VeloGemini.TIER_HYDROGEN) {
                 h4Count++;
             }
         }

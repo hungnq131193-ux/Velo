@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XEQ Equalizer — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.3-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.4-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~3.57_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,11 +11,11 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **3,57 MB** (đã bao gồm c�
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.3.3` (`versionCode = 10303`) |
+| **Phiên bản hiện tại** | `1.3.4` (`versionCode = 10304`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
-| **Dung lượng APK** | ~3,58 MB (143 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
-| **Kiểm định chất lượng** | 56 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
+| **Dung lượng APK** | ~3,59 MB (164 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
+| **Kiểm định chất lượng** | 58 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
 | **Ngôn ngữ giao diện** | Tiếng Việt |
 | **Giấy phép mã nguồn** | [GNU General Public License v3.0 (GPL-3.0)](LICENSE) • [Thông báo bên thứ ba](THIRD_PARTY_NOTICES.md) |
 
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.3.3](#điểm-mới-nổi-bật-trên-bản-v133)
+1. [Điểm mới nổi bật trên bản v1.3.4](#điểm-mới-nổi-bật-trên-bản-v134)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,8 +42,9 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.3.3
+## Điểm mới nổi bật trên bản v1.3.4
 
+- **Nhẹ RAM và đỡ pin hơn khi chạy nền:** trang đang ẩn nhường bộ nhớ trước để Android không phải đóng cả ứng dụng (tab đang phát hoặc đang đọc to được giữ nguyên), tab nền ngủ đúng sau 30 phút không dùng kể cả khi bạn ở yên một tab, Wi-Fi giữ chế độ tiết kiệm điện khi phát nhạc / video, và khóa giữ CPU chỉ kéo dài khi còn âm thanh thật.
 - **Thay thế hoàn toàn chỉnh âm cũ bằng hệ thống Âm thanh Velo (XEQ Equalizer Engine):** loại bỏ triệt để bộ chỉnh âm cũ, chuyển toàn bộ sang kiến trúc DSP hai tầng chuẩn XEQ (`DynamicsProcessing` với 3 chế độ chuỗi xử lý *Tối đa 2x Pre+Post*, *Kiểm soát Pre→MBC*, *Trong trẻo MBC→Post*), tích hợp đầy đủ **GEQ đa độ phân giải 5 / 10 / 13 / 21 dải** nội suy logarit, **PEQ tham số 4 tầng Biquad RBJ → tổng hợp 35 dải** (`31,25 Hz – 20 kHz`), trọn bộ **26 preset XEQ gốc + Phẳng 0 dB + Tùy chỉnh**, **Bộ nén đa dải MBC 3 tầng** (*Trầm / Trung / Cao* có phân tần & hồ sơ nhanh), **Master Limiter**, **In Gain**, **Dry Mix (`0–100%`)**, **Cân bằng kênh Trái/Phải**, bộ đệm khung DSP và nhập trực tiếp preset `.xeq.json` / `.xeq.cjson` từ bộ nhớ tạm.
 
 - **Tương thích tuyệt đối với ứng dụng Ngân hàng, VNeID & Google Play Protect:** gỡ bỏ hoàn toàn dịch vụ Trợ năng (`BIND_ACCESSIBILITY_SERVICE`) khỏi gói ứng dụng `com.velo.browser`, chấm dứt triệt để tình trạng các ứng dụng ngân hàng (LPBank Plus, Vietcombank, MB, BIDV, Techcombank, ACB...), VNeID và khóa *Cài đặt bị hạn chế* của Android 13+ chặn truy cập; Trợ lý Velo nâng cấp sang mở thẳng hội thoại bằng liên kết sâu theo số điện thoại danh bạ khớp chính xác 1-1 (`WhatsApp`, `Telegram`, `Zalo`, `Viber` kèm điền sẵn tin nhắn hoặc chép nhanh vào bộ nhớ tạm) và chia sẻ trực tiếp (`Intent.ACTION_SEND`) cho nhóm chat / Messenger.
@@ -60,7 +61,9 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### 1. Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke
 
 - **Trợ lý kỹ thuật số mặc định của Android:** đặt Velo làm trợ lý mặc định (`VoiceInteractionService` gốc — giữ nút Nguồn/Home hoặc vuốt góc màn hình mở thẳng thẻ cực quang kèm ánh sáng viền thở theo giọng nói, tự khóa không cho gọi từ màn hình khóa để bảo vệ thiết bị).
-- **Ưu tiên Gemini 4 Hydrogen (`gemini-4-hydrogen`) phản hồi tức thì:** dùng khóa Google AI Studio miễn phí của riêng bạn (mã hóa trong `AndroidKeyStore`), tự quét `models.list` với suy luận tốc độ cao `thinkingLevel: low`, tự ngắt kết nối tức thì khi hủy và tự chuyển dự phòng sang dòng Flash-Lite / Flash khi hạn mức bận.
+- **Ưu tiên Gemini Helium (`gemini-helium`), dự phòng Gemini 4 Hydrogen:** dùng khóa Google AI Studio miễn phí của riêng bạn (mã hóa trong `AndroidKeyStore`), tự quét `models.list`, tự chọn mức suy nghĩ theo câu hỏi (lệnh nhanh, hỏi đáp vừa, tra cứu và phân tích cao), tự ngắt kết nối tức thì khi hủy và tự chuyển sang dòng Flash-Lite / Flash khi hạn mức bận.
+- **Câu trả lời kiểm chứng được:** số nguồn đặt đúng câu, câu có số liệu không nguồn mang dấu *"chưa kiểm chứng"*, con số được đối chiếu ngay trên máy với dữ liệu vừa đọc, nút *Kiểm chứng lại* dưới mỗi câu trả lời. Giá cả, lãi suất, luật, thời tiết, tin tức không bao giờ trả lời theo trí nhớ.
+- **Vị trí tùy chọn (tắt sẵn):** thời tiết và địa điểm gần đây theo vị trí gần đúng, làm tròn ~1 km, chỉ lấy khi câu hỏi cần, không lưu, không dùng ở tab ẩn danh.
 - **4 chế độ cá tính & Khớp giọng Nam/Nữ tự động:** **Chuẩn mực** *(Giọng nữ thanh lịch)*, **Dễ thương** *(Giọng nữ ngọt ngào)*, **Giang hồ** *(Giọng nam trầm sắc gắt)* và **Cà khịa** *(Giọng nam hài hước)* — giữ 100% độ chính xác số liệu ở mọi chế độ; hỗ trợ **Trò chuyện giọng nói liên tục** rảnh tay (nói *"thôi"* để dừng).
 - **Chống trả lời bừa & Dữ liệu trực tuyến Việt Nam:** đọc trực tiếp thông số thật của điện thoại lúc hỏi (pin, nhiệt độ, sạc, bộ nhớ, RAM, mạng, âm lượng, độ sáng); kết hợp tìm kiếm Web + đọc sâu bài báo + Wikipedia Tiếng Việt + nguồn trực tuyến (thời tiết 3 ngày Open-Meteo, giá vàng SJC/DOJI/PNJ/thế giới, giá xăng Petrolimex vùng 1 & 2, tỷ giá ngoại tệ, VNINDEX & cổ phiếu, tiền số).
 - **Điều khiển điện thoại an toàn (0 dịch vụ Trợ năng — tương thích 100% app Ngân hàng):** gọi điện (chỉ đếm ngược 3 giây khi tên khớp chính xác, cuộc gọi do AI gợi ý luôn chờ bạn bấm xác nhận), soạn & gửi SMS (báo *"Đã gửi"* khi mạng xác nhận), nhắn tin Zalo / Telegram / Messenger / WhatsApp / Viber (mở thẳng khung trò chuyện qua liên kết sâu khi số điện thoại danh bạ khớp chính xác 1-1 hoặc mở bảng chia sẻ nội dung soạn sẵn), mở ứng dụng, chỉ đường, đèn pin, âm lượng, báo thức, hẹn giờ.
@@ -110,7 +113,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.3-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.4-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ (hoặc cập nhật ngay trong mục *Cài đặt › Kiểm tra cập nhật* có đối chiếu `SHA-256`) mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -127,14 +130,14 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### Lệnh biên dịch & kiểm định
 
 ```bash
-# 1. Chạy toàn bộ 56 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
+# 1. Chạy toàn bộ 58 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
 python3 -B build_velo_apk.py
 
 # 2. Chạy 8 cổng kiểm định chữ ký, bảo mật Manifest, biểu tượng, mã nguồn và dung lượng
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.3.3-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.3.4-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).
@@ -146,7 +149,7 @@ Tệp đầu ra nằm tại `out/Velo-1.3.3-vi.apk`.
 4. **Gate 4 — Kiểm toán AndroidManifest:** xác nhận `allowBackup=false`, cấu hình `networkSecurityConfig` chỉ tin cậy chứng chỉ hệ thống, cô lập tiến trình `:incognito` và không tồn tại quyền/thành phần theo dõi quảng cáo.
 5. **Gate 5 — Chuẩn biểu tượng đa mật độ:** kiểm tra đủ biểu tượng vuông, tròn riêng biệt ở cả 5 mật độ (`mdpi` → `xxxhdpi`) cùng Adaptive Icon `anydpi-v26`.
 6. **Gate 6 — Toàn vẹn Bytecode & Khiên lọc:** kiểm tra định dạng `classes.dex` chuẩn Android 7+ cùng tập quy tắc `shields_rules.txt` và các lớp bảo mật cốt lõi.
-7. **Gate 7 — Vệ sinh mã nguồn tĩnh:** quét toàn bộ 143 module Java đảm bảo không có khối `catch` rỗng hay nuốt lỗi im lặng, không ký tự emoji trong mã nguồn và không gán `.innerHTML` mất an toàn CSP.
+7. **Gate 7 — Vệ sinh mã nguồn tĩnh:** quét toàn bộ 164 module Java đảm bảo không có khối `catch` rỗng hay nuốt lỗi im lặng, không ký tự emoji trong mã nguồn và không gán `.innerHTML` mất an toàn CSP.
 8. **Gate 8 — Chống rò rỉ bí mật:** quét toàn bộ cây thư mục và chỉ mục Git đảm bảo không chứa tệp keystore (`.jks`, `.keystore`, `.p12`) hay mật khẩu cứng.
 
 ---
@@ -155,7 +158,7 @@ Tệp đầu ra nằm tại `out/Velo-1.3.3-vi.apk`.
 
 Quy trình GitHub Actions tại [`.github/workflows/android.yml`](.github/workflows/android.yml) tự động kích hoạt khi đẩy mã lên nhánh `main`, tạo thẻ `v*` hoặc mở Pull Request:
 - Cài đặt Temurin JDK 17 và Android SDK Platform 35;
-- Chạy trọn bộ `build_velo_apk.py` (56 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
+- Chạy trọn bộ `build_velo_apk.py` (58 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
 - Tự động tạo hoặc cập nhật **GitHub Release `v<VERSION>`** đính kèm tệp `Velo-<VERSION>-vi.apk` ký khóa phát hành cùng nội dung ghi chú từ [CHANGELOG.md](CHANGELOG.md) khi kho lưu trữ đã khai báo đủ 4 GitHub Actions Secrets (`VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD`).
 
 ---
@@ -166,9 +169,9 @@ Quy trình GitHub Actions tại [`.github/workflows/android.yml`](.github/workfl
 Velo/
 ├── app/
 │   ├── AndroidManifest.xml              # Khai báo thành phần, tiến trình :incognito & dịch vụ trợ lý gốc
-│   ├── src/com/velo/browser/            # 143 lớp Java thuần (mỗi tính năng tách thành module độc lập)
+│   ├── src/com/velo/browser/            # 164 lớp Java thuần (mỗi tính năng tách thành module độc lập)
 │   ├── src/org/chromium/...             # 5 giao diện cầu nối WebView tối giản (Client Hints, DocStart JS, Proxy)
-│   ├── test/com/velo/browser/           # 56 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
+│   ├── test/com/velo/browser/           # 58 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
 │   ├── res/                             # Tài nguyên giao diện, chủ đề sáng/tối, cấu hình VoiceInteraction
 │   └── assets/                          # Bộ lọc quảng cáo, biểu tượng thương hiệu, bộ giải ytsolver
 ├── docs/ARCHITECTURE.md                 # Tài liệu kiến trúc chi tiết & nguyên tắc thiết kế module

@@ -48,7 +48,7 @@ public class Velo125BarsTest {
         String scroll = between(h, "    void onPageScrolled(int y, int oldY) {", "    /** Scroll inside an element");
         assert !scroll.contains("stretch()") : "never resized during a scroll (the page re-anchors and bounces)";
         assert st.contains("ignoreScrollUntil = SystemClock.uptimeMillis() + 300;");
-        String act = read("app/src/com/velo/browser/VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("barsHider().pageSettled();");
     }
 
@@ -56,7 +56,7 @@ public class Velo125BarsTest {
         String h = read("app/src/com/velo/browser/BarsAutoHider.java");
         String hide = between(h, "    void hide() {", "    /** Shows the bars again");
         assert hide.indexOf("host.onBarsHidden(true);") < hide.indexOf("VeloMotion.animate(");
-        String act = read("app/src/com/velo/browser/VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains(".setStartDelay(barsAutoHiddenForIsland ? d / 3 : 0L)");
         assert act.contains("barsHider().onTouch(ev.getActionMasked());");
         // top / split layouts: the capsule slides on its own layer like the bottom bar (no plain alpha fade)

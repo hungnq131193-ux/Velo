@@ -217,7 +217,7 @@ public class Velo123AssistantDeepTest {
                 : "entrance waits for the first frame";
         assert !as.contains("VeloGemini.lastModel") : "no model name in the assistant";
         assert !read("app/src/com/velo/browser/VeloGemini.java").contains("\"Đã kết nối\" + (m != null");
-        String br = read("app/src/com/velo/browser/VeloBrowserActivity.java");
+        String br = Velo113FeaturesTest.browserSrc();
         assert br.contains("VeloAssistantActivity.attachBrowser(assistantBridge)") && br.contains("VeloGemini.isSensitive(cur.url)");
         String app = read("app/src/com/velo/browser/VeloApp.java");
         assert app.contains("assistantFirst") : "ad-block parsing waits when the assistant cold-starts";

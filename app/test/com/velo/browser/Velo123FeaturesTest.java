@@ -233,7 +233,7 @@ public class Velo123FeaturesTest {
         String g = src("VeloGemini.java");
         assert g.contains("default void onSources(") && g.contains("retryWithoutTools(code)");
 
-        String browser = src("VeloBrowserActivity.java");
+        String browser = Velo113FeaturesTest.browserSrc();
         assert browser.contains("case OverflowMenu.ACTION_ASSISTANT") && browser.contains("onOpenAssistant()");
         assert src("MenuTools.java").contains("\"Trợ lý Velo\"");
         assert src("NewTabPageView.java").contains("listener.onOpenAssistant()");

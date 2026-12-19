@@ -38,54 +38,54 @@ public class Velo131Test {
 
     static void testTranslationNavigationReset() {
         // No active translation -> nothing to reset
-        assert !VeloBrowserActivity.shouldResetTranslationOnNavigation(null, false,
+        assert !BrowserTranslate.shouldResetTranslationOnNavigation(null, false,
                 "https://bbc.com/news/1", "https://bbc.com/news/2");
 
         // Same document hash jump (#section) -> keep current one-time translation
-        assert !VeloBrowserActivity.shouldResetTranslationOnNavigation("vi", false,
+        assert !BrowserTranslate.shouldResetTranslationOnNavigation("vi", false,
                 "https://en.wikipedia.org/wiki/Java", "https://en.wikipedia.org/wiki/Java#History");
 
         // Navigating to a different page on the same site or another site -> reset one-time translation!
-        assert VeloBrowserActivity.shouldResetTranslationOnNavigation("vi", false,
+        assert BrowserTranslate.shouldResetTranslationOnNavigation("vi", false,
                 "https://en.wikipedia.org/wiki/Java", "https://en.wikipedia.org/wiki/Python");
-        assert VeloBrowserActivity.shouldResetTranslationOnNavigation("vi", false,
+        assert BrowserTranslate.shouldResetTranslationOnNavigation("vi", false,
                 "https://en.wikipedia.org/wiki/Java", "https://vi.wikipedia.org/wiki/Java");
-        assert VeloBrowserActivity.shouldResetTranslationOnNavigation("vi", false,
+        assert BrowserTranslate.shouldResetTranslationOnNavigation("vi", false,
                 "https://github.com/torvalds/linux", "https://vnexpress.net/");
 
         // Going Home (NTP) or about:blank always resets both manual and auto translation
-        assert VeloBrowserActivity.shouldResetTranslationOnNavigation("vi", false,
+        assert BrowserTranslate.shouldResetTranslationOnNavigation("vi", false,
                 "https://bbc.com/news", UrlClassifier.NTP_URL);
-        assert VeloBrowserActivity.shouldResetTranslationOnNavigation("vi", true,
+        assert BrowserTranslate.shouldResetTranslationOnNavigation("vi", true,
                 "https://bbc.com/news", UrlClassifier.NTP_URL);
-        assert VeloBrowserActivity.shouldResetTranslationOnNavigation("vi", true,
+        assert BrowserTranslate.shouldResetTranslationOnNavigation("vi", true,
                 "https://bbc.com/news", "about:blank");
     }
 
     static void testAutoTranslateLanguageGate() {
         // Vietnamese pages MUST NEVER auto-translate when target is "vi"
-        assert !VeloBrowserActivity.shouldAutoTranslateProbe(
+        assert !BrowserTranslate.shouldAutoTranslateProbe(
                 "\"vi|Tin tức mới nhất trong ngày hôm nay tại Việt Nam với nhiều sự kiện quan trọng.\"", "vi");
         // Even if <html lang="en"> is misconfigured on a Vietnamese page, Vietnamese text must NOT auto-translate
-        assert !VeloBrowserActivity.shouldAutoTranslateProbe(
+        assert !BrowserTranslate.shouldAutoTranslateProbe(
                 "\"en|Chào mừng bạn đến với trang thông tin điện tử tổng hợp tiếng Việt hôm nay.\"", "vi");
         // Too little text (login shell / empty frame / numbers) must NOT auto-translate
-        assert !VeloBrowserActivity.shouldAutoTranslateProbe("\"en|Sign in 123\"", "vi");
-        assert !VeloBrowserActivity.shouldAutoTranslateProbe(null, "vi");
-        assert !VeloBrowserActivity.shouldAutoTranslateProbe("\"\"", "vi");
+        assert !BrowserTranslate.shouldAutoTranslateProbe("\"en|Sign in 123\"", "vi");
+        assert !BrowserTranslate.shouldAutoTranslateProbe(null, "vi");
+        assert !BrowserTranslate.shouldAutoTranslateProbe("\"\"", "vi");
         // Unlabeled (<html lang="">) ASCII brand/menu shell without confident language signal must NOT auto-translate
-        assert !VeloBrowserActivity.shouldAutoTranslateProbe(
+        assert !BrowserTranslate.shouldAutoTranslateProbe(
                 "\"|Velo Menu Home Login Account Profile Status 2026\"", "vi");
 
         // Real foreign article (English / Japanese) with clear language signal -> eligible when site opted in
-        assert VeloBrowserActivity.shouldAutoTranslateProbe(
+        assert BrowserTranslate.shouldAutoTranslateProbe(
                 "\"en|Breaking news from London today as the parliament debates the new technology bill and public policy.\"",
                 "vi");
-        assert VeloBrowserActivity.shouldAutoTranslateProbe(
+        assert BrowserTranslate.shouldAutoTranslateProbe(
                 "\"ja|本日のニュースをお伝えします。新しい技術が発表され、多くの注目を集めています。\"",
                 "vi");
         // Same target language ("en" -> "en") -> never auto-translate
-        assert !VeloBrowserActivity.shouldAutoTranslateProbe(
+        assert !BrowserTranslate.shouldAutoTranslateProbe(
                 "\"en-US|Breaking news from London today as the parliament debates the new technology bill.\"",
                 "en");
     }
@@ -96,8 +96,8 @@ public class Velo131Test {
         assert rules.contains("remove(\"translate_sites_v112\")") : "retires accidental pre-1.3.0 auto-translate sites";
         assert rules.contains("void clearAll(Context ctx)");
 
-        String act = src("VeloBrowserActivity.java");
-        int extras = act.indexOf("private void injectPageExtras(");
+        String act = Velo113FeaturesTest.browserSrc();
+        int extras = act.indexOf("void injectPageExtras(");
         assert extras > 0;
         String extrasBody = act.substring(extras, act.indexOf("\n    }", extras));
         assert !extrasBody.contains("startTranslation(")
@@ -171,23 +171,23 @@ public class Velo131Test {
     }
 
     static void testMergedToolbarHasNewTabPlusButton() throws Exception {
-        String act = src("VeloBrowserActivity.java");
-        String merged = Velo113FeaturesTest.body(act, act.indexOf("private void addMergedBarItems(LinearLayout bar)"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String merged = Velo113FeaturesTest.body(act, act.indexOf("void addMergedBarItems(LinearLayout bar)"));
         int tabIdx = merged.indexOf("items.add(tabCounterBtn)");
         int plusIdx = merged.indexOf("items.add(newTabBtn)");
         int menuIdx = merged.indexOf("items.add(menuBtn)");
         assert tabIdx > 0 && plusIdx > tabIdx && menuIdx > plusIdx
                 : "single-row toolbar must include dedicated + newTabBtn between tabCounterBtn and menuBtn";
 
-        String place = Velo113FeaturesTest.body(act, act.indexOf("private void placeTabCounter(boolean inSplit)"));
+        String place = Velo113FeaturesTest.body(act, act.indexOf("void placeTabCounter(boolean inSplit)"));
         assert place.contains("tabSplitBtn.addView(newTabBtn") && place.contains("detachFromParent(newTabBtn)")
                 : "placeTabCounter moves newTabBtn cleanly between split pill and standalone disc";
 
-        String fg = Velo113FeaturesTest.body(act, act.indexOf("private void applyBarForeground()"));
+        String fg = Velo113FeaturesTest.body(act, act.indexOf("void applyBarForeground()"));
         assert fg.contains("newTabBtn.setBackground(chipFor(pri, dark))")
                 : "standalone + button uses frosted BarChip disc matching Back and tab counter";
 
-        String paint = Velo113FeaturesTest.body(act, act.indexOf("private void paintBarColors("));
+        String paint = Velo113FeaturesTest.body(act, act.indexOf("void paintBarColors("));
         assert paint.lastIndexOf("tintIcon(newTabBtn, fg)") > paint.indexOf("} else {")
                 : "standalone + button recolours smoothly with PageTint";
     }
@@ -216,7 +216,7 @@ public class Velo131Test {
         for (String[] pair : consoleLinks) {
             assert !m.shouldBlockPopup(pair[0], pair[1], true)
                     : "Publisher/ad console new-tab link must not be killed as ad popup: " + pair[0];
-            assert VeloBrowserActivity.shouldAllowPopupWindow(
+            assert BrowserJumpGuard.shouldAllowPopupWindow(
                     true, true, true, false, m.shouldBlockPopup(pair[0], pair[1], true), pair[0])
                     : "User-tapped target=_blank link to console must open: " + pair[0];
         }
@@ -271,15 +271,15 @@ public class Velo131Test {
                 "https://www.facebook.com/v19.0/dialog/oauth?client_id=1"
         };
         for (String idp : idpPages) {
-            assert VeloBrowserActivity.isTrustedOAuthOriginUrl(idp) : "Must trust OAuth origin: " + idp;
-            assert !VeloBrowserActivity.isTapHijack(true, 0, null, idp, "https://apps.admob.com/v2/home")
+            assert BrowserJumpGuard.isTrustedOAuthOriginUrl(idp) : "Must trust OAuth origin: " + idp;
+            assert !BrowserJumpGuard.isTapHijack(true, 0, null, idp, "https://apps.admob.com/v2/home")
                     : "Tapping Next/Account button on IdP must be allowed to return to relying party: " + idp;
         }
-        assert !VeloBrowserActivity.isTrustedOAuthOriginUrl("https://films.example/watch/1");
-        assert !VeloBrowserActivity.isTrustedOAuthOriginUrl("https://github.com/torvalds/linux");
-        assert !VeloBrowserActivity.isTrustedOAuthOriginUrl("https://www.facebook.com/watch");
+        assert !BrowserJumpGuard.isTrustedOAuthOriginUrl("https://films.example/watch/1");
+        assert !BrowserJumpGuard.isTrustedOAuthOriginUrl("https://github.com/torvalds/linux");
+        assert !BrowserJumpGuard.isTrustedOAuthOriginUrl("https://www.facebook.com/watch");
 
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("!isTrustedOAuthOriginUrl(tab.url)")
                 : "shouldOverrideUrlLoading must exempt post-login redirects leaving OAuth identity providers";
 

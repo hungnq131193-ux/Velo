@@ -57,8 +57,8 @@ public class Velo103FeaturesTest {
     }
 
     private static void testNoUiThreadThumbnailOnSwitch() throws Exception {
-        String a = src("VeloBrowserActivity.java");
-        int sw = a.indexOf("private void switchToTab(int index) {");
+        String a = Velo113FeaturesTest.browserSrc();
+        int sw = a.indexOf("void switchToTab(int index) {");
         String body = a.substring(sw, a.indexOf("\n    }\n", sw));
         assert !body.contains("source.draw") && !body.contains("captureThumbnailSoftware") : "no redraw on switch";
         assert !body.contains("captureThumbnail") : "no capture of any kind while switching tabs";
@@ -67,7 +67,7 @@ public class Velo103FeaturesTest {
         assert body.contains("ntpView.refreshIfStale()") && !body.contains("ntpView.rebuild()");
         assert a.contains("PixelCopy.request(getWindow()") && a.contains("addIdleHandler");
         assert a.contains("postVisualStateCallback") : "cover until first frame (no white flash)";
-        int show = a.indexOf("private void showTabSwitcher() {");
+        int show = a.indexOf("void showTabSwitcher() {");
         String sb = a.substring(show, a.indexOf("\n    }\n", show));
         assert !sb.contains("captureThumbnailSoftware") && !sb.contains("captureActiveTabThumbnail");
     }

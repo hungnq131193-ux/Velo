@@ -129,8 +129,8 @@ public class Velo112FeaturesTest {
         // 1.1.7: the animated path closes the card's live index (liveIndex()), not the one captured at start
         int lastClose = body.lastIndexOf("listener.onCloseTab(");
         assert lastRelease < lastClose && lastRelease > firstRelease : "animated path releases before closing";
-        String act = src("VeloBrowserActivity.java");
-        int close = act.indexOf("private void closeTabAt(int index)");
+        String act = Velo113FeaturesTest.browserSrc();
+        int close = act.indexOf("void closeTabAt(int index)");
         String closeBody = act.substring(close, act.indexOf("persistNormalTabs();", close));
         assert closeBody.contains("removed.thumbnail = null;");
     }
@@ -148,13 +148,13 @@ public class Velo112FeaturesTest {
         }
         String om = src("OverflowMenu.java");
         assert !om.contains("PopupWindow") : "old popup removed";
-        String act = src("VeloBrowserActivity.java");
-        int open = act.indexOf("private void openOverflowMenu()");
+        String act = Velo113FeaturesTest.browserSrc();
+        int open = act.indexOf("void openOverflowMenu()");
         assert open > 0 && act.indexOf("SiteCardMenu.show(", open) > open;
         // per-site rules are applied on every entry path
         assert act.contains("VeloConfig.isDesktopDefault(this) || VeloSiteRules.isDesktopSite(this, target)");
         assert act.contains("!request.isRedirect() && !tab.desktopMode");
-        assert act.contains("VeloSiteRules.isAutoTranslateSite(this, url)");
+        assert act.contains("VeloSiteRules.isAutoTranslateSite(ui, url)");
         // sheet actions run only after the sheet closed
         String sheet = src("VeloSheet.java");
         assert sheet.contains("public void dismissThen(final Runnable after)");
@@ -180,7 +180,7 @@ public class Velo112FeaturesTest {
         assert js.contains("videosForTouch()") && js.contains("vidCache=null;");
         assert !js.contains("scrollRT)return;scrollRT=setTimeout") : "scroll rect reads are debounced, not throttled";
         // WebView's grey play poster is replaced
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("public Bitmap getDefaultVideoPoster()")
                 && act.contains("VeloVideoBridge.transparentVideoPoster()");
         assert act.contains("tab.loading || VeloVideoBridge.isVideoPlaying(tab.webView)");

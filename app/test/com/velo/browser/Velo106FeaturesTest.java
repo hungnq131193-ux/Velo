@@ -301,14 +301,14 @@ public class Velo106FeaturesTest {
         assert !scriptlet.contains("setInterval(") : "Eternal 500ms setInterval polling must be eliminated for battery savings";
 
         // Global WebView timer freezing only when no PiP, no fullscreen video, and no background audio playing
-        assert VeloBrowserActivity.shouldFreezeWebViewTimersOnBackground(false, false, false);
-        assert !VeloBrowserActivity.shouldFreezeWebViewTimersOnBackground(true, false, false);
-        assert !VeloBrowserActivity.shouldFreezeWebViewTimersOnBackground(false, true, false);
-        assert !VeloBrowserActivity.shouldFreezeWebViewTimersOnBackground(false, false, true);
+        assert BrowserTabSleep.shouldFreezeWebViewTimersOnBackground(false, false, false);
+        assert !BrowserTabSleep.shouldFreezeWebViewTimersOnBackground(true, false, false);
+        assert !BrowserTabSleep.shouldFreezeWebViewTimersOnBackground(false, true, false);
+        assert !BrowserTabSleep.shouldFreezeWebViewTimersOnBackground(false, false, true);
 
         // Background tab hibernation: 6 tabs, active=5, live=[T,T,T,T,T,T], keepAwake=[T,F,F,F,F,F], seq=[1,2,3,4,5,6], maxLive=4
         // Tab 0 is oldest (seq=1) BUT playing background audio (keepAwake=true), so Tab 1 (seq=2) MUST be selected!
-        int victim = VeloBrowserActivity.selectTabIndexToHibernate(
+        int victim = BrowserTabSleep.selectTabIndexToHibernate(
                 6,
                 5,
                 new boolean[]{true, true, true, true, true, true},
@@ -319,7 +319,7 @@ public class Velo106FeaturesTest {
         assert victim == 1 : "Expected oldest non-awake background tab 1, got " + victim;
 
         // Within cap (3 live <= 4 maxLive) -> -1 (no hibernation needed)
-        int none = VeloBrowserActivity.selectTabIndexToHibernate(
+        int none = BrowserTabSleep.selectTabIndexToHibernate(
                 4,
                 3,
                 new boolean[]{false, true, true, true},

@@ -65,8 +65,8 @@ public class Velo104FeaturesTest {
         String fx = src("VeloMediaFx.java");
         assert !fx.contains("new Handler(Looper.getMainLooper());\n    private static final") : "lazy handler";
         assert fx.contains("Math.min(left, 30_000L)") : "sleep timer re-checks elapsed time";
-        String act = src("VeloBrowserActivity.java");
-        assert act.contains("VeloMediaFx.pageScript(this)") : "boost/audio-only re-applied on new pages";
+        String act = Velo113FeaturesTest.browserSrc();
+        assert act.contains("VeloMediaFx.pageScript(ui)") : "boost/audio-only re-applied on new pages";
     }
 
     private static void testHoldForDoubleSpeedAndSpeedButton() {
@@ -89,7 +89,7 @@ public class Velo104FeaturesTest {
         assert ToolbarSwipeController.swipeTargetIndex(1, 3, 50f) == 0 : "swipe right = previous";
         assert ToolbarSwipeController.swipeTargetIndex(2, 3, -50f) == -1 : "no wrap at the end";
         assert ToolbarSwipeController.swipeTargetIndex(0, 3, 50f) == -1 : "no wrap at the start";
-        String a = src("VeloBrowserActivity.java");
+        String a = Velo113FeaturesTest.browserSrc();
         assert a.contains("public boolean dispatchTouchEvent(MotionEvent ev)");
         assert a.contains("cancel.setAction(MotionEvent.ACTION_CANCEL);") : "toolbar buttons get a cancel";
         assert a.contains("tabSwitcherOverlay.getVisibility() != View.VISIBLE")
@@ -97,9 +97,9 @@ public class Velo104FeaturesTest {
     }
 
     private static void testUndoCloseWiring() throws Exception {
-        String a = src("VeloBrowserActivity.java");
-        int close = a.indexOf("private void closeTabAt(int index)");
-        int end = a.indexOf("private static final class ClosedTab");
+        String a = Velo113FeaturesTest.browserSrc();
+        int close = a.indexOf("void closeTabAt(int index)");
+        int end = a.indexOf("static final class ClosedTab");
         assert close > 0 && end > close;
         String body = a.substring(close, end);
         assert body.contains("new ClosedTab(removed, index)") && body.contains("showUndoBar(\"Đã đóng tab\"");
@@ -165,7 +165,7 @@ public class Velo104FeaturesTest {
         String js = VeloZapper.PICKER_JS;
         assert !js.contains(".innerHTML");
         assert js.contains("return l.length===1&&l[0]===el;") : "selector must match exactly the picked element";
-        String a = src("VeloBrowserActivity.java");
+        String a = Velo113FeaturesTest.browserSrc();
         assert a.contains("if (zapper != null && zapper.isActive()) {") : "back closes the zapper";
     }
 
@@ -202,8 +202,8 @@ public class Velo104FeaturesTest {
         assert rd.contains("FLAG_SECURE") && rd.contains("speech.release()") : "1.1.8: voices released on close";
         String sheets = src("VeloSheets.java");
         assert sheets.contains("\"Mở trong tab nền\"") && sheets.contains("\"Sao chép địa chỉ hình ảnh\"");
-        String a = src("VeloBrowserActivity.java");
-        assert a.contains("s.setAllowFileAccess(VeloOfflinePages.isOfflineUrl(this, tab.url));")
+        String a = Velo113FeaturesTest.browserSrc();
+        assert a.contains("s.setAllowFileAccess(VeloOfflinePages.isOfflineUrl(ui, tab.url));")
                 : "file access only for offline pages";
     }
 

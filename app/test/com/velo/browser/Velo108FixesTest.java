@@ -142,13 +142,13 @@ public class Velo108FixesTest {
     }
 
     private static void testSystemBarIconFlags() {
-        int light = VeloBrowserActivity.computeBrowserSystemUiFlags(false, 30);
+        int light = BrowserBarColors.computeBrowserSystemUiFlags(false, 30);
         assert (light & View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR) != 0;
         assert (light & View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR) != 0
                 : "Light theme needs dark navigation-bar icons";
-        int dark = VeloBrowserActivity.computeBrowserSystemUiFlags(true, 30);
+        int dark = BrowserBarColors.computeBrowserSystemUiFlags(true, 30);
         assert (dark & (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)) == 0;
-        int old = VeloBrowserActivity.computeBrowserSystemUiFlags(false, 24);
+        int old = BrowserBarColors.computeBrowserSystemUiFlags(false, 24);
         assert (old & View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR) == 0 : "Flag is API 26+";
         int[] noFullscreen = {View.SYSTEM_UI_FLAG_FULLSCREEN, View.SYSTEM_UI_FLAG_HIDE_NAVIGATION,
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY};
@@ -188,12 +188,12 @@ public class Velo108FixesTest {
 
     private static void testPipScalingKeepsPageLayout() {
         // 1080px-wide page, 16:9 video, PiP window 480x270 -> page laid out 1080x608, scaled to fit.
-        float[] t = VeloBrowserActivity.computePipScaling(1080, 16, 9, 480, 270);
+        float[] t = BrowserPip.computePipScaling(1080, 16, 9, 480, 270);
         assert Math.round(t[3]) == 608 : "layout height " + t[3];
         assert Math.abs(t[0] - 270f / 608f) < 0.01f : "scale " + t[0];
         assert t[1] >= 0f && t[2] >= -0.5f : "content must be centred inside the PiP window";
         // Resizing the PiP window changes only the scale, never the layout size.
-        float[] t2 = VeloBrowserActivity.computePipScaling(1080, 16, 9, 720, 405);
+        float[] t2 = BrowserPip.computePipScaling(1080, 16, 9, 720, 405);
         assert t2[3] == t[3] && t2[0] > t[0];
     }
 
@@ -207,12 +207,12 @@ public class Velo108FixesTest {
     private static void testCropPipNeverResizesPage() {
         // 1080x1920 WebView, video area 1080x608 at y=300, PiP window 480x270: scale ~0.444,
         // video moved to the window origin, page layout untouched.
-        float[] t = VeloBrowserActivity.computePipCrop(0, 300, 1080, 608, 480, 270);
+        float[] t = BrowserPip.computePipCrop(0, 300, 1080, 608, 480, 270);
         assert Math.abs(t[0] - 270f / 608f) < 0.002f : "scale " + t[0];
         assert Math.abs(t[2] + 300f * t[0]) < 1f : "video top must land at the window top, ty=" + t[2];
         assert t[1] >= 0f && t[1] < 2f : "tx " + t[1];
         // Bigger PiP window: only the transform changes.
-        float[] t2 = VeloBrowserActivity.computePipCrop(0, 300, 1080, 608, 720, 405);
+        float[] t2 = BrowserPip.computePipCrop(0, 300, 1080, 608, 720, 405);
         assert t2[0] > t[0];
         String js = VeloVideoScriptBuilder.buildContentScript("tok", true, true, "");
         assert js.contains("window.__veloPipRect=") && js.contains("window.__veloPipHold=")

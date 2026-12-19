@@ -20,31 +20,31 @@ public class Velo120FeaturesTest {
     }
 
     static void pipReturn() throws Exception {
-        String act = src("VeloBrowserActivity.java");
-        String pip = between(act, "public void onPictureInPictureModeChanged(", "private void reapplyFullscreenVideoChrome()");
+        String act = Velo113FeaturesTest.browserSrc();
+        String pip = between(act, "public void onPictureInPictureModeChanged(", "void reapplyFullscreenVideoChrome()");
         int end = pip.indexOf("endPipPresentation();");
         int bridge = pip.indexOf("VeloVideoBridge.onPipModeChanged(");
         assert end > 0 && bridge > 0 && end < bridge : "WebView layout comes back before bars / page scroll";
         assert pip.contains("reapplyFullscreenVideoChrome();") : "player re-hides the system bars after PiP";
-        String resume = between(act, "protected void onResume()", "private void restoreBrowserBars()");
+        String resume = between(act, "protected void onResume()", "void restoreBrowserBars()");
         assert resume.contains("reapplyFullscreenVideoChrome();") : "PiP closed with X, app opened again";
         assert resume.contains("activeCustomVideoView == null && !isInPipCompat()) {\n            showBars(false);")
                 : "no browser bars over the player";
         String focus = between(act, "public void onWindowFocusChanged(", "public void onProvideAssistContent(");
         assert focus.contains("applyFullscreenVideoSystemBars();");
-        String cfg = between(act, "public void onConfigurationChanged(", "private boolean isInPipCompat()");
+        String cfg = between(act, "public void onConfigurationChanged(", "boolean isInPipCompat()");
         assert cfg.contains("reapplyFullscreenVideoChrome();") && cfg.contains("} else if (!isInPipCompat()) {\n            showBars(false);");
         String bars = between(act, "public void onPipBarsHiddenChanged(", "public void onConfigurationChanged(");
         assert bars.contains("restoreBrowserBars();") && !bars.contains("topToolbar.setVisibility(View.VISIBLE)")
                 : "one restore path for every toolbar layout";
-        String fsBars = between(act, "private void applyFullscreenVideoSystemBars()", "public void onVideoPlayingChanged(");
+        String fsBars = between(act, "void applyFullscreenVideoSystemBars()", "public void onVideoPlayingChanged(");
         assert fsBars.contains("ic.hide(android.view.WindowInsets.Type.systemBars());") : "Android 11+: bars hidden for real";
-        String sys = between(act, "private void updateSystemBars()", "int barColor = VeloTheme.toolbarBg(this, inc);");
+        String sys = between(act, "void updateSystemBars()", "int barColor = VeloTheme.toolbarBg(ui, inc);");
         assert act.contains("w.peekDecorView() == null") && !act.contains("w.getInsetsController() != null")
                 : "no insets controller before the decor view exists (crashed at start-up)";
         assert sys.contains("activeCustomVideoView == null") && sys.contains(".show(android.view.WindowInsets.Type.systemBars())")
                 : "bars come back when the player closes, never while it is open";
-        String restore = between(act, "private void restoreBrowserBars()", "protected void onDestroy()");
+        String restore = between(act, "void restoreBrowserBars()", "protected void onDestroy()");
         assert restore.contains("viewportContainer.setBackground(null);") : "PiP black background removed";
         String js = PipIsolationController.buildFullscreenPipCleanJs();
         assert js.contains("if(wasPip&&exiting){preFsResizeAt=Date.now();fsPipRelayout(pipScrollX,pipScrollY);}")
@@ -55,11 +55,11 @@ public class Velo120FeaturesTest {
     }
 
     static void orientation() throws Exception {
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String hide = between(act, "public void onHideCustomView()", "public boolean onShowFileChooser(");
         int pipBranch = hide.indexOf("pipIsolationMode = true;");
         int unlock = hide.indexOf("setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);");
-        assert pipBranch > 0 && hide.contains("if (isInPipCompat()) {\n                        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);")
+        assert pipBranch > 0 && hide.contains("if (isInPipCompat()) {\n                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);")
                 && hide.contains("releaseOrientationInPip = true;")
                 : "no rotation while PiP is still opening (it broke the PiP picture and the page scroll)";
         String bridge = src("VeloVideoBridge.java");
@@ -112,7 +112,7 @@ public class Velo120FeaturesTest {
     }
 
     static void pipKeepsPlaying() throws Exception {
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String layer = src("FullscreenVideoLayer.java");
         assert act.contains("fullscreenVideoContainer.pipAction(intent.getAction())")
                 : "PiP buttons reach a video inside a site's iframe";
@@ -120,7 +120,7 @@ public class Velo120FeaturesTest {
         assert act.contains("FullscreenVideoLayer.keepPlayingAfterExit(tab.webView);")
                 : "site leaving fullscreen on the way to PiP does not stop the video";
         assert layer.contains("post(pipKeepPlaying);") && layer.contains("command(\"play\", 0);");
-        String island = between(act, "private void setReadingIslandShown(boolean shown) {", "if (!shown) {");
+        String island = between(act, "void setReadingIslandShown(boolean shown) {", "if (!shown) {");
         assert island.contains("activeCustomVideoView != null || isInPipCompat()")
                 : "no host pill over fullscreen video / PiP";
         String js = PipIsolationController.buildFullscreenPipCleanJs();
@@ -128,8 +128,8 @@ public class Velo120FeaturesTest {
     }
 
     static void pipReturnPlaysUpright() throws Exception {
-        String act = src("VeloBrowserActivity.java");
-        String ret = between(act, "public void onPictureInPictureModeChanged(", "private boolean releaseOrientationInPip;");
+        String act = Velo113FeaturesTest.browserSrc();
+        String ret = between(act, "public void onPictureInPictureModeChanged(", "boolean releaseOrientationInPip;");
         assert ret.indexOf("VeloVideoBridge.wasPlayingAtPipExit(cur.webView)") < ret.indexOf("endPipPresentation();")
                 : "playing state read before the PiP layout is undone";
         assert ret.contains("keepPlayingAfterPip(cur.webView);") : "video plays on after opening PiP back up";

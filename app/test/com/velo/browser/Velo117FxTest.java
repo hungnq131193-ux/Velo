@@ -197,7 +197,7 @@ public class Velo117FxTest {
     }
 
     static void wiring() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("tabSwitcherOverlay.dealIn()");
         assert act.contains("openIncognitoWithEclipse()");
         assert act.contains("VeloPlayFx.consumeEclipse(this)");
@@ -234,13 +234,13 @@ public class Velo117FxTest {
     }
 
     static void readingPositionFix() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String remember = Velo113FeaturesTest.body(act, act.indexOf("private void rememberReadingPosition("));
+        String act = Velo113FeaturesTest.browserSrc();
+        String remember = Velo113FeaturesTest.body(act, act.indexOf("void rememberReadingPosition("));
         assert remember.contains("t.readUrl") : "saved under the page actually read";
         int ps = act.indexOf("public void onPageStarted(WebView view, String url, Bitmap favicon)");
         String started = Velo113FeaturesTest.body(act, ps);
         assert started.contains("!url.equals(tab.readUrl)") && started.contains("tab.readUrl = url");
-        String close = Velo113FeaturesTest.body(act, act.indexOf("private void closeTabAt("));
+        String close = Velo113FeaturesTest.body(act, act.indexOf("void closeTabAt("));
         assert close.indexOf("rememberReadingPosition(removed)") < close.indexOf("retireClosedWebView(removed)")
                 && close.contains("rememberReadingPosition(removed)") : "closed tab keeps its place";
     }

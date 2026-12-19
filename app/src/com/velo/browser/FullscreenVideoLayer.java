@@ -2918,7 +2918,7 @@ final class FullscreenVideoLayer extends FrameLayout {
     private boolean isYoutube() {
         WebView wv = host.activeWebView();
         String url = wv != null ? wv.getUrl() : null;
-        return url != null && VeloBrowserActivity.isYoutubeAppHost(url);
+        return url != null && BrowserBars.isYoutubeAppHost(url);
     }
 
     private static boolean isInside(View v, MotionEvent ev) {

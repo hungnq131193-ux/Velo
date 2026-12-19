@@ -119,7 +119,7 @@ public class Velo132Test {
                 : "text-only pages fast-exit before synchronous elementsFromPoint layout hit-test";
 
         // 2. BARS_SCROLL_JS must not duplicate main-document scroll via JNI or hide bars on small <pre>/<code> boxes
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert VeloBrowserActivity.BARS_SCROLL_JS.contains("k!==document.documentElement")
                 && VeloBrowserActivity.BARS_SCROLL_JS.contains("clientWidth")
                 : "BARS_SCROLL_JS only sends __veloBars.s for large inner scrollers, never main document or tiny code blocks";
@@ -205,7 +205,7 @@ public class Velo132Test {
         // 1. Paused/ended fullscreen & cinema video releases FLAG_KEEP_SCREEN_ON
         String fs = src("FullscreenVideoLayer.java");
         assert fs.contains("boolean shouldHoldScreenOn()") : "FullscreenVideoLayer exposes active playback screen-on state";
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String keep = Velo125BarsTest.between(act, "    void syncKeepScreenOn() {", "    @Override");
         assert keep.contains("shouldHoldScreenOn()")
                 : "paused/ended HTML5 fullscreen video must release FLAG_KEEP_SCREEN_ON";

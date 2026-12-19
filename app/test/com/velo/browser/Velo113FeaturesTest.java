@@ -217,12 +217,12 @@ public class Velo113FeaturesTest {
 
         String omni = src("OmniboxOverlay.java");
         assert omni.contains("pillLight.pulse()") && omni.contains("pillLight.surge()") : "omnibox orbit on open/typing/submit";
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("new VeloActionLight.LaserProgress(") : "laser progress bar";
         assert act.contains("laser.setId(1, android.R.id.progress)") : "ProgressBar drives the laser through setLevel";
         assert act.contains("omniboxOverlay.setLightTint(");
         assert act.contains("public int lightColor(int index)");
-        String gleam = body(act, act.indexOf("private void playGleam()"));
+        String gleam = body(act, act.indexOf("void playGleam()"));
         assert gleam.contains("photonTone(gleamTab.pageTint") : "gleam takes the page colour";
         String swipe = src("ToolbarSwipeController.java");
         assert swipe.contains("g.burst(") && swipe.contains("releaseGlow()") && swipe.contains("swipeGlowIntensity(dx, dp(84))");
@@ -267,6 +267,30 @@ public class Velo113FeaturesTest {
         assert e.contains("onStaleServing.run();");
         int sleep = e.indexOf("Thread.sleep(AUTO_SYNC_DELAY_MS)");
         assert sleep > 0 && sleep < e.indexOf("autoSyncOnInstallIfNeeded(appContext);");
+    }
+
+    /**
+     * 1.3.4: the browser screen is split into one class per topic. Contracts on its code read all of them as
+     * one text, without the links between the parts ("ui.", "pip."...), so moving code does not break them.
+     */
+    static String browserSrc() throws Exception {
+        StringBuilder all = new StringBuilder(src("VeloBrowserActivity.java"));
+        String[] names = new File("app/src/com/velo/browser").list();
+        java.util.Arrays.sort(names);
+        StringBuilder links = new StringBuilder("ui");
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "(?m)^    final Browser\\w+ (\\w+) = new Browser\\w+\\(this\\);").matcher(all);
+        while (m.find()) {
+            links.append('|').append(m.group(1));
+        }
+        for (String n : names) {
+            if (n.startsWith("Browser") && !n.equals("BrowserStorage.java")) {
+                all.append('\n').append(src(n));
+                links.append('|').append(n.replace(".java", ""));
+            }
+        }
+        return all.toString().replaceAll("\\bui\\.(?=\\w)|\\bVeloBrowserActivity\\.(?=[A-Z]+_)", "")
+                .replaceAll("(?m)^( *)private ", "$1").replaceAll("\\b(?:" + links + ")\\.(?=\\w)", "");
     }
 
     static String src(String name) throws Exception {

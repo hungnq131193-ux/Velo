@@ -44,7 +44,7 @@ public class Velo127TapHijackTest {
     }
 
     static boolean hijack(boolean tap, int hit, String link, String page, String target) {
-        return VeloBrowserActivity.isTapHijack(tap, hit, link, page, target);
+        return BrowserJumpGuard.isTapHijack(tap, hit, link, page, target);
     }
 
     static void hitTestConstantsMatchAndroid() {
@@ -100,14 +100,14 @@ public class Velo127TapHijackTest {
     }
 
     static void popupPathChecksTappedLink() throws Exception {
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String win = between(act, "public boolean onCreateWindow(", "public void onCloseWindow(");
         assert win.contains("if (!TextUtils.isEmpty(extra) && !blockPopupsOn) {")
                 : "with pop-up blocking on, a tapped link no longer opens itself in place of the real window";
         assert win.contains("pop.popupTappedLink = tappedLinkUrl(view);")
                 && win.contains("pop.popupHitType = hitType;")
                 && win.contains("pop.popupTapOnPage = tapOnCurrentPage(tab, view);");
-        String res = between(act, "private boolean resolvePendingPopup(", "public static boolean isTapHijack(");
+        String res = between(act, "boolean resolvePendingPopup(", "public static boolean isTapHijack(");
         int policy = res.indexOf("shouldAllowPopupWindow(pop.popupBlockOn, pop.popupGesture, pop.popupTouch, sameSite, adPopup, u)");
         int check = res.indexOf("isTapHijack(pop.popupTapOnPage, pop.popupHitType, pop.popupTappedLink,");
         int app = res.indexOf("maybeOpenInApp(opener, u, true, false)");
@@ -118,7 +118,7 @@ public class Velo127TapHijackTest {
     }
 
     static void jumpPathChecksTappedLink() throws Exception {
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String nav = between(act, "public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {",
                 "public void onPageStarted(");
         int scheme = nav.indexOf("confirmExternalSchemeJump(view, target);");
@@ -132,18 +132,18 @@ public class Velo127TapHijackTest {
         assert nav.contains("view.loadUrl(jumpTo);") : "\"Vẫn mở\" goes there anyway";
         assert act.contains("tab.docStartUptime = android.os.SystemClock.uptimeMillis();")
                 : "taps on the previous page do not count for the next one";
-        String helper = between(act, "private static boolean tapOnCurrentPage(", "private static int hitType(");
+        String helper = between(act, "static boolean tapOnCurrentPage(", "static int hitType(");
         assert helper.contains("lastTouchUptime(view) >= tab.docStartUptime");
-        String link = between(act, "private static String tappedLinkUrl(", "private void offerBlockedJump(");
+        String link = between(act, "static String tappedLinkUrl(", "void offerBlockedJump(");
         assert link.contains("requestFocusNodeHref") : "image links: the link, not the image";
     }
 
     static void oldPoliciesUnchanged() {
-        assert !VeloBrowserActivity.shouldAllowPopupWindow(true, false, false, false, false, "https://ads.example/x");
-        assert VeloBrowserActivity.shouldAllowPopupWindow(true, true, true, false, false, "https://github.com/x");
-        assert VeloBrowserActivity.shouldAllowPopupWindow(false, false, false, false, false, "https://example.com/");
-        assert VeloBrowserActivity.shouldBlockAutoRedirectOrJump(true, false, false, false, false, false, false, false);
-        assert !VeloBrowserActivity.shouldBlockAutoRedirectOrJump(false, false, false, false, false, false, false, false);
+        assert !BrowserJumpGuard.shouldAllowPopupWindow(true, false, false, false, false, "https://ads.example/x");
+        assert BrowserJumpGuard.shouldAllowPopupWindow(true, true, true, false, false, "https://github.com/x");
+        assert BrowserJumpGuard.shouldAllowPopupWindow(false, false, false, false, false, "https://example.com/");
+        assert BrowserJumpGuard.shouldBlockAutoRedirectOrJump(true, false, false, false, false, false, false, false);
+        assert !BrowserJumpGuard.shouldBlockAutoRedirectOrJump(false, false, false, false, false, false, false, false);
     }
 
     static void extraRulesBlockAdNetwork() throws Exception {

@@ -5,7 +5,27 @@ Mỗi phần nằm trong một lớp riêng; màn hình trình duyệt chỉ gh�
 
 ## Màn hình trình duyệt
 
-`VeloBrowserActivity` giữ danh sách tab, WebView và bố cục. Các việc riêng được giao cho:
+`VeloBrowserActivity` giữ danh sách tab, trạng thái chung và vòng đời Activity. Từ 1.3.4, phần còn lại của màn hình
+nằm trong các lớp `Browser*` theo chủ đề. Mỗi lớp nhận Activity qua trường `ui`; Activity gọi lại qua trường ghi trong bảng:
+
+| Lớp (trường) | Việc |
+| --- | --- |
+| `BrowserTab` | Dữ liệu của một tab |
+| `BrowserTabSleep` (`tabSleep`) | Số tab sống, tab ngủ sau 30 phút, mức ưu tiên tiến trình trang |
+| `BrowserWebViews` (`webViews`) | Tạo và cấu hình WebView của tab |
+| `BrowserPageClient` | `WebViewClient`: yêu cầu mạng, luật chuyển trang, sự kiện tải, lỗi |
+| `BrowserChromeClient` | `WebChromeClient`: tiến trình, cửa sổ mới, video toàn màn hình, chọn tệp, quyền |
+| `BrowserJumpGuard` (`jumps`) | Cửa sổ bật lên, nhảy trang, mở ứng dụng ngoài |
+| `BrowserBars` (`bars`), `BrowserBarColors` (`barColors`), `BrowserFindBar` (`findUi`) | Dựng và xếp thanh công cụ; màu; tìm trong trang |
+| `BrowserTabGestures` (`tabGestures`), `BrowserTabMotion` (`tabMotion`), `BrowserThumbs` (`thumbs`) | Cử chỉ đổi tab; chuyển động; ảnh xem trước |
+| `BrowserMediaIsland` (`island`) | Đảo đọc / nhạc nền, nút Âm thanh Velo |
+| `BrowserMenus` (`menus`), `BrowserPageTools` (`pageTools`) | Menu ⋮ và lệnh; Gemini, đọc to, chế độ đọc, ẩn phần tử |
+| `BrowserPageScripts` (`pageScripts`), `BrowserTranslate` (`translate`) | Script, CSS chèn vào trang; dịch trang |
+| `BrowserSitePermissions` (`sitePerms`), `BrowserPip` (`pip`) | Quyền camera / micro / vị trí; hình trong hình |
+
+Code mới đặt vào lớp đúng chủ đề; `Velo134Test` báo lỗi nếu `VeloBrowserActivity` vượt 3.000 dòng.
+
+Các thành phần độc lập khác:
 
 | Lớp | Việc |
 | --- | --- |
@@ -131,7 +151,7 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 
 | Module | Vai trò |
 |---|---|
-| `VeloBrowserActivity.onCreateWindow` / `resolvePendingPopup` | Cửa sổ `window.open()` nhận WebView của một `BrowserTab` chưa vào danh sách tab (`popupPending`), nhờ đó giữ `window.opener`. Địa chỉ thật đầu tiên đi qua `shouldAllowPopupWindow` như cũ: bị chặn thì `dropPendingPopup`, được phép thì tab vào danh sách và lên trước (`popupFresh` chặn lần tải lại thừa). Không điều hướng trong 20 giây thì giải phóng. `onCloseWindow` đóng tab do script mở. |
+| `BrowserChromeClient.onCreateWindow` / `BrowserJumpGuard.resolvePendingPopup` | Cửa sổ `window.open()` nhận WebView của một `BrowserTab` chưa vào danh sách tab (`popupPending`), nhờ đó giữ `window.opener`. Địa chỉ thật đầu tiên đi qua `shouldAllowPopupWindow` như cũ: bị chặn thì `dropPendingPopup`, được phép thì tab vào danh sách và lên trước (`popupFresh` chặn lần tải lại thừa). Không điều hướng trong 20 giây thì giải phóng. `onCloseWindow` đóng tab do script mở. |
 | `withAndroidPermissions` | Hỏi quyền Android (camera, micro, vị trí) rồi mới trả lời trang; một yêu cầu tại một thời điểm. Trang được hỏi riêng (`grantedMediaSites`, chỉ giữ trong bộ nhớ). |
 | `showHttpAuthDialog` | HTTP Basic/Digest: tài khoản chỉ đưa cho WebView, không lưu; mọi lối thoát đều trả lời `HttpAuthHandler`. |
 | `VeloDesktopMode.desktopUaFor` | UA máy tính theo phiên bản thật của WebView, khớp client hints. |
@@ -161,11 +181,11 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 |---|---|
 | Vuốt thanh công cụ đổi tab / dải tab / đóng tab bằng vuốt | `ToolbarSwipeController`, `TabCarousel`, `TabStrip`; toán ngưỡng/thời gian ở `VeloMotionSpec` |
 | Màn hình danh sách tab | `TabSwitcherView` (+ `closeTabAt`, `refreshTabSwitcherCards` trong `VeloBrowserActivity`) |
-| Thanh địa chỉ, nút, bố cục thanh | `VeloBrowserActivity.buildBrowserBars`, `CapsuleBar`, `BarsAutoHider`, `PageTintController` |
+| Thanh địa chỉ, nút, bố cục thanh | `BrowserBars`, `BrowserBarColors`, `CapsuleBar`, `BarsAutoHider`, `PageTintController` |
 | Chặn quảng cáo | `ShieldsEngine` (vào/ra), `ShieldsMatcher` (luật), `ShieldsScriptlets`, `assets/shields_rules.txt` |
-| Chặn cửa sổ bật lên / nhảy trang / cú chạm bị cướp | `VeloBrowserActivity`: `shouldAllowPopupWindow`, `shouldBlockAutoRedirectOrJump`, `isTapHijack`, `shouldOverrideUrlLoading`, `onCreateWindow` |
+| Chặn cửa sổ bật lên / nhảy trang / cú chạm bị cướp | `BrowserJumpGuard`, `BrowserPageClient`, `BrowserChromeClient`: `shouldAllowPopupWindow`, `shouldBlockAutoRedirectOrJump`, `isTapHijack`, `shouldOverrideUrlLoading`, `onCreateWindow` |
 | Trang không vào được (Cloudflare, nhà mạng chặn) | `VeloUnblock`, `VeloPageGuard`, `VeloBlockCheck`, `VeloXhrRelay`, `VeloDnsVpnService` |
-| Script chèn vào trang | `injectShieldsAndMediaScripts` → `injectPageScriptsNow` trong `VeloBrowserActivity`; `VeloVideoScriptBuilder` (video), `PageInject` (chống gửi lặp) |
+| Script chèn vào trang | `injectShieldsAndMediaScripts` → `injectPageScriptsNow` trong `BrowserPageScripts`; `VeloVideoScriptBuilder` (video), `PageInject` (chống gửi lặp) |
 | Video toàn màn hình / PiP / tải video | `FullscreenVideoLayer`, `VeloVideoBridge`, `VeloHlsDownloader`, `VeloYoutubeExtractor` |
 | Âm thanh Velo (XEQ: GEQ/PEQ, MBC 3 tầng, Limiter) | `VeloAudioDsp` (toán DSP & `DynamicsProcessing` 2 tầng), `VeloAudioDspSheet` (giao diện 4 thẻ) |
 | Tải tệp | `PageDownloads`, `VeloFileDownloader`, `VeloParallelFetch`, `VeloFileType` |
@@ -180,3 +200,16 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 2. Không tạo `new Thread` / thread pool riêng: dùng `VeloExecutors` (bộ test kiểm tra điều này).
 3. Không đọc/ghi đĩa hay mạng trên luồng giao diện.
 4. Phần tính toán thuần (không cần Android) để dạng hàm `static` và viết test JVM trong `app/test`.
+
+## Trợ lý có kiểm chứng, vị trí, ô nhập không an toàn (1.3.4)
+
+| Module | Vai trò |
+|---|---|
+| `VeloGemini.tier` / `modelChain` | Helium → Hydrogen → một mô hình nhanh. `usesThinkingLevel` nhận theo thế hệ (sau Gemini 2, trừ Flash-Lite), không theo một tên. `prepareBodyForModel` đổi `generationConfig` cho hợp mô hình; 400 vì mức suy nghĩ thì hỏi lại cùng mô hình với cấu hình trơn; 404 gọi `onModelGone` để bỏ khỏi danh sách đã lưu. |
+| `VeloAssistant.thinkingFor` | Chọn `minimal` / `low` / `medium` / `high`. `minimal` chỉ cho lượt đầu của Helium vì lịch sử gửi đi không kèm chữ ký suy nghĩ. |
+| `VeloAnswerCheck` | Thuần Java: gắn `[n]` theo `groundingSupports`, so số với dữ liệu đã đọc (cả hiệu, tổng, tích, phần trăm đơn giản), đánh dấu câu có số không nguồn. |
+| `VeloAssistantWeb.mustHaveSource` | Câu hỏi về dữ liệu hay đổi: không đọc được nguồn thì không có lần hỏi dự phòng theo trí nhớ. |
+| `VeloAssistantPlace` | Vị trí gần đúng một lần cho câu hỏi cần nơi chốn; làm tròn 2 chữ số thập phân; không lưu; tắt khi cửa sổ ẩn danh đang hiện. Maps grounding chỉ chạy với key có thanh toán, key miễn phí dùng kết quả tìm web quanh tên khu vực. |
+| `VeloInsecureField` | Script cho trang `http://`: cảnh báo đỏ dưới ô mật khẩu / số thẻ khi có tiêu điểm. Chỉ khung chính của trang. |
+
+- Test: `Velo134AssistantTest`.

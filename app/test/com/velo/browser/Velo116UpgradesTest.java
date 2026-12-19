@@ -50,9 +50,9 @@ public class Velo116UpgradesTest {
     }
 
     static void perSiteWiring() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        assert act.contains("private boolean webDarkFor(String url)");
-        String apply = Velo113FeaturesTest.body(act, act.indexOf("private void applyWebDarkSettings(WebView wv, String url)"));
+        String act = Velo113FeaturesTest.browserSrc();
+        assert act.contains("boolean webDarkFor(String url)");
+        String apply = Velo113FeaturesTest.body(act, act.indexOf("void applyWebDarkSettings(WebView wv, String url)"));
         assert apply.contains("webDarkFor(url)");
         assert act.contains("public int changeTextZoom(int dir)") && act.contains("setTextZoom(VeloSiteRules.textZoom(");
         String menu = Velo113FeaturesTest.src("SiteCardMenu.java");
@@ -78,10 +78,10 @@ public class Velo116UpgradesTest {
     }
 
     static void readingWiring() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String resume = Velo113FeaturesTest.body(act, act.indexOf("private void maybeResumeReading("));
+        String act = Velo113FeaturesTest.browserSrc();
+        String resume = Velo113FeaturesTest.body(act, act.indexOf("void maybeResumeReading("));
         assert resume.contains("isIncognitoMode()") && resume.contains("Về đầu trang");
-        String remember = Velo113FeaturesTest.body(act, act.indexOf("private void rememberReadingPosition("));
+        String remember = Velo113FeaturesTest.body(act, act.indexOf("void rememberReadingPosition("));
         assert remember.contains("isIncognitoMode()") : "incognito never stores positions";
         String bridge = Velo113FeaturesTest.body(act, act.indexOf("public void s(final int dy, final int top)"));
         assert bridge.contains("isAutoHideBars") : "the always-on scroll script moves bars only with auto-hide";
@@ -146,9 +146,9 @@ public class Velo116UpgradesTest {
         String sw = Velo113FeaturesTest.src("TabSwitcherView.java");
         assert sw.contains("c.getVisibility() != GONE") : "hidden cards take no grid space";
         assert sw.contains("m.sleeping = h.model.sleeping") : "preview refresh keeps icon and sleep state";
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("\"Tìm tab\"") && act.contains("tabSwitcherOverlay.openSearch()");
-        String hide = Velo113FeaturesTest.body(act, act.indexOf("private void hideTabSwitcher()"));
+        String hide = Velo113FeaturesTest.body(act, act.indexOf("void hideTabSwitcher()"));
         assert hide.contains("resetSearch()");
     }
 
@@ -162,11 +162,11 @@ public class Velo116UpgradesTest {
         assert !MemoryGuard.shouldSleepIdleTab(false, false, false, now - idle - 1, now) : "already asleep";
         assert !MemoryGuard.shouldSleepIdleTab(false, true, false, now - 60_000L, now) : "used a minute ago";
         assert !MemoryGuard.shouldSleepIdleTab(false, true, false, 0L, now) : "unknown time";
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String sleep = Velo113FeaturesTest.body(act, act.indexOf("private int sleepIdleTabs()"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String sleep = Velo113FeaturesTest.body(act, act.indexOf("int sleepIdleTabs()"));
         assert sleep.contains("VeloConfig.isTabSleep(") && sleep.contains("rememberReadingPosition(t)")
-                && sleep.contains("shouldKeepWebViewAwake");
-        String sw = Velo113FeaturesTest.body(act, act.indexOf("private void switchToTab(int index)"));
+                && sleep.contains("isBusy(t)");
+        String sw = Velo113FeaturesTest.body(act, act.indexOf("void switchToTab(int index)"));
         assert sw.contains("sleepIdleTabs()");
         String stop = Velo113FeaturesTest.body(act, act.indexOf("protected void onStop()"));
         assert stop.contains("sleepIdleTabs()");

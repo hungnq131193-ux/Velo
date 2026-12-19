@@ -87,11 +87,32 @@ public final class VeloAssistantWeb {
         public String topic;
         /** Secondary search query for live market context or Wikipedia lookup. */
         public String secondaryQuery;
+        /** 1.3.4: weather asked without naming a city. */
+        public boolean cityGuessed;
+        /** 1.3.4: the question is about what is around the phone. */
+        public boolean nearby;
+        /** Where the phone roughly is, when the question needs it and the user allows it. */
+        VeloAssistantPlace place;
         /** Items to take from each feed. */
         public int perFeed = 6;
 
         Plan(int kind) {
             this.kind = kind;
+        }
+
+        /** True when the answer depends on where the user is. */
+        public boolean wantsPlace() {
+            return nearby || cityGuessed;
+        }
+
+        void usePlace(VeloAssistantPlace p) {
+            place = p;
+            if (cityGuessed) {
+                topic = p.label();
+            } else if (nearby && p.name != null) {
+                topic = topic.replaceAll("(?iU)\\s*\\b(ở |tại )?(gần đây|gần tôi|gần mình|quanh đây|xung quanh đây|đây|gần chỗ tôi|"
+                        + "gần nhất|gan day|gan nhat|quanh day)\\b", "").trim() + " gần " + p.name;
+            }
         }
 
         /** Human-readable status label ("VnExpress, Tuổi Trẻ", "Thời tiết Đà Nẵng", "Tìm trên web…"). */
@@ -242,7 +263,28 @@ public final class VeloAssistantWeb {
             "\\b(tim |tim hieu|tra cuu|so sanh|danh gia|review|cau hinh|thong so|gia bao nhieu|bao nhieu tien|"
                     + "gia ban|lich thi dau|lich chieu|ket qua|ty so|bang xep hang|moi nhat|hien nay|hien tai|"
                     + "hom nay|nam nay|2024|2025|2026|2027|sinh nam|nam bao nhieu|la ai|o dau|dia chi|"
-                    + "quan nao ngon|top \\d|nghi dinh|luat |thu tuc|huong dan dang ky|ra mat)\\b");
+                    + "quan nao ngon|top \\d|nghi dinh|thong tu|luat |muc phat|phat bao nhieu|lai suat|thu tuc|huong dan dang ky|ra mat)\\b");
+
+    private static final Pattern VOLATILE_FACT = Pattern.compile(
+            "\\b(gia vang|ty gia|lai suat|nghi dinh|thong tu|muc phat|phat bao nhieu|bo luat|theo luat|"
+                    + "luat (dat dai|lao dong|giao thong|nha o|dau tu|doanh nghiep|thue|hon nhan|hinh su|dan su|"
+                    + "bao hiem|an ninh|cu tru|can cuoc|xay dung|dien luc)|thoi tiet|tin tuc|gia xang)\\b");
+
+    /**
+     * 1.3.4: prices, rates, law, weather and news change: without a source there is no answer, never one from
+     * the model's memory.
+     */
+    static boolean mustHaveSource(String prompt, Plan plan) {
+        if (plan == null) {
+            return false;
+        }
+        return plan.kind == LIVE || plan.kind == NEWS || (plan.kind == SEARCH
+                && VOLATILE_FACT.matcher(VeloAssistantCommands.fold(prompt == null ? "" : prompt)).find());
+    }
+
+    static boolean isCasual(String folded) {
+        return CASUAL_OR_SELF.matcher(folded).find();
+    }
 
     // ------------------------------------------------------------------ planning (pure)
 
@@ -337,8 +379,10 @@ public final class VeloAssistantWeb {
                 && !cleanF.matches(".*\\b(hom nay|moi nhat|2025|2026|gia bao nhieu)\\b.*")) {
             return new Plan(NONE);
         }
-        if (SEARCH_SIGNALS.matcher(cleanF).find()) {
+        boolean nearby = VeloAssistantPlace.isNearby(trimmed);
+        if (nearby || SEARCH_SIGNALS.matcher(cleanF).find()) {
             Plan s = new Plan(SEARCH);
+            s.nearby = nearby;
             s.topic = cleanSearchQuery(trimmed);
             if (isEncyclopedic(cleanF)) {
                 s.secondaryQuery = wikiSubject(trimmed, cleanF);
@@ -396,12 +440,15 @@ public final class VeloAssistantWeb {
 
     private static Plan detectLivePlan(String orig, String f) {
         // Weather
-        if (f.matches(".*\\b(thoi tiet|nhiet do|du bao thoi tiet|troi mua|co mua khong|troi nang|bao nhieu do c)\\b.*")
+        if (f.matches(".*\\b(thoi tiet|nhiet do|du bao thoi tiet|troi mua|co mua khong|troi nang|bao nhieu do c|"
+                + "binh minh luc|hoang hon luc|mat troi (moc|lan)|may gio (binh minh|hoang hon))\\b.*")
                 || (f.contains("troi") && f.matches(".*\\b(mua|nang|lanh|nong|am uot|bao)\\b.*")
                 && f.matches(".*\\b(hom nay|ngay mai|mai|tuan nay|3 ngay|bay gio|hien tai|khong)\\b.*"))) {
             Plan p = new Plan(LIVE);
             p.liveKind = LIVE_WEATHER;
-            p.topic = extractCity(orig, f);
+            String city = namedCity(orig, f);
+            p.cityGuessed = city == null;
+            p.topic = city == null ? DEFAULT_CITY : city;
             return p;
         }
         // Gold
@@ -470,7 +517,15 @@ public final class VeloAssistantWeb {
         return null;
     }
 
+    static final String DEFAULT_CITY = "Hà Nội";
+
     static String extractCity(String orig, String f) {
+        String c = namedCity(orig, f);
+        return c == null ? DEFAULT_CITY : c;
+    }
+
+    /** The city named in a weather question, or null ("hôm nay thế nào", "ở đây"). */
+    static String namedCity(String orig, String f) {
         Matcher m = Pattern.compile(
                 "(?:thoi tiet|nhiet do|du bao thoi tiet)\\s+(?:o|tai|khu vuc|thanh pho|tp\\.?|tinh)?\\s*([^,?.;!]+)")
                 .matcher(f);
@@ -488,7 +543,7 @@ public final class VeloAssistantWeb {
                     + "bây giờ|hiện tại|thế nào|ra sao|như thế nào|có mưa|không|nhé|nha|ạ|vậy|sáng nay|tối nay|"
                     + "chiều nay|cuối tuần|tới|sắp tới)\\b.*$", "").trim();
             c = c.replaceAll("(?i)^(ở|tại|thành phố|tp\\.?|tỉnh)\\s+", "").trim();
-            if (c.length() >= 2 && c.length() <= 40) {
+            if (c.length() >= 2 && c.length() <= 40 && !VeloAssistantPlace.isHereWord(c)) {
                 String cf = VeloAssistantCommands.fold(c);
                 if (cf.equals("sai gon") || cf.equals("tphcm") || cf.equals("tp hcm") || cf.equals("hcm")) {
                     return "Thành phố Hồ Chí Minh";
@@ -496,7 +551,7 @@ public final class VeloAssistantWeb {
                 return c;
             }
         }
-        return "Hà Nội";
+        return null;
     }
 
     private static boolean isEncyclopedic(String cleanF) {
@@ -673,6 +728,11 @@ public final class VeloAssistantWeb {
                 .append("%, gió ").append(fmt1(wind)).append(" km/h.");
 
         Object daily = MiniJson.get(fc, "daily");
+        String rise = MiniJson.str(MiniJson.path(daily, "sunrise", 0));
+        String set = MiniJson.str(MiniJson.path(daily, "sunset", 0));
+        if (rise != null && set != null && rise.length() >= 16 && set.length() >= 16) {
+            b.append("\nHôm nay mặt trời mọc lúc ").append(rise, 11, 16).append(", lặn lúc ").append(set, 11, 16).append('.');
+        }
         List<Object> dates = MiniJson.arr(MiniJson.get(daily, "time"));
         List<Object> maxs = MiniJson.arr(MiniJson.get(daily, "temperature_2m_max"));
         List<Object> mins = MiniJson.arr(MiniJson.get(daily, "temperature_2m_min"));
@@ -1167,6 +1227,7 @@ public final class VeloAssistantWeb {
     public static String augment(String prompt, int kind, String topic, List<Doc> docs, boolean voice, long nowMs) {
         StringBuilder b = new StringBuilder(MAX_CONTEXT_CHARS + 1600);
         java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("HH:mm dd/MM/yyyy", Locale.ROOT);
+        f.setTimeZone(VeloAssistant.VN_TIME);
         String label = kind == NEWS ? " tin" : kind == LIVE ? " nguồn dữ liệu trực tuyến" : " nguồn web";
         b.append("[DỮ LIỆU TRA CỨU THỰC TẾ — Velo vừa đọc ").append(docs.size()).append(label)
                 .append(" lúc ").append(f.format(new java.util.Date(nowMs))).append("]\n\n");
@@ -1223,7 +1284,9 @@ public final class VeloAssistantWeb {
             return new ArrayList<Doc>();
         }
         if (plan.kind == LIVE) {
-            return readLive(plan, cancel);
+            List<Doc> live = readLive(plan, cancel);
+            // the feed is down: today's articles are still a source
+            return live.isEmpty() ? searchWeb(plan.label() + " hôm nay", null, cancel) : live;
         }
         if (plan.kind == SEARCH) {
             return searchWeb(plan.topic, plan.secondaryQuery, cancel);
@@ -1299,8 +1362,11 @@ public final class VeloAssistantWeb {
     private static Doc fetchLiveDoc(Plan plan) throws IOException {
         switch (plan.liveKind) {
             case LIVE_WEATHER: {
-                String city = plan.topic != null && !plan.topic.isEmpty() ? plan.topic : "Hà Nội";
-                String geo = fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=vi&name=" + enc(city));
+                String city = plan.topic != null && !plan.topic.isEmpty() ? plan.topic : DEFAULT_CITY;
+                String geo = plan.place != null
+                        ? "{\"results\":[{\"name\":" + MiniJson.quote(city) + ",\"latitude\":" + plan.place.lat
+                        + ",\"longitude\":" + plan.place.lon + "}]}"
+                        : fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=vi&name=" + enc(city));
                 Object g = MiniJson.parse(geo);
                 double lat = num(MiniJson.path(g, "results", 0, "latitude"), Double.NaN);
                 double lon = num(MiniJson.path(g, "results", 0, "longitude"), Double.NaN);
@@ -1310,7 +1376,7 @@ public final class VeloAssistantWeb {
                 String fc = fetch("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
                         + "&timezone=auto&forecast_days=3&current=temperature_2m,apparent_temperature,"
                         + "relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,"
-                        + "temperature_2m_min,precipitation_probability_max,weather_code");
+                        + "temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset");
                 return parseWeather(geo, fc);
             }
             case LIVE_GOLD:

@@ -29,14 +29,14 @@ public class Velo116FixesTest {
         // closing a tab on the right changes nothing
         assert VeloMotionSpec.activeAfterClose(0, 2, 2) == 0;
         assert VeloMotionSpec.activeAfterClose(0, 0, 0) == 0 : "no tabs left";
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String close = Velo113FeaturesTest.body(act, act.indexOf("private void closeTabAt("));
+        String act = Velo113FeaturesTest.browserSrc();
+        String close = Velo113FeaturesTest.body(act, act.indexOf("void closeTabAt("));
         assert close.contains("VeloMotionSpec.activeAfterClose(") : "closeTabAt uses the shared rule";
     }
 
     static void restoredPreviewsRefresh() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String target = Velo113FeaturesTest.body(act, act.indexOf("private Bitmap thumbTarget("));
+        String act = Velo113FeaturesTest.browserSrc();
+        String target = Velo113FeaturesTest.body(act, act.indexOf("Bitmap thumbTarget("));
         assert target.contains("!b.isMutable()") : "a preview read from disk is immutable: never draw into it";
     }
 
@@ -56,11 +56,11 @@ public class Velo116FixesTest {
     }
 
     static void closedTabsLeaveNoPreview() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String close = Velo113FeaturesTest.body(act, act.indexOf("private void closeTabAt("));
-        String all = Velo113FeaturesTest.body(act, act.indexOf("private void closeAllTabs("));
+        String act = Velo113FeaturesTest.browserSrc();
+        String close = Velo113FeaturesTest.body(act, act.indexOf("void closeTabAt("));
+        String all = Velo113FeaturesTest.body(act, act.indexOf("void closeAllTabs("));
         assert close.contains("forgetStoredThumbs()") && all.contains("forgetStoredThumbs()");
-        String forget = Velo113FeaturesTest.body(act, act.indexOf("private void forgetStoredThumbs("));
+        String forget = Velo113FeaturesTest.body(act, act.indexOf("void forgetStoredThumbs("));
         assert forget.contains("isIncognitoMode()") : "incognito never touches the folder";
     }
 
@@ -68,7 +68,7 @@ public class Velo116FixesTest {
         assert VeloVideoBridge.shouldKeepScreenOn(false, true, false) : "video with sound keeps the screen on";
         assert !VeloVideoBridge.shouldKeepScreenOn(false, true, true) : "muted autoplay preview: normal timeout";
         assert VeloVideoBridge.shouldKeepScreenOn(true, false, true) : "fullscreen always keeps it on";
-        String b = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String b = Velo113FeaturesTest.browserSrc();
         String sync = Velo113FeaturesTest.body(b, b.indexOf("void syncKeepScreenOn()"));
         assert sync.contains("isAudibleVideoPlaying(") && sync.contains("keepScreenOnApplied");
         String v = Velo113FeaturesTest.src("VeloVideoBridge.java");
@@ -84,10 +84,10 @@ public class Velo116FixesTest {
     }
 
     static void multipleFileUpload() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String chooser = Velo113FeaturesTest.body(act, act.indexOf("public boolean onShowFileChooser("));
         assert chooser.contains("EXTRA_ALLOW_MULTIPLE") && chooser.contains("MODE_OPEN_MULTIPLE");
-        String picked = Velo113FeaturesTest.body(act, act.indexOf("private static Uri[] chosenFiles("));
+        String picked = Velo113FeaturesTest.body(act, act.indexOf("static Uri[] chosenFiles("));
         assert picked.contains("getClipData()") && picked.contains("parseResult(") : "all picked files reach the page";
     }
 
@@ -156,7 +156,7 @@ public class Velo116FixesTest {
     }
 
     static void janitorWiring() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String stop = Velo113FeaturesTest.body(act, act.indexOf("protected void onStop()"));
         assert stop.contains("runCacheJanitor(") && stop.contains("!isIncognitoMode()") : "background only, never incognito";
         String j = Velo113FeaturesTest.src("VeloCacheJanitor.java");
@@ -179,12 +179,12 @@ public class Velo116FixesTest {
     static void readingRim() throws Exception {
         assert VeloMotionSpec.readFraction(-1) < 0f && VeloMotionSpec.readFraction(500) == 0.5f
                 && VeloMotionSpec.readFraction(1400) == 1f;
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         int js = act.indexOf("static final String BARS_SCROLL_JS");
-        String script = act.substring(js, act.indexOf("private final class BarsScrollBridge"));
+        String script = act.substring(js, act.indexOf("final class BarsScrollBridge"));
         assert script.contains("window.__veloBars.p(") && script.contains("requestAnimationFrame") : "rAF-throttled progress";
         assert act.contains("public void p(final int permille)");
-        String upd = Velo113FeaturesTest.body(act, act.indexOf("private void updateReadingIsland()"));
+        String upd = Velo113FeaturesTest.body(act, act.indexOf("void updateReadingIsland()"));
         assert upd.contains("setProgress(");
         String cap = Velo113FeaturesTest.src("CapsuleBar.java");
         String isl = cap.substring(cap.indexOf("static final class Island"));
@@ -193,8 +193,8 @@ public class Velo116FixesTest {
     }
 
     static void sleepingTabs() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String cards = Velo113FeaturesTest.body(act, act.indexOf("private void refreshTabSwitcherCards()"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String cards = Velo113FeaturesTest.body(act, act.indexOf("void refreshTabSwitcherCards()"));
         assert cards.contains("card.sleeping = ") && cards.contains("t.webView == null");
         String sw = Velo113FeaturesTest.src("TabSwitcherView.java");
         assert sw.contains("bindSleep(ctx, m.sleeping && !m.selected)") && sw.contains("VeloIcons.MOON");

@@ -40,13 +40,13 @@ public class Velo107FeaturesTest {
 
     private static void testToolbarPlacementOrderAndPopupDirection() {
         // Top mode: unified address_bar at top (index 0), viewport last, no bottom_toolbar
-        String[] topOrder = VeloBrowserActivity.computeBarsChildOrder(false);
+        String[] topOrder = BrowserBars.computeBarsChildOrder(false);
         assert "address_bar".equals(topOrder[0]) : "Top mode must keep address_bar first";
         assert "viewport".equals(topOrder[topOrder.length - 1]) : "Top mode must keep viewport last";
         assert !Arrays.asList(topOrder).contains("bottom_toolbar");
 
         // Bottom mode: address_bar STAYS AT TOP (index 0), viewport in the middle, bottom_toolbar at very bottom!
-        String[] bottomOrder = VeloBrowserActivity.computeBarsChildOrder(true);
+        String[] bottomOrder = BrowserBars.computeBarsChildOrder(true);
         assert "address_bar".equals(bottomOrder[0])
                 : "Address bar MUST remain at the top of the screen even when bottom toolbar is enabled!";
         assert "bottom_toolbar".equals(bottomOrder[bottomOrder.length - 1])
@@ -253,32 +253,32 @@ public class Velo107FeaturesTest {
 
     private static void testPopupAndAutoRedirectBlockerPolicies() {
         // 1. Background / timer popup without real user touch -> BLOCKED
-        assert !VeloBrowserActivity.shouldAllowPopupWindow(
+        assert !BrowserJumpGuard.shouldAllowPopupWindow(
                 true, false, false, false, false, "https://promo-casino.example/pop");
         // 2. Click-hijack popunder flagged by AdGuard $popup even with touch -> BLOCKED
-        assert !VeloBrowserActivity.shouldAllowPopupWindow(
+        assert !BrowserJumpGuard.shouldAllowPopupWindow(
                 true, true, true, false, true, "https://ad-redirect.xyz/jump");
         // 3. Google OAuth popup right after user tap -> ALLOWED
-        assert VeloBrowserActivity.shouldAllowPopupWindow(
+        assert BrowserJumpGuard.shouldAllowPopupWindow(
                 true, true, true, false, false, "https://accounts.google.com/o/oauth2/v2/auth");
         // 4. Legitimate user-tapped target="_blank" link -> ALLOWED
-        assert VeloBrowserActivity.shouldAllowPopupWindow(
+        assert BrowserJumpGuard.shouldAllowPopupWindow(
                 true, true, true, false, false, "https://github.com/hungnq131193-ux/Velo");
 
         // 5. External app auto-jump (intent:// / shopeevn://) without user touch -> BLOCKED
-        assert VeloBrowserActivity.shouldBlockAutoRedirectOrJump(
+        assert BrowserJumpGuard.shouldBlockAutoRedirectOrJump(
                 true, true, false, false, true, false, false, false);
         // 6. External app link WITH direct user gesture & recent touch -> NOT auto-blocked (prompts confirmation)
-        assert !VeloBrowserActivity.shouldBlockAutoRedirectOrJump(
+        assert !BrowserJumpGuard.shouldBlockAutoRedirectOrJump(
                 true, true, true, false, false, true, false, false);
         // 7. Idle loaded page trying to JS auto-redirect location.href to another domain without touch -> BLOCKED
-        assert VeloBrowserActivity.shouldBlockAutoRedirectOrJump(
+        assert BrowserJumpGuard.shouldBlockAutoRedirectOrJump(
                 true, false, false, false, false, false, false, false);
         // 8. Normal server HTTP 302 redirect during active page load -> ALLOWED
-        assert !VeloBrowserActivity.shouldBlockAutoRedirectOrJump(
+        assert !BrowserJumpGuard.shouldBlockAutoRedirectOrJump(
                 true, false, false, true, true, false, false, false);
         // 9. Same-site SPA/internal navigation -> ALLOWED
-        assert !VeloBrowserActivity.shouldBlockAutoRedirectOrJump(
+        assert !BrowserJumpGuard.shouldBlockAutoRedirectOrJump(
                 true, false, false, false, false, false, true, false);
 
         // 10. Page-level popup guard scriptlet present when enabled

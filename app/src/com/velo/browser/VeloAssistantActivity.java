@@ -176,6 +176,8 @@ public final class VeloAssistantActivity extends Activity {
     private final List<Runnable> afterEntrance = new ArrayList<Runnable>();
     /** A yes/no question is open (send this text? call?): the next utterance answers it. */
     private Pending pending;
+    /** 1.3.4 "Kiểm chứng lại": the answer to check; taken by the next {@link #askGemini}. */
+    private String recheckAnswer;
     /** Runs after the contacts / call / SMS permission answer. */
     private Runnable afterPermission;
     private VeloAssistantFx.EdgeGlow edge;
@@ -248,7 +250,7 @@ public final class VeloAssistantActivity extends Activity {
                         addUserBubble(t.text);
                     } else {
                         Msg m = addAssistantMsg();
-                        m.done(t.text, null);
+                        m.done(t.text, null, null, i > 0 && old.get(i - 1).user ? old.get(i - 1).text : null);
                     }
                 }
             }
@@ -1939,7 +1941,7 @@ public final class VeloAssistantActivity extends Activity {
     /** A short local answer (no Gemini). */
     private void answerLocal(String text) {
         Msg m = addAssistantMsg();
-        m.done(text, null);
+        m.done(text, null, null, null);
         setIdle(null);
         if (lastVoice && VeloAssistant.isAutoSpeak(this)) {
             speak(text);
@@ -2380,7 +2382,7 @@ public final class VeloAssistantActivity extends Activity {
             pending = p;
             String q = "Bạn muốn nhắn gì cho " + (name != null ? name : number) + "?";
             Msg m = addAssistantMsg();
-            m.done(q, null);
+            m.done(q, null, null, null);
             askBack(q);
             return;
         }
@@ -2544,7 +2546,7 @@ public final class VeloAssistantActivity extends Activity {
             pending = p;
             String q = "Bạn muốn nhắn gì" + (who != null ? " cho " + who : "") + " qua " + label + "?";
             Msg m = addAssistantMsg();
-            m.done(q, null);
+            m.done(q, null, null, null);
             askBack(q);
             return;
         }
@@ -2798,6 +2800,8 @@ public final class VeloAssistantActivity extends Activity {
      * their own short label). {@code fresh}: page prompts start a new conversation about the page.
      */
     private void askGemini(final String prompt, boolean userShown, boolean fresh) {
+        final String check = recheckAnswer;
+        recheckAnswer = null;
         if (busy) {
             VeloGemini.cancelNow(cancel);
             busy = false;
@@ -2823,7 +2827,7 @@ public final class VeloAssistantActivity extends Activity {
         refreshEmptyState();
         cancel = new AtomicBoolean(false);
         final AtomicBoolean myCancel = cancel;
-        turns.add(new VeloGemini.Turn(true, prompt));
+        turns.add(new VeloGemini.Turn(true, check == null ? prompt : "Kiểm chứng lại: " + prompt));
         final Msg msg = addAssistantMsg();
         currentMsg = msg;
         busy = true;
@@ -2834,7 +2838,13 @@ public final class VeloAssistantActivity extends Activity {
         final int style = VeloAssistant.getAnswerStyle(this);
         // 1.2.3: read live feeds or web sources first when the request needs current facts, news, or the open tab
         final VeloAssistantWeb.Plan plan = page == null && userShown
-                ? VeloAssistantWeb.plan(prompt, browser() != null, VeloAssistant.isWebSearch(this)) : null;
+                ? check != null ? VeloAssistantWeb.planForSearch(prompt)
+                : VeloAssistantWeb.plan(prompt, browser() != null, VeloAssistant.isWebSearch(this)) : null;
+        if (plan != null && plan.kind == VeloAssistantWeb.NONE && !VeloAssistant.isWebSearch(this)
+                && VeloAssistantWeb.mustHaveSource(prompt, VeloAssistantWeb.plan(prompt, false, true))) {
+            onAnswer(msg, VeloAnswerCheck.WEB_OFF, null, null, null, voice);
+            return;
+        }
         if (plan != null && plan.kind == VeloAssistantWeb.PAGE) {
             final Browser b = browser();
             if (b == null) {
@@ -2884,14 +2894,14 @@ public final class VeloAssistantActivity extends Activity {
                         List<VeloGemini.Turn> one = new ArrayList<VeloGemini.Turn>();
                         one.add(new VeloGemini.Turn(true, prompt));
                         String vb = VeloGemini.buildBody(p.title, p.url, null, p.youtubeUrl, one, style);
-                        streamAnswer(msg, prompt, vb, null, null, null, null, voice, myCancel, false);
+                        streamAnswer(msg, prompt, vb, null, null, null, null, voice, myCancel, false, null);
                         return;
                     }
                     List<VeloAssistantWeb.Doc> docs = new ArrayList<VeloAssistantWeb.Doc>();
                     String host = UrlClassifier.extractHost(p.url);
                     docs.add(new VeloAssistantWeb.Doc(host != null ? host : "Trang đang mở", p.title, p.url,
                             VeloGemini.trimForPrompt(p.text, VeloAssistantWeb.MAX_CONTEXT_CHARS - 2000)));
-                    streamAnswer(msg, prompt, null, null, null, plan, docs, voice, myCancel, false);
+                    streamAnswer(msg, prompt, null, null, null, plan, docs, voice, myCancel, false, null);
                 }
             });
             return;
@@ -2905,7 +2915,7 @@ public final class VeloAssistantActivity extends Activity {
             subtitle.setText(plan.kind == VeloAssistantWeb.NEWS ? "Đang đọc báo giúp bạn…"
                     : plan.kind == VeloAssistantWeb.LIVE ? "Đang cập nhật số liệu trực tuyến…"
                     : "Đang tìm kiếm trên web…");
-            streamAnswer(msg, prompt, null, null, null, plan, null, voice, myCancel, false);
+            streamAnswer(msg, prompt, null, null, null, plan, null, voice, myCancel, false, check);
             return;
         }
         if (page != null) {
@@ -2917,13 +2927,14 @@ public final class VeloAssistantActivity extends Activity {
                     ? VeloGemini.cacheKey(page.url + "|" + page.text.length() + "|s" + style, prompt) : null;
             String cached = cacheKey != null ? VeloGemini.cached(cacheKey) : null;
             if (cached != null) {
-                onAnswer(msg, cached, null, voice);
+                String[] r = reviewAnswer(cached, null, new ArrayList<String[]>(), 1, pageFacts(), "");
+                onAnswer(msg, cached, r[0], r[1], null, voice);
                 return;
             }
-            streamAnswer(msg, prompt, body, null, cacheKey, null, null, voice, myCancel, false);
+            streamAnswer(msg, prompt, body, null, cacheKey, null, null, voice, myCancel, false, null);
             return;
         }
-        streamAnswer(msg, prompt, null, null, null, null, null, voice, myCancel, true);
+        streamAnswer(msg, prompt, null, null, null, null, null, voice, myCancel, true, null);
     }
 
     /**
@@ -2935,11 +2946,14 @@ public final class VeloAssistantActivity extends Activity {
     private void streamAnswer(final Msg msg, final String prompt, final String body0, final String fallback0,
                               final String cacheKey, final VeloAssistantWeb.Plan plan,
                               final List<VeloAssistantWeb.Doc> docs0, final boolean voice, final AtomicBoolean myCancel,
-                              final boolean allowAgentSearch) {
+                              final boolean allowAgentSearch, final String check) {
         final Context app = getApplicationContext();
         final List<String[]> sources = new ArrayList<String[]>();
         final List<VeloGemini.Turn> snapshot = new ArrayList<VeloGemini.Turn>(turns);
-        final boolean web = VeloAssistant.isWebSearch(this);
+        final boolean web = check != null || VeloAssistant.isWebSearch(this); // the button itself asks for a lookup
+        final String level = check != null ? VeloGemini.THINK_HIGH
+                : VeloAssistant.thinkingFor(prompt, plan, snapshot.size());
+        final String pageFacts = pageFacts();
         final int style = VeloAssistant.getAnswerStyle(this);
         final boolean generalAssistant = page == null;
         final long now = System.currentTimeMillis();
@@ -2963,7 +2977,7 @@ public final class VeloAssistantActivity extends Activity {
                 setIdle(null);
             }
         };
-        main.postDelayed(uiWatchdog, 55_000L);
+        main.postDelayed(uiWatchdog, VeloGemini.THINK_HIGH.equals(level) ? 100_000L : 65_000L);
         VeloExecutors.startLong("VeloAssistantAsk", new Runnable() {
             @Override
             public void run() {
@@ -2971,15 +2985,43 @@ public final class VeloAssistantActivity extends Activity {
                     String body = body0;
                     String fallback = fallback0;
                     String dev = generalAssistant ? VeloAssistantPhone.deviceStatus(app) : null;
+                    String readText = pageFacts;
+                    int docCount = 0;
+                    boolean strict0 = false;
+                    final VeloAssistantPlace place = generalAssistant && plan != null && plan.wantsPlace()
+                            ? VeloAssistantPlace.read(app) : null;
                     if (plan != null) {
+                        if (place != null) {
+                            plan.usePlace(place);
+                        } else if (plan.nearby) {
+                            if (settled.compareAndSet(false, true)) {
+                                main.removeCallbacks(uiWatchdog);
+                                final String ask = whereAreYou(app);
+                                main.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (!myCancel.get() && !closing) {
+                                            onAnswer(msg, ask, null, null, null, voice);
+                                        }
+                                    }
+                                });
+                            }
+                            return;
+                        }
                         List<VeloAssistantWeb.Doc> docs = docs0 != null ? docs0 : VeloAssistantWeb.read(plan, myCancel);
                         if (myCancel.get()) {
                             main.removeCallbacks(uiWatchdog);
                             return;
                         }
                         List<VeloGemini.Turn> t2 = new ArrayList<VeloGemini.Turn>(snapshot);
-                        if (!docs.isEmpty()) {
-                            String aug = VeloAssistantWeb.augment(prompt, plan.kind, plan.topic, docs, voice, now);
+                        String ask = check == null ? prompt : VeloAssistant.recheckPrompt(prompt, check);
+                        if (docs.isEmpty()) {
+                            t2.set(t2.size() - 1, new VeloGemini.Turn(true, ask));
+                            strict0 = check != null || VeloAssistantWeb.mustHaveSource(prompt, plan);
+                        } else {
+                            String aug = VeloAssistantWeb.augment(ask, plan.kind, plan.topic, docs, voice, now);
+                            readText = docFacts(docs);
+                            docCount = docs.size();
                             t2.set(t2.size() - 1, new VeloGemini.Turn(true, aug));
                             int n = 0;
                             for (VeloAssistantWeb.Doc d : docs) {
@@ -2990,12 +3032,20 @@ public final class VeloAssistantActivity extends Activity {
                             }
                         }
                         // Only enable Google Search tool when local web/live lookup returned no documents
-                        boolean useSearchTool = docs.isEmpty() && web;
-                        String sys = VeloAssistant.systemPrompt(now, java.util.TimeZone.getDefault(), voice,
+                        boolean useSearchTool = docs.isEmpty() && web || check != null;
+                        // 1.3.4: one Google tool per question. Keys without billing refuse Search and Maps:
+                        // the plain body then answers from what Velo read itself. url_context is free.
+                        String tools = place != null && plan.nearby ? VeloAssistant.toolMaps(place.lat, place.lon)
+                                : plan.kind == VeloAssistantWeb.URLS && linksArePublic(plan) ? VeloAssistant.TOOL_URL
+                                : useSearchTool ? VeloAssistant.TOOL_SEARCH : "";
+                        String where = place != null ? place.promptLine() : "";
+                        String sys = where + VeloAssistant.systemPrompt(now, VeloAssistant.VN_TIME, voice,
                                 useSearchTool, style, dev);
-                        body = VeloAssistant.buildBody(sys, t2, useSearchTool, style);
-                        fallback = VeloAssistant.buildPlainFallbackBody(VeloAssistant.systemPrompt(now,
-                                java.util.TimeZone.getDefault(), voice, false, style, dev), t2, style);
+                        body = VeloAssistant.buildBody(sys, t2, tools, style, level);
+                        // nothing was read and the answer needs a source: no second try from memory
+                        fallback = strict0 ? null : VeloAssistant.buildPlainFallbackBody(where
+                                + VeloAssistant.systemPrompt(now, VeloAssistant.VN_TIME, voice, false, style, dev),
+                                t2, style, level);
                         final int count = docs.size();
                         final String unit = plan.kind == VeloAssistantWeb.NEWS ? " tin"
                                 : plan.kind == VeloAssistantWeb.LIVE ? " nguồn trực tuyến" : " nguồn web";
@@ -3010,11 +3060,16 @@ public final class VeloAssistantActivity extends Activity {
                             }
                         });
                     } else if (body == null) {
-                        String sys = VeloAssistant.systemPrompt(now, java.util.TimeZone.getDefault(), voice, web, style, dev);
-                        body = VeloAssistant.buildBody(sys, snapshot, web, style);
+                        String sys = VeloAssistant.systemPrompt(now, VeloAssistant.VN_TIME, voice, web, style, dev);
+                        body = VeloAssistant.buildBody(sys, snapshot, web ? VeloAssistant.TOOL_SEARCH : "", style, level);
                         fallback = VeloAssistant.buildPlainFallbackBody(VeloAssistant.systemPrompt(now,
-                                java.util.TimeZone.getDefault(), voice, false, style, dev), snapshot, style);
+                                VeloAssistant.VN_TIME, voice, false, style, dev), snapshot, style, level);
                     }
+                    final boolean strict = strict0;
+                    final String read = readText;
+                    final int firstNew = docCount + 1;
+                    final String known = knownFacts(snapshot, dev, check, now);
+                    final String[] grounding = {null};
                     final boolean hadDocs = plan != null && !sources.isEmpty();
                     final String[] pendingStream = {null};
                     final boolean[] streamScheduled = {false};
@@ -3038,7 +3093,15 @@ public final class VeloAssistantActivity extends Activity {
                     };
                     VeloGemini.stream(app, body, fallback, cacheKey, myCancel, new VeloGemini.StreamListener() {
                         @Override
+                        public void onGrounding(String dataJson) {
+                            grounding[0] = dataJson;
+                        }
+
+                        @Override
                         public void onText(final String fullText) {
+                            if (strict) {
+                                return; // shown only once a source is known
+                            }
                             boolean first;
                             boolean schedule = false;
                             synchronized (pendingStream) {
@@ -3090,7 +3153,7 @@ public final class VeloAssistantActivity extends Activity {
                                             msg.reading("Đang tìm trên web: \"" + sq + "\"…");
                                             subtitle.setText("Đang tìm kiếm trên web…");
                                             streamAnswer(msg, prompt, null, null, null,
-                                                    VeloAssistantWeb.planForSearch(sq), null, voice, myCancel, false);
+                                                    VeloAssistantWeb.planForSearch(sq), null, voice, myCancel, false, null);
                                         }
                                     }
                                 });
@@ -3100,11 +3163,32 @@ public final class VeloAssistantActivity extends Activity {
                             synchronized (sources) {
                                 src = new ArrayList<String[]>(sources);
                             }
+                            if (strict && src.isEmpty()) {
+                                main.post(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (!myCancel.get()) {
+                                            onAnswer(msg, VeloAnswerCheck.NO_DATA, null, null, null, voice);
+                                        }
+                                    }
+                                });
+                                return;
+                            }
+                            final List<String[]> listed = new ArrayList<String[]>(src);
+                            if (grounding[0] != null && !hadDocs) {
+                                src.clear(); // numbered again, in the order the answer cites them
+                            }
+                            final String[] r = reviewAnswer(VeloAssistant.stripActions(fullText), grounding[0], src,
+                                    firstNew, read, known);
+                            if (src.isEmpty()) {
+                                src.addAll(listed);
+                            }
+                            final String note = VeloAnswerCheck.join(placeNote(place, plan), r[1]);
                             main.post(new Runnable() {
                                 @Override
                                 public void run() {
                                     if (!myCancel.get()) {
-                                        onAnswer(msg, fullText, src, voice);
+                                        onAnswer(msg, fullText, r[0], note, src, voice);
                                     }
                                 }
                             });
@@ -3131,7 +3215,7 @@ public final class VeloAssistantActivity extends Activity {
                                     if (!turns.isEmpty() && turns.get(turns.size() - 1).user) {
                                         turns.remove(turns.size() - 1);
                                     }
-                                    msg.error(message, prompt);
+                                    msg.error(strict ? VeloAnswerCheck.NO_DATA + " (" + message + ")" : message, prompt);
                                     handsFree = false;
                                     setIdle(null);
                                 }
@@ -3176,7 +3260,82 @@ public final class VeloAssistantActivity extends Activity {
         return prompt;
     }
 
-    private void onAnswer(Msg msg, String raw, List<String[]> sources, boolean voice) {
+    /** What the open page says (page questions), or null. */
+    private String pageFacts() {
+        return page == null || page.youtubeUrl != null ? null : page.title + "\n" + page.text;
+    }
+
+    private static String docFacts(List<VeloAssistantWeb.Doc> docs) {
+        StringBuilder b = new StringBuilder();
+        for (VeloAssistantWeb.Doc d : docs) {
+            b.append(d.title).append('\n').append(d.text).append('\n');
+        }
+        return b.toString();
+    }
+
+    /** Figures an answer may repeat without a source: from the conversation, the phone status, today's date. */
+    private static String knownFacts(List<VeloGemini.Turn> turns, String device, String check, long now) {
+        StringBuilder b = new StringBuilder(VeloAssistant.nowLine(now)).append('\n');
+        for (VeloGemini.Turn t : turns) {
+            if (t.user || check == null) { // an answer being checked does not vouch for itself
+                b.append(t.text).append('\n');
+            }
+        }
+        return device == null ? b.toString() : b.append(device).toString();
+    }
+
+    /** A failure of the check never costs the answer. */
+    private static String[] reviewAnswer(String text, String grounding, List<String[]> src, int firstNew,
+                                         String read, String known) {
+        try {
+            return VeloAnswerCheck.review(text, grounding, src, firstNew, read, known);
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "answer check", e);
+            return new String[]{text, null};
+        }
+    }
+
+    /** Pasted links Gemini may open itself: never bank, sign-in or local addresses. */
+    private static boolean linksArePublic(VeloAssistantWeb.Plan plan) {
+        for (VeloAssistantWeb.Source s : plan.sources) {
+            if (VeloGemini.isSensitive(s.url)) {
+                return false;
+            }
+        }
+        return !plan.sources.isEmpty();
+    }
+
+    private static String whereAreYou(Context app) {
+        return "Mình chưa biết bạn đang ở đâu. Bạn cho mình tên khu vực (ví dụ: gần hồ Gươm), "
+                + (VeloAssistantPlace.incognitoVisible(app) ? "vì ở chế độ ẩn danh Velo không dùng vị trí."
+                : VeloAssistantPlace.usable(app) ? "hoặc bật định vị của máy rồi hỏi lại nhé."
+                : "hoặc bật \"Cho trợ lý dùng vị trí\" trong Cài đặt của Velo nhé.");
+    }
+
+    /** The line that says a place was used (pin sign), or that Hà Nội was assumed. */
+    private static String placeNote(VeloAssistantPlace place, VeloAssistantWeb.Plan plan) {
+        if (place != null) {
+            return "\uD83D\uDCCD Đã dùng vị trí gần đúng: " + place.label();
+        }
+        return plan != null && plan.cityGuessed ? "Câu hỏi không nêu nơi nào nên mình lấy "
+                + VeloAssistantWeb.DEFAULT_CITY + ". Bật \"Cho trợ lý dùng vị trí\" trong Cài đặt để lấy đúng nơi bạn ở." : null;
+    }
+
+    /** "Kiểm chứng lại" under an answer: the same question, looked up and thought through again. */
+    private void recheck(String question, String answer) {
+        if (busy) {
+            return;
+        }
+        stopSpeaking();
+        lastVoice = false;
+        handsFree = false;
+        addUserBubble("Kiểm chứng lại: " + labelFor(question));
+        recheckAnswer = answer;
+        askGemini(question, true, false);
+    }
+
+    /** {@code shown}: the answer with source numbers and marks ({@code raw} itself when null). */
+    private void onAnswer(Msg msg, String raw, String shown, String note, List<String[]> sources, boolean voice) {
         busy = false;
         String[] act = page == null ? VeloAssistant.parseAction(raw) : null;
         if (act != null && "search".equals(act[0])) {
@@ -3189,8 +3348,9 @@ public final class VeloAssistantActivity extends Activity {
         } else if (text.isEmpty()) {
             text = VeloAssistant.missingInfoLine(curStyle);
         }
+        String question = turns.isEmpty() ? null : turns.get(turns.size() - 1).text;
         turns.add(new VeloGemini.Turn(false, text));
-        msg.done(text, sources);
+        msg.done(shown == null || shown.isEmpty() ? text : shown, sources, note, act == null ? question : null);
         if (page == null) {
             VeloAssistant.saveHistory(this, turns);
         }
@@ -3425,7 +3585,7 @@ public final class VeloAssistantActivity extends Activity {
             }
         }
 
-        void done(String full, List<String[]> sources) {
+        void done(String full, List<String[]> sources, String note, final String question) {
             boolean near = nearBottom();
             settle();
             md = full;
@@ -3468,6 +3628,20 @@ public final class VeloAssistantActivity extends Activity {
                     }
                 }
             }));
+            if (page == null && question != null) {
+                final String q = question.startsWith("Kiểm chứng lại: ") ? question.substring(16) : question;
+                actions.addView(action(VeloIcons.SHIELD, "Kiểm chứng lại", new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        recheck(q, md.replace(VeloAnswerCheck.UNVERIFIED, ""));
+                    }
+                }));
+            }
+            if (note != null) {
+                TextView n = VeloTheme.text(VeloAssistantActivity.this, note, 12.5f, fg2(), false);
+                n.setPadding(0, dp(6), 0, 0);
+                col.addView(n, 1);
+            }
             if (sources != null) {
                 for (final String[] src : sources) {
                     actions.addView(sourceChip(src[0], src[1]));
@@ -3628,9 +3802,13 @@ public final class VeloAssistantActivity extends Activity {
     private View sourceChip(String title, final String uri) {
         String host = UrlClassifier.extractHost(uri);
         String label = title != null && !title.isEmpty() ? title : host;
+        // Google asks for its Maps name to be shown whole next to a place
+        String tail = label.endsWith(VeloAssistant.MAPS_SUFFIX) ? VeloAssistant.MAPS_SUFFIX : "";
+        label = label.substring(0, label.length() - tail.length());
         if (label.length() > 28) {
             label = label.substring(0, 26) + "…";
         }
+        label += tail;
         TextView t = (TextView) action(VeloIcons.GLOBE, label, new View.OnClickListener() {
             @Override
             public void onClick(View v) {

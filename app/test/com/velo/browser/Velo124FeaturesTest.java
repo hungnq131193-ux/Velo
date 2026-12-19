@@ -51,22 +51,22 @@ public class Velo124FeaturesTest {
     }
 
     static void popupKeepsOpener() throws Exception {
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String win = between(act, "public boolean onCreateWindow(", "public void onShowCustomView(");
         assert win.contains("ensureWebView(pop)") && win.contains("transport.setWebView(popWv)")
                 : "the pop-up is a real tab WebView, so window.opener survives";
         assert !win.contains("new WebView(") : "no throw-away transport WebView";
         assert win.contains("public void onCloseWindow(WebView window)") : "window.close() closes the pop-up tab";
-        String res = between(act, "private boolean resolvePendingPopup(", "public static boolean isTrustedOAuthPopupUrl(");
+        String res = between(act, "boolean resolvePendingPopup(", "public static boolean isTrustedOAuthPopupUrl(");
         assert res.contains("shouldAllowPopupWindow(pop.popupBlockOn, pop.popupGesture, pop.popupTouch, sameSite, adPopup, u)")
                 : "same pop-up policy as before";
         assert res.contains("ShieldsEngine.shouldBlockPopup(u, pop.popupOpenerUrl)") && res.contains("dropPendingPopup(pop)");
         assert act.contains("POPUP_PENDING_TIMEOUT_MS") : "a window that never navigates is freed";
         assert act.contains("if (!freshPopup && TextUtils.isEmpty(wv.getUrl()))") : "no second load of a fresh pop-up";
         // policy unchanged
-        assert !VeloBrowserActivity.shouldAllowPopupWindow(true, false, false, false, false, "https://ads.example/x");
-        assert VeloBrowserActivity.shouldAllowPopupWindow(true, true, true, false, false, "https://accounts.google.com/o/oauth2");
-        assert !VeloBrowserActivity.shouldAllowPopupWindow(false, true, true, false, true, "https://ads.example/x");
+        assert !BrowserJumpGuard.shouldAllowPopupWindow(true, false, false, false, false, "https://ads.example/x");
+        assert BrowserJumpGuard.shouldAllowPopupWindow(true, true, true, false, false, "https://accounts.google.com/o/oauth2");
+        assert !BrowserJumpGuard.shouldAllowPopupWindow(false, true, true, false, true, "https://ads.example/x");
     }
 
     static void desktopUaFollowsEngine() throws Exception {
@@ -76,7 +76,7 @@ public class Velo124FeaturesTest {
         assert UrlClassifier.chromeMajor(d).equals(UrlClassifier.chromeMajor(mobile)) : "UA and client hints agree";
         assert VeloDesktopMode.desktopUaFor(null).contains("Chrome/134.0.0.0") : "fallback when the engine is unknown";
         assert src("VeloDesktopMode.java").contains("s.setUserAgentString(desktop ? desktopUaFor(mobileUa) : mobileUa)");
-        assert src("VeloBrowserActivity.java").contains("VeloDesktopMode.desktopUaFor(tab.defaultMobileUa)");
+        assert Velo113FeaturesTest.browserSrc().contains("VeloDesktopMode.desktopUaFor(tab.defaultMobileUa)");
     }
 
     static void xhrRelayOnlyWithoutPageHeader() {
@@ -98,7 +98,7 @@ public class Velo124FeaturesTest {
                 && mf.contains("android.permission.ACCESS_COARSE_LOCATION");
         assert mf.contains("android.hardware.camera\" android:required=\"false\"")
                 && mf.contains("android.hardware.location.gps\" android:required=\"false\"") : "still installs everywhere";
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String perm = between(act, "public void onPermissionRequest(final PermissionRequest request)", "return wv;");
         assert perm.contains("RESOURCE_VIDEO_CAPTURE") && perm.contains("\"android.permission.CAMERA\"");
         assert perm.contains("withAndroidPermissions(") && perm.contains("grantedMediaSites.contains(originKey)");
@@ -107,35 +107,35 @@ public class Velo124FeaturesTest {
         assert geo.contains("\"android.permission.ACCESS_FINE_LOCATION\"") && geo.contains("withAndroidPermissions(");
         assert act.contains("public void onRequestPermissionsResult(int requestCode");
 
-        assert VeloBrowserActivity.sitePermissionKey("https://Meet.Example.com/", true, true).equals("https://meet.example.com|mc");
-        assert !VeloBrowserActivity.sitePermissionKey("https://a.vn", true, false)
-                .equals(VeloBrowserActivity.sitePermissionKey("https://a.vn", true, true)) : "camera is asked separately";
-        assert !VeloBrowserActivity.sitePermissionKey("https://a.vn", false, true)
-                .equals(VeloBrowserActivity.sitePermissionKey("https://b.vn", false, true));
-        assert "camera và micro".equals(VeloBrowserActivity.sitePermissionLabel(true, true));
-        assert "camera".equals(VeloBrowserActivity.sitePermissionLabel(false, true));
-        assert "micro".equals(VeloBrowserActivity.sitePermissionLabel(true, false));
-        assert VeloBrowserActivity.permissionsSatisfied(new boolean[]{true, true}, false);
-        assert !VeloBrowserActivity.permissionsSatisfied(new boolean[]{true, false}, false) : "camera + mic need both";
-        assert VeloBrowserActivity.permissionsSatisfied(new boolean[]{false, true}, true) : "approximate location is enough";
-        assert !VeloBrowserActivity.permissionsSatisfied(new boolean[]{false, false}, true);
+        assert BrowserSitePermissions.sitePermissionKey("https://Meet.Example.com/", true, true).equals("https://meet.example.com|mc");
+        assert !BrowserSitePermissions.sitePermissionKey("https://a.vn", true, false)
+                .equals(BrowserSitePermissions.sitePermissionKey("https://a.vn", true, true)) : "camera is asked separately";
+        assert !BrowserSitePermissions.sitePermissionKey("https://a.vn", false, true)
+                .equals(BrowserSitePermissions.sitePermissionKey("https://b.vn", false, true));
+        assert "camera và micro".equals(BrowserSitePermissions.sitePermissionLabel(true, true));
+        assert "camera".equals(BrowserSitePermissions.sitePermissionLabel(false, true));
+        assert "micro".equals(BrowserSitePermissions.sitePermissionLabel(true, false));
+        assert BrowserSitePermissions.permissionsSatisfied(new boolean[]{true, true}, false);
+        assert !BrowserSitePermissions.permissionsSatisfied(new boolean[]{true, false}, false) : "camera + mic need both";
+        assert BrowserSitePermissions.permissionsSatisfied(new boolean[]{false, true}, true) : "approximate location is enough";
+        assert !BrowserSitePermissions.permissionsSatisfied(new boolean[]{false, false}, true);
     }
 
     static void httpSignIn() throws Exception {
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("public void onReceivedHttpAuthRequest(") && act.contains("handler.proceed(user.getText().toString(), pass.getText().toString())");
         assert act.contains("TYPE_TEXT_VARIATION_PASSWORD");
-        String dlg = between(act, "private void showHttpAuthDialog(", "// ------------------------------------------------------------------ site permissions");
+        String dlg = between(act, "void showHttpAuthDialog(", "dlg.show();");
         assert dlg.contains("handler.cancel()") && dlg.contains("setOnDismissListener") : "every way out answers the request";
         assert !dlg.contains("SharedPreferences") && !dlg.contains("VeloVault") : "the account is not stored";
-        String m = VeloBrowserActivity.httpAuthMessage("192.168.1.1", "Router", true);
+        String m = BrowserWebViews.httpAuthMessage("192.168.1.1", "Router", true);
         assert m.contains("192.168.1.1") && m.contains("Router") && m.contains("không mã hóa") : m;
-        assert !VeloBrowserActivity.httpAuthMessage("a.vn", null, false).contains("không mã hóa");
+        assert !BrowserWebViews.httpAuthMessage("a.vn", null, false).contains("không mã hóa");
         StringBuilder longRealm = new StringBuilder();
         for (int i = 0; i < 400; i++) {
             longRealm.append('x');
         }
-        assert VeloBrowserActivity.httpAuthMessage("a.vn", longRealm.toString(), false).length() < 200 : "a page cannot flood the dialog";
+        assert BrowserWebViews.httpAuthMessage("a.vn", longRealm.toString(), false).length() < 200 : "a page cannot flood the dialog";
     }
 
     static void assistantCalls() throws Exception {

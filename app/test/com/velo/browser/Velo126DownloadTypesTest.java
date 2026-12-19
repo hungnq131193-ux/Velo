@@ -117,7 +117,7 @@ public class Velo126DownloadTypesTest {
         String menu = between(sheets, "\"Tải hình ảnh xuống\"", "\"Chia sẻ liên kết\"");
         assert !menu.contains("triggerDownload") : "image went through the video downloader (.mp4)";
         assert menu.contains("downloadImage(act, extra, incognito)");
-        String act = read("app/src/com/velo/browser/VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("void downloadImageFromPage(String imageUrl)");
         assert between(act, "void downloadImageFromPage", "/** Saves a data: URL").contains("pageDownloads().start(");
     }

@@ -80,9 +80,9 @@ public class Velo121FeaturesTest {
         assert !VeloAppLinks.shouldTryApp(true, false, true, "intent://x#Intent;end", "a.vn", true, false);
         assert VeloAppLinks.shouldTryApp(true, false, true, "https://www.tiktok.com/@a", "www.google.com", true, false);
 
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         String ov = between(act, "public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request)",
-                "VeloSiteRules.isDesktopSite(VeloBrowserActivity.this, target)");
+                "VeloSiteRules.isDesktopSite(ui, target)");
         assert ov.contains("maybeOpenInApp(tab, target, request.hasGesture(),") : "main-frame links checked";
         assert act.contains("maybeOpenInApp(tab, extra, true, false)") && act.contains("maybeOpenInApp(opener, u, true, false)")
                 : "target=_blank links checked before a new tab is made";
@@ -94,20 +94,20 @@ public class Velo121FeaturesTest {
 
     static void bug1PipCloseWithXStopsPlayback() throws Exception {
         // Pure predicate: keepPlayingAfterPip runnable may fire ONLY when activity is actively resumed & not stopped
-        assert VeloBrowserActivity.shouldRunAfterPipResume(true, false, false, true, 100L, 200L);
-        assert !VeloBrowserActivity.shouldRunAfterPipResume(false, false, false, true, 100L, 200L)
+        assert BrowserPip.shouldRunAfterPipResume(true, false, false, true, 100L, 200L);
+        assert !BrowserPip.shouldRunAfterPipResume(false, false, false, true, 100L, 200L)
                 : "closing PiP with X leaves activity paused -> never auto-play";
-        assert !VeloBrowserActivity.shouldRunAfterPipResume(true, true, false, true, 100L, 200L)
+        assert !BrowserPip.shouldRunAfterPipResume(true, true, false, true, 100L, 200L)
                 : "stopped activity never auto-plays";
-        assert !VeloBrowserActivity.shouldRunAfterPipResume(true, false, true, true, 100L, 200L)
+        assert !BrowserPip.shouldRunAfterPipResume(true, false, true, true, 100L, 200L)
                 : "still in PiP -> handled by PiP path, not post-PiP expand";
-        assert !VeloBrowserActivity.shouldRunAfterPipResume(true, false, false, false, 100L, 200L)
+        assert !BrowserPip.shouldRunAfterPipResume(true, false, false, false, 100L, 200L)
                 : "tab changed";
-        assert !VeloBrowserActivity.shouldRunAfterPipResume(true, false, false, true, 250L, 200L)
+        assert !BrowserPip.shouldRunAfterPipResume(true, false, false, true, 250L, 200L)
                 : "user touched after expand";
 
-        String act = src("VeloBrowserActivity.java");
-        String kp = between(act, "private void keepPlayingAfterPip(", "private void reapplyFullscreenVideoChrome()");
+        String act = Velo113FeaturesTest.browserSrc();
+        String kp = between(act, "void keepPlayingAfterPip(", "void reapplyFullscreenVideoChrome()");
         assert kp.contains("shouldRunAfterPipResume(") && kp.contains("activityResumed")
                 && kp.contains("lastTouchDownMs < startedAt");
         String stop = between(act, "protected void onStop()", "protected void onResume()");
@@ -117,8 +117,8 @@ public class Velo121FeaturesTest {
     }
 
     static void bug2PipExpandPauseAndExitFullscreen() throws Exception {
-        String act = src("VeloBrowserActivity.java");
-        String kp = between(act, "private void keepPlayingAfterPip(", "private void reapplyFullscreenVideoChrome()");
+        String act = Velo113FeaturesTest.browserSrc();
+        String kp = between(act, "void keepPlayingAfterPip(", "void reapplyFullscreenVideoChrome()");
         assert !kp.contains("__veloPreparePipTransition")
                 : "keepPlayingAfterPip must not re-arm the 4.5 s pipGuardUntil window";
 
@@ -166,8 +166,8 @@ public class Velo121FeaturesTest {
                 && hide.contains(":not([class*=\\'lyric\\'])");
 
         // R5: onResume releases orientation lock if PiP never opened after fullscreen exit
-        String act = src("VeloBrowserActivity.java");
-        String resume = between(act, "protected void onResume()", "private void restoreBrowserBars()");
+        String act = Velo113FeaturesTest.browserSrc();
+        String resume = between(act, "protected void onResume()", "void restoreBrowserBars()");
         assert resume.contains("releaseOrientationInPip")
                 && resume.contains("ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED");
 
@@ -413,7 +413,7 @@ public class Velo121FeaturesTest {
                 : "Content script must auto-detect <audio>, <video>, and WebAudio AudioContext playback";
         assert contentJs.contains("'dsp'") : "Inline floating video bar must expose 1-tap DSP action";
 
-        String browserSrc = src("VeloBrowserActivity.java");
+        String browserSrc = Velo113FeaturesTest.browserSrc();
         assert browserSrc.contains("dspBarBtn") && browserSrc.contains("ytDspBtn") && browserSrc.contains("dspAutoPill")
                 : "Main browser screen must surface toolbar, YouTube-mode, and auto-detected floating DSP controls";
         assert src("CapsuleBar.java").contains("onOpenDsp")

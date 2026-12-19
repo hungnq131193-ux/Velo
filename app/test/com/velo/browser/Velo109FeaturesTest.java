@@ -92,28 +92,28 @@ public class Velo109FeaturesTest {
     }
 
     private static void testYoutubeAppModeLayout() {
-        String[] yt = VeloBrowserActivity.computeBarsChildOrder(true, true);
+        String[] yt = BrowserBars.computeBarsChildOrder(true, true);
         List<String> l = Arrays.asList(yt);
         assert !l.contains("address_bar") : "YouTube mode hides the address bar";
         assert "status_spacer".equals(yt[0]) && "bottom_toolbar".equals(yt[yt.length - 1])
                 : "Tabs/menu/search stay reachable from the bottom bar";
-        assert Arrays.asList(VeloBrowserActivity.computeBarsChildOrder(false, true)).contains("bottom_toolbar")
+        assert Arrays.asList(BrowserBars.computeBarsChildOrder(false, true)).contains("bottom_toolbar")
                 : "Even in top-toolbar mode YouTube gets the bottom bar";
-        assert Arrays.asList(VeloBrowserActivity.computeBarsChildOrder(false)).contains("translate");
-        assert VeloBrowserActivity.isYoutubeAppHost("https://m.youtube.com/watch?v=1");
-        assert VeloBrowserActivity.isYoutubeAppHost("https://www.youtube.com/");
-        assert !VeloBrowserActivity.isYoutubeAppHost("https://youtube.com.evil.net/");
-        assert !VeloBrowserActivity.isYoutubeAppHost("https://vnexpress.net/");
+        assert Arrays.asList(BrowserBars.computeBarsChildOrder(false)).contains("translate");
+        assert BrowserBars.isYoutubeAppHost("https://m.youtube.com/watch?v=1");
+        assert BrowserBars.isYoutubeAppHost("https://www.youtube.com/");
+        assert !BrowserBars.isYoutubeAppHost("https://youtube.com.evil.net/");
+        assert !BrowserBars.isYoutubeAppHost("https://vnexpress.net/");
         assert VeloBrowserActivity.YOUTUBE_APP_JS.contains("ytm-mealbar-promo-renderer")
                 && VeloBrowserActivity.YOUTUBE_APP_JS.contains("getComputedStyle(els[i]).backgroundColor");
     }
 
     private static void testWebDarkCss() {
-        String on = VeloBrowserActivity.buildWebDarkCssJs(true);
+        String on = BrowserPageScripts.buildWebDarkCssJs(true);
         assert on.contains("__velo_dark") && on.contains("invert(") && on.contains("l<0.4)return")
                 : "Already-dark pages must not be inverted";
         assert on.contains("img,video,picture") : "Media must be re-inverted";
-        String off = VeloBrowserActivity.buildWebDarkCssJs(false);
+        String off = BrowserPageScripts.buildWebDarkCssJs(false);
         assert off.contains("remove()");
     }
 

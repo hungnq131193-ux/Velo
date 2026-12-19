@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.drawable.Icon;
+import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -189,6 +190,23 @@ public final class VeloMediaService extends Service {
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
     private boolean inForeground;
+    /** The CPU lock was taken for the running playback (it may have run out since). */
+    private boolean wakeLeased;
+    private boolean renewScheduled;
+    private final Runnable renewWakeLease = new Runnable() {
+        @Override
+        public void run() {
+            renewScheduled = false;
+            Info info = current;
+            if (!wakeLeased || info == null || !info.playing) {
+                return; // paused: the pause grace or releaseLocks() ends the lock
+            }
+            if (wakeLock != null && isSoundActive()) {
+                wakeLock.acquire(MediaKeepAlive.WAKE_LEASE_MS);
+            }
+            scheduleLeaseRenewal();
+        }
+    };
 
     // ---------------------------------------------------------------- static API (main thread)
 
@@ -716,14 +734,18 @@ public final class VeloMediaService extends Service {
                     wakeLock.setReferenceCounted(false);
                 }
             }
-            if (wakeLock != null && !wakeLock.isHeld()) {
-                wakeLock.acquire(6 * 60 * 60 * 1000L);
+            if (wakeLock != null
+                    && MediaKeepAlive.shouldTakeLock(wakeLock.isHeld(), wakeLeased, wakeLeased && isSoundActive())) {
+                wakeLock.acquire(MediaKeepAlive.WAKE_LEASE_MS);
             }
+            wakeLeased = true;
+            scheduleLeaseRenewal();
             if (wifiLock == null) {
                 WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
                 if (wm != null) {
-                    wifiLock = wm.createWifiLock(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF, "velo:media");
+                    // 1.3.4: buffered playback needs no low latency; those modes turn Wi-Fi power saving off.
+                    // Android 10+ ignores this plain mode; older phones keep Wi-Fi on with the screen off.
+                    wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL, "velo:media");
                     wifiLock.setReferenceCounted(false);
                 }
             }
@@ -735,7 +757,23 @@ public final class VeloMediaService extends Service {
         }
     }
 
+    private void scheduleLeaseRenewal() {
+        if (!renewScheduled) {
+            renewScheduled = true;
+            MAIN.postDelayed(renewWakeLease, MediaKeepAlive.WAKE_RENEW_MS);
+        }
+    }
+
+    /** Sound is really playing on this phone; covers embedded players, which the page script cannot read. */
+    private boolean isSoundActive() {
+        AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+        return am != null && am.isMusicActive();
+    }
+
     private void releaseLocks() {
+        wakeLeased = false;
+        renewScheduled = false;
+        MAIN.removeCallbacks(renewWakeLease);
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
         }

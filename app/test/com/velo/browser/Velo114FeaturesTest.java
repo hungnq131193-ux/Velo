@@ -182,8 +182,8 @@ public class Velo114FeaturesTest {
                 && swipe.contains("host.carousel().release(vx");
         assert swipe.contains("c.finishNow()") : "rapid swipes chain";
         assert swipe.contains("host.openStrip(") && swipe.contains("host.stripScrub(") && swipe.contains("host.stripEnd(");
-        String act = src("VeloBrowserActivity.java");
-        String sw = Velo113FeaturesTest.body(act, act.indexOf("private void switchToTab(int index)"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String sw = Velo113FeaturesTest.body(act, act.indexOf("void switchToTab(int index)"));
         assert sw.contains("if (realSwitch && carouselCommitting) {") : "carousel switch covers only";
         int carouselBranch = sw.indexOf("if (realSwitch && carouselCommitting) {");
         int slip = sw.indexOf("slipOut(leaving, slipDir)");
@@ -201,7 +201,7 @@ public class Velo114FeaturesTest {
         assert cm.contains("carouselCommitting = true;") && cm.contains("finally {\n                        carouselCommitting = false;");
         String allowed = Velo113FeaturesTest.body(act, act.indexOf("public boolean swipeAllowed()"));
         assert allowed.contains("!tabStrip.isOpen()") && allowed.contains("!plusMenu.isShowing()");
-        String end = Velo113FeaturesTest.body(act, act.indexOf("private void endBarGestures()"));
+        String end = Velo113FeaturesTest.body(act, act.indexOf("void endBarGestures()"));
         assert end.contains("tabCarousel.abort()") && end.contains("tabStrip.dismissNow()") && end.contains("plusMenu.dismiss()");
         String pause = Velo113FeaturesTest.body(act, act.indexOf("protected void onPause()"));
         assert pause.contains("endBarGestures();");
@@ -210,23 +210,23 @@ public class Velo114FeaturesTest {
     }
 
     static void capsuleWiring() throws Exception {
-        String act = src("VeloBrowserActivity.java");
-        String merged = Velo113FeaturesTest.body(act, act.indexOf("private void addMergedBarItems(LinearLayout bar)"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String merged = Velo113FeaturesTest.body(act, act.indexOf("void addMergedBarItems(LinearLayout bar)"));
         // 1.3.0: Back | capsule | tab box | menu (one tab button, mirrored for the left hand)
         assert merged.contains("items.add(capsuleFrame)") && merged.contains("items.add(tabCounterBtn)")
                 && merged.contains("items.add(menuBtn)") && merged.contains("placeTabCounter(false)");
         assert !merged.contains("homeBtn") : "Home left the bar";
-        assert merged.contains("if (VeloConfig.isShowBackButton(this)) {") : "Back only when chosen";
-        String place = Velo113FeaturesTest.body(act, act.indexOf("private void applyToolbarPlacement()"));
-        assert place.contains("(VeloConfig.isShowBackButton(this) ? 8 : 0)") : "the setting re-lays the bar";
+        assert merged.contains("if (VeloConfig.isShowBackButton(ui)) {") : "Back only when chosen";
+        String place = Velo113FeaturesTest.body(act, act.indexOf("void applyToolbarPlacement()"));
+        assert place.contains("(VeloConfig.isShowBackButton(ui) ? 8 : 0)") : "the setting re-lays the bar";
         assert place.contains("placeTabCounter(!yt);") && place.contains("placeProgressBar(!yt);");
         assert place.contains("if (!progressInCapsule) {") : "no 2 dp strip while the ring shows progress";
-        String prog = Velo113FeaturesTest.body(act, act.indexOf("private void applyProgressDrawable()"));
+        String prog = Velo113FeaturesTest.body(act, act.indexOf("void applyProgressDrawable()"));
         assert prog.contains("ring.setId(1, android.R.id.progress)") : "ProgressBar drives the ring through setLevel";
         assert act.contains("laser.setId(1, android.R.id.progress)") : "the laser strip stays for YouTube app mode";
         assert act.contains("public void onReceivedIcon(WebView view, Bitmap icon)") && act.contains("if (side > 64) {");
         assert act.contains("return showTabHistory();") && act.contains("goBackOrForward(steps)");
-        String plus = Velo113FeaturesTest.body(act, act.indexOf("private void showPlusMenu(View anchor)"));
+        String plus = Velo113FeaturesTest.body(act, act.indexOf("void showPlusMenu(View anchor)"));
         assert plus.contains("clipboardMayHoldLink()") : "the menu decides from the clip description";
         int read = plus.indexOf("copiedLink()");
         assert read > plus.indexOf("public void run()") : "clipboard text is read only when the item is picked";
@@ -253,8 +253,8 @@ public class Velo114FeaturesTest {
         Velo113FeaturesTest.assertNoNewIn("TabCarousel.java", "void setFrame(");
         Velo113FeaturesTest.assertNoNewIn("TabStrip.java", "protected void onDraw(Canvas canvas)");
         Velo113FeaturesTest.assertNoNewIn("TabStrip.java", "private void frame()");
-        String act = src("VeloBrowserActivity.java");
-        String prog = Velo113FeaturesTest.body(act, act.indexOf("private void onCarouselProgress(int target, float fraction)"));
+        String act = Velo113FeaturesTest.browserSrc();
+        String prog = Velo113FeaturesTest.body(act, act.indexOf("void onCarouselProgress(int target, float fraction)"));
         assert !prog.contains("new ") : "capsule follow-up allocates nothing per frame";
         String island = src("CapsuleBar.java");
         String draw = Velo113FeaturesTest.body(island, island.indexOf("static final class Island"));

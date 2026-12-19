@@ -121,7 +121,7 @@ public class Velo130ClearDataTest {
         assert sheets.contains("VeloClearData.show(act, incognito") : "history sheet opens the new sheet";
         assert sheets.contains("VeloClearData.clearSite(currentUrl)") && sheets.contains("VeloClearData.showSiteCookies(");
         assert !sheets.contains("confirmClearBrowsingData") : "old all-or-nothing dialog gone";
-        String act = Velo129Test.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("VeloClearData.onBrowserCreate(this, this)") : "missed exit clear on next start";
         assert act.contains("isFinishing() && !isChangingConfigurations()") && act.contains("VeloClearData.onBrowserExit(this, this)");
         int exit = act.indexOf("VeloClearData.onBrowserExit(this, this)");

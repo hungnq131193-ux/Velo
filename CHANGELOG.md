@@ -1,10 +1,31 @@
 # Changelog
 
-## v1.3.3 (2026-12-18)
+## v1.3.4 (2026-12-19)
 
-**Chuyển đổi toàn diện Âm thanh Velo sang hệ thống XEQ Equalizer (loại bỏ triệt để chỉnh âm cũ)**
-- Loại bỏ hoàn toàn bộ chỉnh âm cũ (cấu hình loa cũ, 9 chế độ cũ và các công tắc cộng dồn gây méo biên độ), thay thế bằng kiến trúc xử lý tín hiệu gốc của **XEQ Equalizer** viết bằng 100% Java thuần trên `DynamicsProcessing` ưu tiên tối đa (kèm tự động khóa các bộ hiệu ứng hệ thống xung đột khi đang phát và bộ dự phòng cho Android 7.0–8.1).
-- **Chuỗi xử lý âm thanh hai tầng chuẩn XEQ (`Chuỗi & Kênh`):** hỗ trợ đủ 3 chế độ đường truyền **Tối đa** (*áp dụng cùng đường cong EQ cả trước lẫn sau bộ nén MBC — dấu ấn âm sắc mạnh và rõ nhất*), **Kiểm soát** (*Pre-EQ dẫn vào MBC làm dịu đỉnh bass lớn*) và **Trong trẻo** (*MBC nén dải động trước rồi Post-EQ định hình đầu ra chuẩn xác cho tai nghe*), kết hợp tùy chọn **Biên độ mở rộng `±10 dB` / tinh chỉnh mịn `±5 dB`**, **In Gain (`-10 .. +10 dB`)**, **Dry Mix (`0 .. 100%`)**, **Cân bằng kênh Trái / Phải (`L 100 .. R 100`)** và kích thước bộ đệm khung DSP (`Tự động / 2048 / 4096 / 8192` mẫu).
-- **Bộ cân bằng Đồ họa đa dải (`GEQ 5 / 10 / 13 / 21 dải`) & Tham số Biquad (`PEQ 4 tầng → 35 dải`):** chuyển đổi linh hoạt giữa 5, 10, 13 và 21 dải tần với thuật toán nội suy tần số logarit bảo toàn nguyên vẹn đường cong độ chính xác `0,1 dB`; bổ sung chế độ **PEQ Tham số** 4 bộ lọc số RBJ Biquad (*LF Low-Shelf*, *LMF Bell*, *HMF Bell*, *HF High-Shelf*) cho phép kéo điểm 2 chiều trực tiếp trên đồ thị đáp tuyến logarit `20 Hz – 20 kHz` và tổng hợp chính xác lên lưới 35 dải tần.
-- **Trọn bộ 26 Preset XEQ gốc + Nhập trực tiếp `.xeq.json` / `.xeq.cjson`:** tích hợp đầy đủ 26 cấu hình chuẩn của XEQ (*Vpower*, *V1000*, *Dre*, *Master*, *Metal*, *V500*, *Kick*, *Metal xBass*, *Turbo Clarity*, *Turbo xBass*, *Grunge*, *Pop 60*, *Pop 70*, *Pop Rock*, *Classic*, *Reggae*, *Dance*, *Fusion Pop*, *Prog Pop*, *RnB*, *Samba*, *Soul*, *V2000*, *V250*, *Volume x2*, *Volume x3*) cùng *Phẳng 0 dB*, *Tùy chỉnh* và tính năng dán nhập trực tiếp preset chia sẻ từ XEQ (cả định dạng JSON thường lẫn mã hóa AES-GCM `.xeq.cjson`).
-- **Bộ nén đa dải MBC 3 tầng & Master Limiter độc lập:** chỉnh chi tiết 2 điểm phân tần (*Trầm/Trung `60–1200 Hz`*, *Trung/Cao `1,2–6,0 kHz`*), 4 cấu hình MBC nhanh (*Mặc định XEQ*, *Nhanh & To*, *Đầm Bass*, *Rõ Vocal*), thông số riêng từng tầng (*Threshold, Ratio, Attack, Release, In Gain, Out Gain*) và bộ giới hạn đỉnh **Master Limiter** (*Threshold `-4 dB`, Post-Gain, Ratio `3:1`, Attack `30 ms`, Release `300 ms`*) giữ âm thanh lớn, chắc và sạch không vỡ tiếng.
+**Trợ lý Velo chính xác hơn**
+- **Gemini Helium là mô hình chính,** Hydrogen chỉ còn là dự phòng. Mức suy nghĩ tự chỉnh theo câu hỏi: lệnh và trò chuyện ngắn thì nhanh, hỏi đáp thường ở mức vừa, tra cứu và phân tích ở mức cao. Mô hình đã bị gỡ được bỏ khỏi danh sách ngay.
+- **Nguồn nằm đúng câu:** khi Gemini tra Google, số nguồn [1], [2] đặt ngay sau câu được nguồn đó chứng minh. Câu có số liệu mà không có nguồn mang dấu "chưa kiểm chứng".
+- **Không trả lời số liệu theo trí nhớ:** giá vàng, tỷ giá, lãi suất, luật, thời tiết và tin tức phải có nguồn; không lấy được thì trợ lý nói thẳng.
+- **Đối chiếu con số ngay trên máy:** số trong câu trả lời được so với dữ liệu vừa đọc, lệch thì có dòng cảnh báo.
+- **Nút "Kiểm chứng lại"** dưới mỗi câu trả lời: tra nguồn và kiểm tra lại với mức suy nghĩ cao.
+- **Đọc liên kết bạn dán** bằng công cụ đọc link của Gemini, kèm nội dung Velo tự đọc. Mọi câu hỏi đều kèm ngày giờ Việt Nam.
+- **Vị trí, tắt sẵn:** bật "Cho trợ lý dùng vị trí" để hỏi thời tiết, quán ăn, cây xăng, ATM gần đây. Chỉ lấy vị trí gần đúng khi câu hỏi cần, làm tròn khoảng 1 km, không lưu, không dùng khi ẩn danh, và luôn báo dưới câu trả lời.
+- Cài đặt › Trợ lý Gemini hiện mô hình vừa trả lời và thời gian phản hồi.
+
+**An toàn**
+- **Cảnh báo đỏ ngay tại ô nhập** khi bạn chạm vào ô mật khẩu hoặc số thẻ trên trang không mã hoá (http).
+
+**Tiết kiệm pin và bộ nhớ**
+- **Trang đang ẩn nhường bộ nhớ trước:** khi Velo ở nền và máy thiếu RAM, Android được thu hồi tiến trình hiển thị trang trước thay vì đóng cả ứng dụng. Tab đang phát nhạc, phát video hoặc đang đọc to vẫn giữ nguyên mức ưu tiên.
+- **Không tải lại trang khi đang ở nền:** trang bị thu hồi chỉ được mở lại, kèm lịch sử quay lại / tiến tới (trừ tab ẩn danh), khi bạn quay về Velo.
+- **Tab ngủ đúng giờ:** tab nền không dùng 30 phút được cho ngủ kể cả khi bạn chỉ ở yên một tab. Trước đây việc này chỉ chạy khi đổi tab hoặc rời ứng dụng. Thời gian nghỉ tính từ lúc nhạc hoặc video dừng.
+- **Wi-Fi giữ chế độ tiết kiệm điện khi phát nhạc, video:** bỏ chế độ độ trễ thấp vốn chỉ cần cho trò chơi và gọi video.
+- **Khóa giữ CPU khi phát nền rút từ 6 giờ xuống 10 phút,** tự gia hạn khi còn âm thanh thật. Trang báo sai trạng thái "đang phát" không còn giữ máy thức hàng giờ.
+
+**Sửa lỗi**
+- Sửa trường hợp trang mở sau khi mọi tab nền đã bị thu hồi có thể đứng hình vì bộ đếm thời gian của trang chưa được chạy lại.
+- Tab đang được đọc to ở nền không còn bị cho ngủ giữa chừng.
+
+**Mã nguồn**
+- Bỏ mục "Thêm biểu tượng Velo ra màn hình chính" và hộp hỏi lúc mở lần đầu vì không còn cần.
+- Tách màn hình trình duyệt từ một tệp hơn 9.300 dòng thành các lớp theo chủ đề: thanh công cụ, cử chỉ, menu, tải trang, chặn nhảy trang, dịch, hình trong hình, tab ngủ.

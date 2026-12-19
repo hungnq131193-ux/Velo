@@ -27,6 +27,9 @@ public final class VeloAssistant {
     private static final String KEY_AUTO_SPEAK = "auto_speak";
     private static final String KEY_WEB = "web_search";
     private static final String KEY_STYLE = "answer_style_v2";
+    private static final String KEY_LOCATION = "use_location";
+    /** Answers are for Vietnam: "hôm nay" must not follow a phone set to another time zone. */
+    static final java.util.TimeZone VN_TIME = java.util.TimeZone.getTimeZone("Asia/Ho_Chi_Minh");
     private static final String KEY_HISTORY = "history_v1";
     private static final String KEY_HISTORY_AT = "history_at";
     static final long HISTORY_TTL_MS = 10L * 60L * 1000L;
@@ -273,6 +276,20 @@ public final class VeloAssistant {
     private static final String[] WEEKDAYS = {"Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu",
             "Thứ bảy"};
 
+    /** "Bây giờ là Thứ bảy, 19/12/2026, 09:30 (múi giờ Asia/Ho_Chi_Minh).": goes with every question. */
+    static String nowLine(long nowMs) {
+        return nowLine(nowMs, VN_TIME);
+    }
+
+    private static String nowLine(long nowMs, java.util.TimeZone tz) {
+        java.util.Calendar cal = java.util.Calendar.getInstance(tz, Locale.ROOT);
+        cal.setTimeInMillis(nowMs);
+        SimpleDateFormat d = new SimpleDateFormat("dd/MM/yyyy, HH:mm", Locale.ROOT);
+        d.setTimeZone(tz);
+        return "Bây giờ là " + WEEKDAYS[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1] + ", "
+                + d.format(new Date(nowMs)) + " (múi giờ " + tz.getID() + ").";
+    }
+
     /** Backward-compatible overload for default style without device telemetry. */
     static String systemPrompt(long nowMs, java.util.TimeZone tz, boolean voice, boolean web) {
         return systemPrompt(nowMs, tz, voice, web, STYLE_BALANCED, null);
@@ -284,15 +301,9 @@ public final class VeloAssistant {
      */
     static String systemPrompt(long nowMs, java.util.TimeZone tz, boolean voice, boolean web,
                                int style, String deviceStatus) {
-        java.util.Calendar cal = java.util.Calendar.getInstance(tz, Locale.ROOT);
-        cal.setTimeInMillis(nowMs);
-        SimpleDateFormat d = new SimpleDateFormat("dd/MM/yyyy, HH:mm", Locale.ROOT);
-        d.setTimeZone(tz);
-        String when = WEEKDAYS[cal.get(java.util.Calendar.DAY_OF_WEEK) - 1] + ", " + d.format(new Date(nowMs))
-                + " (múi giờ " + tz.getID() + ")";
         StringBuilder b = new StringBuilder(2400);
         b.append("Bạn là Velo, trợ lý ảo cá nhân thông minh trong trình duyệt Velo trên điện thoại Android của chủ nhân. ")
-                .append("Bây giờ là ").append(when).append(". ")
+                .append(nowLine(nowMs, tz)).append(' ')
                 .append("Trả lời bằng tiếng Việt tự nhiên, chuẩn xác, trừ khi chủ nhân hỏi bằng ngôn ngữ khác thì trả lời bằng ngôn ngữ đó. ")
                 .append("Bạn là Trợ lý Velo: không nói tên hay phiên bản mô hình AI phía sau; nếu được hỏi danh tính, tự giới thiệu đúng theo nhân cách đang bật rằng đây là ")
                 .append("Trợ lý Velo của trình duyệt Velo.\n")
@@ -311,7 +322,10 @@ public final class VeloAssistant {
                 .append("luôn viết hoa đầu câu và viết đúng chính tả tên riêng, thương hiệu (YouTube, TikTok, Facebook, Zalo, Telegram, Shopee, VnExpress…).\n")
                 .append("4. BẢO VỆ SỐ ĐIỆN THOẠI & DANH BẠ: bạn không xem trực tiếp danh bạ của người dùng. TUYỆT ĐỐI không tự viết ra số điện thoại, ")
                 .append("hotline, tổng đài, email hay địa chỉ riêng của bất kỳ ai, cửa hàng hay cơ quan nào trừ khi chính người dùng vừa đọc số đó ")
-                .append("hoặc số có nguyên văn trong dữ liệu tra cứu thực tế.\n");
+                .append("hoặc số có nguyên văn trong dữ liệu tra cứu thực tế.\n")
+                .append("5. TÁCH RÕ SỰ THẬT, SUY LUẬN, Ý KIẾN: điều lấy từ dữ liệu thì nói như sự thật; điều tự suy ra thì mở đầu bằng ")
+                .append("\"Suy ra\" hoặc \"Có thể\"; nhận xét, lời khuyên thì nói rõ là ý kiến. Được phép và nên nói \"tôi không chắc\" ")
+                .append("(đúng cách xưng hô đang dùng) khi chưa đủ căn cứ, kèm điều cần kiểm tra thêm.\n");
         if (deviceStatus != null && !deviceStatus.trim().isEmpty()) {
             b.append("TRẠNG THÁI MÁY LÚC NÀY (dữ liệu thật vừa đọc từ điện thoại):\n")
                     .append(deviceStatus.trim()).append('\n')
@@ -456,16 +470,62 @@ public final class VeloAssistant {
 
     /** Gemini request for the general assistant; {@code web} adds Google Search and {@code style} tunes temperature & persona safety. */
     static String buildBody(String system, List<VeloGemini.Turn> turns, boolean web, int style) {
-        return buildBodyInternal(system, turns, web, style, true);
+        return buildBody(system, turns, web ? TOOL_SEARCH : "", style, VeloGemini.THINK_LOW);
+    }
+
+    /** Request pieces for the Google tools a question may use. */
+    static final String TOOL_SEARCH = "\"tools\":[{\"google_search\":{}}],";
+    static final String TOOL_URL = "\"tools\":[{\"url_context\":{}}],";
+
+    static String toolMaps(double lat, double lon) {
+        return "\"tools\":[{\"googleMaps\":{}}],\"toolConfig\":{\"retrievalConfig\":{\"latLng\":{\"latitude\":" + lat
+                + ",\"longitude\":" + lon + "}}},";
+    }
+
+    static String buildBody(String system, List<VeloGemini.Turn> turns, String tools, int style, String level) {
+        return buildBodyInternal(system, turns, tools, style, true, level);
     }
 
     /** Plain fallback body (no Google Search tool, no extra schema fields) if a model refuses tools with HTTP 400. */
-    static String buildPlainFallbackBody(String system, List<VeloGemini.Turn> turns, int style) {
-        return buildBodyInternal(system, turns, false, style, false);
+    static String buildPlainFallbackBody(String system, List<VeloGemini.Turn> turns, int style, String level) {
+        return buildBodyInternal(system, turns, "", style, false, level);
     }
 
-    private static String buildBodyInternal(String system, List<VeloGemini.Turn> turns, boolean web,
-                                            int style, boolean withSafetySettings) {
+    private static final Pattern PHONE_ACTION = Pattern.compile(
+            "^(goi|nhan|mo|bat|tat|dat|hen|gui|soan tin|chi duong|tang|giam|chup)\\b");
+    private static final Pattern DEEP = Pattern.compile(
+            "\\b(phan tich|so sanh|danh gia|tai sao|vi sao|chung minh|lap ke hoach|tu van|nen mua|nen chon|"
+                    + "uu nhuoc|tinh toan|tinh giup|bao nhieu phan tram|kiem tra giup|kiem chung)\\b");
+
+    /**
+     * 1.3.4: how long the model may think. Phone actions and small talk: as little as possible; questions:
+     * medium; lookups over several sources and analysis: high. A single weather or price feed is medium: the
+     * figure is already in the data.
+     */
+    static String thinkingFor(String prompt, VeloAssistantWeb.Plan plan, int turnCount) {
+        String f = VeloAssistantCommands.fold(prompt == null ? "" : prompt).trim();
+        boolean lookup = plan != null && plan.kind != VeloAssistantWeb.NONE;
+        if (!lookup && (PHONE_ACTION.matcher(f).find() || VeloAssistantWeb.isCasual(f))) {
+            // "minimal" only for a first message: history is sent without Google's thought signatures
+            return turnCount <= 1 ? VeloGemini.THINK_MINIMAL : VeloGemini.THINK_LOW;
+        }
+        if (DEEP.matcher(f).find() || (plan != null
+                && (plan.kind == VeloAssistantWeb.SEARCH || plan.kind == VeloAssistantWeb.URLS))) {
+            return VeloGemini.THINK_HIGH;
+        }
+        return VeloGemini.THINK_MEDIUM;
+    }
+
+    /** The last turn of "Kiểm chứng lại": the question again, with the answer to be checked. */
+    static String recheckPrompt(String question, String answer) {
+        return question + "\n\n[KIỂM CHỨNG LẠI] Câu trả lời trước là:\n" + answer
+                + "\n\nHãy tra cứu nguồn rồi kiểm tra từng con số, tên, mốc thời gian trong câu trả lời trước. "
+                + "Câu đầu tiên nói rõ câu trả lời trước ĐÚNG, SAI hay CHƯA ĐỦ CĂN CỨ; sau đó nêu chỗ cần sửa kèm thông tin "
+                + "đúng và nguồn. Không bảo vệ câu trả lời cũ nếu nguồn nói khác; không tìm được nguồn thì nói là chưa kiểm chứng được.";
+    }
+
+    private static String buildBodyInternal(String system, List<VeloGemini.Turn> turns, String tools,
+                                            int style, boolean withSafetySettings, String level) {
         List<VeloGemini.Turn> w = window(turns);
         boolean grounded = !w.isEmpty() && w.get(w.size() - 1).text != null
                 && w.get(w.size() - 1).text.contains("[DỮ LIỆU TRA CỨU THỰC TẾ]");
@@ -473,13 +533,11 @@ public final class VeloAssistant {
         double temp = grounded ? Math.min(cap, temperatureForStyle(style)) : temperatureForStyle(style);
         StringBuilder b = new StringBuilder(2304);
         b.append("{\"systemInstruction\":{\"parts\":[{\"text\":").append(MiniJson.quote(system)).append("}]},");
-        if (web) {
-            b.append("\"tools\":[{\"google_search\":{}}],");
-        }
+        b.append(tools);
         if (withSafetySettings) {
             b.append(SAFETY_BLOCK_NONE);
         }
-        b.append("\"generationConfig\":{\"temperature\":").append(temp).append("},");
+        b.append(VeloGemini.generationConfig(temp, level)).append(',');
         b.append("\"contents\":[");
         for (int i = 0; i < w.size(); i++) {
             VeloGemini.Turn t = w.get(i);
@@ -505,6 +563,7 @@ public final class VeloAssistant {
         t = t.replaceAll("\\[([^\\]]+)\\]\\((https?://[^)]+)\\)", "$1");
         t = t.replaceAll("https?://\\S+", "");
         t = t.replaceAll("\\[(\\d+(,\\s*\\d+)*)\\]", "");
+        t = t.replace(VeloAnswerCheck.UNVERIFIED, "");
         t = t.replaceAll("`{1,3}", "");
         t = t.replaceAll("\\*\\*|__", "");
         t = t.replaceAll("(?m)^\\s{0,6}#{1,6}\\s*", "");
@@ -559,18 +618,43 @@ public final class VeloAssistant {
     static List<String[]> parseSources(String dataJson) {
         List<String[]> out = new ArrayList<String[]>();
         Object root = MiniJson.parse(dataJson);
-        List<Object> chunks = MiniJson.arr(MiniJson.path(root, "candidates", 0, "groundingMetadata", "groundingChunks"));
-        if (chunks == null) {
-            return out;
+        Object cand = MiniJson.path(root, "candidates", 0);
+        List<Object> chunks = MiniJson.arr(MiniJson.path(cand, "groundingMetadata", "groundingChunks"));
+        if (chunks != null) {
+            for (Object c : chunks) {
+                String[] s = chunkSource(c);
+                if (s != null) {
+                    out.add(s);
+                }
+            }
         }
-        for (Object c : chunks) {
-            String uri = MiniJson.str(MiniJson.path(c, "web", "uri"));
-            String title = MiniJson.str(MiniJson.path(c, "web", "title"));
-            if (uri != null && (uri.startsWith("https://") || uri.startsWith("http://"))) {
-                out.add(new String[]{title == null || title.isEmpty() ? UrlClassifier.extractHost(uri) : title, uri});
+        // links Gemini opened itself (url_context): only those it could really read
+        List<Object> urls = MiniJson.arr(MiniJson.path(cand, "urlContextMetadata", "urlMetadata"));
+        if (urls != null) {
+            for (Object u : urls) {
+                String uri = MiniJson.str(MiniJson.get(u, "retrievedUrl"));
+                if (uri != null && uri.startsWith("http")
+                        && "URL_RETRIEVAL_STATUS_SUCCESS".equals(MiniJson.str(MiniJson.get(u, "urlRetrievalStatus")))) {
+                    out.add(new String[]{UrlClassifier.extractHost(uri), uri});
+                }
             }
         }
         return out;
+    }
+
+    static final String MAPS_SUFFIX = " · Google Maps";
+
+    /** {title, address} of one grounding chunk (web page or Google Maps place), or null. */
+    static String[] chunkSource(Object chunk) {
+        boolean maps = MiniJson.get(chunk, "maps") != null;
+        Object s = MiniJson.get(chunk, maps ? "maps" : "web");
+        String uri = MiniJson.str(MiniJson.get(s, "uri"));
+        String title = MiniJson.str(MiniJson.get(s, "title"));
+        if (uri == null || !(uri.startsWith("https://") || uri.startsWith("http://"))) {
+            return null;
+        }
+        return new String[]{(title == null || title.isEmpty() ? UrlClassifier.extractHost(uri) : title)
+                + (maps ? MAPS_SUFFIX : ""), uri};
     }
 
     /** Adds sources not seen yet (same title or uri), keeping at most {@code max}. */
@@ -680,6 +764,15 @@ public final class VeloAssistant {
 
     public static void setWebSearch(Context ctx, boolean on) {
         prefs(ctx).edit().putBoolean(KEY_WEB, on).apply();
+    }
+
+    /** 1.3.4: "Cho trợ lý dùng vị trí": off until the user turns it on. */
+    public static boolean isLocationOn(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_LOCATION, false);
+    }
+
+    public static void setLocationOn(Context ctx, boolean on) {
+        prefs(ctx).edit().putBoolean(KEY_LOCATION, on).apply();
     }
 
     static void saveHistory(Context ctx, List<VeloGemini.Turn> turns) {

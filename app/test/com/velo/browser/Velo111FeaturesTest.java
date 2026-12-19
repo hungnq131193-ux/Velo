@@ -255,7 +255,7 @@ public class Velo111FeaturesTest {
         long[] seq = {5, 1, 0, 3, 4};
         int released = 0;
         while (true) {
-            int v = VeloBrowserActivity.selectTabIndexToHibernate(5, 4, live, awake, seq, 2);
+            int v = BrowserTabSleep.selectTabIndexToHibernate(5, 4, live, awake, seq, 2);
             if (v < 0) {
                 break;
             }
@@ -331,7 +331,7 @@ public class Velo111FeaturesTest {
             assert !s.contains("Executors.newFixedThreadPool") || s.contains("VeloExecutors.newThread(")
                     : "own pool in " + f.getName();
         }
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         // modules the browser screen delegates to
         for (String m : new String[]{"BarsAutoHider", "ToolbarSwipeController", "VeloDesktopMode", "PageDownloads",
                 "PageTintController", "FullscreenVideoLayer", "MemoryGuard"}) {
@@ -417,8 +417,7 @@ public class Velo111FeaturesTest {
         // the probe must test the very flags the payloads set
         String media = VeloVideoScriptBuilder.buildContentScript("t", true, true, "");
         assert media.startsWith("(function(){if(window.__veloMediaBooted)return;window.__veloMediaBooted=true;");
-        String act = new String(java.nio.file.Files.readAllBytes(
-                new File("app/src/com/velo/browser/VeloBrowserActivity.java").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("window.__veloCosmHost=h") && act.contains("ex.id='__velo_cosmetic'");
         assert act.contains("injectHeavyScriptsOnce(view, url)") && act.contains("armLoadWatchdog(tab, view)");
     }

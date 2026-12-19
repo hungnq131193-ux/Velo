@@ -71,7 +71,7 @@ public final class VeloTheme {
         w.setStatusBarColor(statusColor);
         w.setNavigationBarColor(navColor);
         w.getDecorView().setSystemUiVisibility(
-                VeloBrowserActivity.computeBrowserSystemUiFlags(darkTheme, android.os.Build.VERSION.SDK_INT));
+                BrowserBarColors.computeBrowserSystemUiFlags(darkTheme, android.os.Build.VERSION.SDK_INT));
     }
 
     public static boolean isDark(Context ctx, boolean incognito) {

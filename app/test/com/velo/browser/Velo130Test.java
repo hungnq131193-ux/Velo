@@ -42,7 +42,7 @@ public class Velo130Test {
         assert f.contains("chip(VideoGestures.ICON, VideoGestures.TITLE") : "page-controls chip";
         assert f.contains("gesturePanel.getVisibility() == VISIBLE) {\n            return super.dispatchTouchEvent(ev);")
                 : "the open panel gets the touches, not the player gestures";
-        String act = Velo129Test.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("fullscreenVideoContainer.closeGesturePanel()") : "Back closes the panel first";
     }
 
@@ -95,7 +95,7 @@ public class Velo130Test {
         assert m.contains("host.toggleSiteTranslate()") : "hold Dịch = always translate the site";
         assert m.contains("OverflowMenu.ACTION_SHIELDS") && m.contains("OverflowMenu.ACTION_SECURE_DNS")
                 && m.contains("OverflowMenu.ACTION_SETTINGS") : "footer";
-        String act = Velo129Test.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("case OverflowMenu.ACTION_SHARE:") && act.contains("Intent.createChooser(send, \"Chia sẻ trang\")");
     }
 
@@ -103,12 +103,12 @@ public class Velo130Test {
         String c = Velo129Test.src("VeloConfig.java");
         assert c.contains("setToolbarLayout(ctx, LAYOUT_BOTTOM_MERGED);") && c.contains("KEY_OFFER_BOTTOM_BAR");
         assert c.contains("return getToolbarLayout(ctx) == LAYOUT_BOTTOM_MERGED;") : "Back on by default at the bottom";
-        String act = Velo129Test.src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("VeloConfig.initToolbarDefaults(this, isFreshInstall())");
         assert act.indexOf("VeloConfig.initToolbarDefaults(") < act.indexOf("buildBrowserBars();\n        setContentView(rootStack);");
         assert act.contains("Collections.reverse(items);") : "left hand mirrors the bar";
         assert act.contains("new LinearLayout.LayoutParams(dp(48), dp(48))") : "48 dp buttons";
         assert act.contains("navBackBtn.setOnLongClickListener") : "hold Back = history";
-        assert act.contains("(VeloConfig.isLeftHanded(this) ? 16 : 0)") : "the setting re-lays the bar";
+        assert act.contains("(VeloConfig.isLeftHanded(ui) ? 16 : 0)") : "the setting re-lays the bar";
     }
 }

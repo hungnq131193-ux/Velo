@@ -83,4 +83,16 @@ public final class MemoryGuard {
         }
         return nowMs - lastUsedMs >= TAB_IDLE_SLEEP_MS;
     }
+
+    /** Never look again sooner than this (a gesture is running, or a tab is just past its time). */
+    public static final long IDLE_CHECK_MIN_MS = 60_000L;
+
+    /** (1.3.4) When to look again at a live background tab: at the moment its 30 idle minutes are over. */
+    public static long idleCheckDelayMs(boolean awake, long lastUsedMs, long nowMs) {
+        if (awake || lastUsedMs <= 0L) {
+            return TAB_IDLE_SLEEP_MS;
+        }
+        long left = lastUsedMs + TAB_IDLE_SLEEP_MS - nowMs;
+        return Math.max(IDLE_CHECK_MIN_MS, Math.min(TAB_IDLE_SLEEP_MS, left));
+    }
 }

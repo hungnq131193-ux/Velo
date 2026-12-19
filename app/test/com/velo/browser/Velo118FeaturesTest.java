@@ -425,9 +425,9 @@ public class Velo118FeaturesTest {
                 && "0,8×".equals(VeloPageReader.rateLabel(0.8f));
         String grid = Velo113FeaturesTest.src("MenuTools.java");
         assert grid.contains("\"Đọc to trang\"") && grid.contains("OverflowMenu.ACTION_READ_ALOUD");
-        String browser = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String browser = Velo113FeaturesTest.browserSrc();
         assert browser.contains("case OverflowMenu.ACTION_READ_ALOUD") && browser.contains("pageReader.release()");
-        String body = Velo113FeaturesTest.body(browser, browser.indexOf("private void readPageAloud()"));
+        String body = Velo113FeaturesTest.body(browser, browser.indexOf("\n    void readPageAloud()"));
         assert body.contains("isSensitive(url)") && body.contains("isIncognitoMode()")
                 : "incognito and banking pages: phone voice only";
         String pr = Velo113FeaturesTest.src("VeloPageReader.java");
@@ -825,7 +825,7 @@ public class Velo118FeaturesTest {
     }
 
     static void wiring() throws Exception {
-        String browser = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String browser = Velo113FeaturesTest.browserSrc();
         assert browser.contains("case OverflowMenu.ACTION_GEMINI") || browser.contains("ACTION_GEMINI:");
         assert browser.contains("onProvideAssistContent");
         String open = Velo113FeaturesTest.body(browser, browser.indexOf("void openGemini("));

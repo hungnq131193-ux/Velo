@@ -102,7 +102,7 @@ public class Velo119FeaturesTest {
         assert fs.contains("return playerTouch(ev, a);");
         assert fs.contains("postDelayed(poll, 120L);") && fs.contains("removeCallbacks(poll);");
         assert fs.contains("void setPipMode(boolean on)");
-        String act = src("VeloBrowserActivity.java");
+        String act = Velo113FeaturesTest.browserSrc();
         assert act.contains("fullscreenVideoContainer.setPipMode(isInPictureInPictureMode);");
         assert act.contains("void exitVideoFullscreen()") && act.contains("VeloVideoBridge.downloadFromPlayer(");
         String bridge = src("VeloVideoBridge.java");

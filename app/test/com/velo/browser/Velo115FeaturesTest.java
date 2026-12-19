@@ -87,7 +87,7 @@ public class Velo115FeaturesTest {
                 "VeloConfig.setYoutubeAppMode(", "VeloConfig.setVideoBarEnabled(", "VeloConfig.setBgPlayEnabled(",
                 "VeloConfig.setBlockPopupsEnabled(", "VeloConfig.setBlockAutoRedirectsEnabled(",
                 "VeloShieldsActivity.launch(", "VeloSecureDnsActivity.launch(", "VeloDownloadsActivity.launch(",
-                "VeloHomeShortcut.requestPin(", "VeloUpdateManager.checkForUpdatesInteractive(",
+                "VeloUpdateManager.checkForUpdatesInteractive(",
                 "VeloGoogleSyncActivity.launch(", "VeloVaultActivity.launch(", "VeloDefaultBrowser.request("}) {
             assert set.contains(call) : "missing " + call;
         }
@@ -131,13 +131,13 @@ public class Velo115FeaturesTest {
     }
 
     static void thumbWiring() throws Exception {
-        String act = Velo113FeaturesTest.src("VeloBrowserActivity.java");
-        String store = Velo113FeaturesTest.body(act, act.indexOf("private void storeThumbnail("));
+        String act = Velo113FeaturesTest.browserSrc();
+        String store = Velo113FeaturesTest.body(act, act.indexOf("void storeThumbnail("));
         assert store.contains("TabThumbStore.saveThumb(") && store.contains("!isIncognitoMode()") : "previews saved, never in incognito";
         assert act.contains("TabThumbStore.saveFavicon(") : "site icons saved too";
-        String restore = Velo113FeaturesTest.body(act, act.indexOf("private void restoreOrInitTabs("));
+        String restore = Velo113FeaturesTest.body(act, act.indexOf("void restoreOrInitTabs("));
         assert restore.contains("TabThumbStore.prune(") && restore.contains("reloadStoredThumbs(true)") : "restored tabs get their previews";
-        String open = Velo113FeaturesTest.body(act, act.indexOf("private void openTabSwitcherNow()"));
+        String open = Velo113FeaturesTest.body(act, act.indexOf("void openTabSwitcherNow()"));
         assert open.contains("reloadStoredThumbs(false)") : "previews dropped on low memory come back from disk";
         String pause = Velo113FeaturesTest.body(act, act.indexOf("protected void onPause()"));
         assert pause.contains("captureThumbnailAsync(activeTab(), false)") : "fresh preview when leaving the app";
@@ -189,12 +189,12 @@ public class Velo115FeaturesTest {
     static void keepScreenOnWhileVideoPlays() throws Exception {
         assert VeloVideoBridge.shouldKeepScreenOn(true, false) && VeloVideoBridge.shouldKeepScreenOn(false, true);
         assert !VeloVideoBridge.shouldKeepScreenOn(false, false) : "paused / no video: normal timeout";
-        String b = Velo113FeaturesTest.src("VeloBrowserActivity.java");
+        String b = Velo113FeaturesTest.browserSrc();
         String sync = Velo113FeaturesTest.body(b, b.indexOf("void syncKeepScreenOn()"));
         assert sync.contains("addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)")
                 && sync.contains("clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)");
         assert b.contains("public void onVideoPlayingChanged(") : "play/pause from the page reaches the window";
-        String sw = Velo113FeaturesTest.body(b, b.indexOf("private void switchToTab(int index)"));
+        String sw = Velo113FeaturesTest.body(b, b.indexOf("void switchToTab(int index)"));
         assert sw.contains("syncKeepScreenOn()") : "switching tab re-evaluates";
         String v = Velo113FeaturesTest.src("VeloVideoBridge.java");
         assert !v.contains("state.playing = ") && !v.contains("st.playing = !") : "every playing change goes through setPlaying";
