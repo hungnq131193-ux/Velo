@@ -697,7 +697,7 @@ final class BrowserBars {
     }
 
     /**
-     * 1.3.1 single bar (top or bottom), ordered for the thumb: Back | capsule | tab box | + | ⋮ — every
+     * 1.3.1 single bar (top or bottom), ordered for the thumb: Home | capsule | tab box | + | ⋮ — every
      * button 48 dp tall on its frosted disc; "+" opens a new tab in one tap (hold-drag-release: PlusMenu),
      * the menu sits in the corner. Left-handed: the same row mirrored (menu in the bottom-left corner).
      */
@@ -706,7 +706,7 @@ final class BrowserBars {
         List<View> items = new ArrayList<>();
         List<LinearLayout.LayoutParams> lps = new ArrayList<>();
         if (VeloConfig.isShowBackButton(ui)) {
-            items.add(ui.navBackBtn);
+            items.add(ui.homeBtn);
             lps.add(new LinearLayout.LayoutParams(ui.dp(44), ui.dp(48)));
         }
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(0, ui.dp(44), 1f);
@@ -749,7 +749,7 @@ final class BrowserBars {
         }
         VeloSheet sheet = new VeloSheet(ui, false);
         sheet.title("Đưa thanh công cụ xuống dưới?",
-                "Nút Quay lại, ô tab và nút 3 chấm nằm ngay dưới ngón cái — dễ bấm bằng một tay. "
+                "Nút Trang chủ, ô tab và nút 3 chấm nằm ngay dưới ngón cái — dễ bấm bằng một tay. "
                         + "Đổi lại bất cứ lúc nào trong Cài đặt › Thanh địa chỉ & cử chỉ.");
         sheet.buttons(new String[]{"Dùng thanh dưới", "Giữ ở trên"}, new Runnable[]{new Runnable() {
             @Override
@@ -846,14 +846,14 @@ final class BrowserBars {
             pillLp.rightMargin = ui.dp(8);
             ui.topToolbar.addView(ui.capsuleFrame, pillLp);
 
-            // Bottom navigation bar: Back | Forward | [count | +] | Menu (left-handed: mirrored)
+            // Bottom navigation bar: Home | Forward | [count | +] | Menu (left-handed: mirrored)
             LinearLayout.LayoutParams slotLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             LinearLayout.LayoutParams splitSlotLp = new LinearLayout.LayoutParams(
                     0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f);
             List<View> slots = new ArrayList<>();
             List<LinearLayout.LayoutParams> slotLps = new ArrayList<>();
-            slots.add(wrapBottomSlot(ui.navBackBtn, ui.dp(42), ui.dp(42)));
+            slots.add(wrapBottomSlot(ui.homeBtn, ui.dp(42), ui.dp(42)));
             slotLps.add(new LinearLayout.LayoutParams(slotLp));
             slots.add(wrapBottomSlot(ui.navForwardBtn, ui.dp(42), ui.dp(42)));
             slotLps.add(new LinearLayout.LayoutParams(slotLp));
@@ -963,6 +963,8 @@ final class BrowserBars {
             ui.navBackBtn.setEnabled(canBack);
             ui.navBackBtn.setAlpha(canBack ? 1.0f : 0.36f);
         }
+        ui.homeBtn.setEnabled(canBack); // rests dimmed on the home page itself
+        ui.homeBtn.setAlpha(canBack ? 1.0f : 0.36f);
         if (ui.navForwardBtn != null) {
             ui.navForwardBtn.setEnabled(canFwd);
             ui.navForwardBtn.setAlpha(canFwd ? 1.0f : 0.36f);

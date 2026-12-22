@@ -784,8 +784,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
 
                 @Override
-                public View backButton() {
-                    return navBackBtn;
+                public View homeButton() {
+                    return homeBtn;
                 }
 
                 @Override

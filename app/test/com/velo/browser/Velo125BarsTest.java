@@ -76,7 +76,7 @@ public class Velo125BarsTest {
                 && settle.contains("if (want && !stretched) {") : "box changes size only when the page is still";
         String show = between(h, "    void show(boolean animate) {", "    /** Layout changes");
         assert show.contains("if (!animate && stretched) {") : "mode changes get the plain layout at once";
-        String reset = between(h, "    void reset() {", "    /** A disabled Back");
+        String reset = between(h, "    void reset() {", "    /** A disabled Home");
         assert reset.contains("unstretch();");
         assert h.contains("addOnLayoutChangeListener") && h.contains("boxBaseH += delta;") : "keyboard / rotation";
     }

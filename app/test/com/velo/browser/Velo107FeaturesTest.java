@@ -119,11 +119,11 @@ public class Velo107FeaturesTest {
         long[][] small = VeloYoutubeExtractor.planParallelRanges(500_000L, 4, 2_097_152L);
         assert small.length == 1 && small[0][0] == 0L && small[0][1] == 499_999L;
 
-        // Notification throttle prevents Binder spam (<400ms suppressed except 0% and >=97%)
+        // Notification throttle prevents Binder spam (<400ms suppressed except 0% and 99%)
         assert !VeloDownloadNotifier.shouldEmitProgressUpdate(1000L, 1150L, 20, 21);
         assert VeloDownloadNotifier.shouldEmitProgressUpdate(1000L, 1450L, 20, 21);
         assert VeloDownloadNotifier.shouldEmitProgressUpdate(1000L, 1050L, -1, 0);
-        assert VeloDownloadNotifier.shouldEmitProgressUpdate(1000L, 1050L, 96, 98);
+        assert VeloDownloadNotifier.shouldEmitProgressUpdate(1000L, 1050L, 96, 99);
 
         String spd = VeloDownloadNotifier.formatSpeedBytesPerSec(4_194_304L, 1000L);
         assert "4.0 MB/s".equals(spd) : "Expected 4.0 MB/s, got " + spd;

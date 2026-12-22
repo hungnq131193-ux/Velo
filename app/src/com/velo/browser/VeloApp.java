@@ -131,6 +131,12 @@ public final class VeloApp extends Application implements Application.ActivityLi
         incognitoProcess = detectIncognitoProcess(this);
         if (!incognitoProcess) {
             mainAppContext = getApplicationContext();
+            VeloExecutors.io(new Runnable() {
+                @Override
+                public void run() {
+                    VeloDownloadNotifier.clearInterrupted(mainAppContext);
+                }
+            });
             if (VeloConfig.migrateDnsToOptIn(this)) {
                 VeloDnsVpnService.stopService(this);
             }

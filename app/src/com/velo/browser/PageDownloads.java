@@ -159,9 +159,13 @@ final class PageDownloads {
                 Uri outUri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                 if (outUri != null) {
                     try (OutputStream os = ctx.getContentResolver().openOutputStream(outUri)) {
-                        if (os != null) {
-                            os.write(decoded.bytes);
+                        if (os == null) {
+                            throw new IOException("Không mở được thư mục Download");
                         }
+                        os.write(decoded.bytes);
+                    } catch (IOException | RuntimeException e) {
+                        ctx.getContentResolver().delete(outUri, null, null);
+                        throw e;
                     }
                     savedUriStr = outUri.toString();
                 } else {

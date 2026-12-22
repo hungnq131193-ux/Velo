@@ -1,31 +1,20 @@
 # Changelog
 
-## v1.3.4 (2026-12-19)
+## v1.3.5 (2026-12-22)
 
-**Trợ lý Velo chính xác hơn**
-- **Gemini Helium là mô hình chính,** Hydrogen chỉ còn là dự phòng. Mức suy nghĩ tự chỉnh theo câu hỏi: lệnh và trò chuyện ngắn thì nhanh, hỏi đáp thường ở mức vừa, tra cứu và phân tích ở mức cao. Mô hình đã bị gỡ được bỏ khỏi danh sách ngay.
-- **Nguồn nằm đúng câu:** khi Gemini tra Google, số nguồn [1], [2] đặt ngay sau câu được nguồn đó chứng minh. Câu có số liệu mà không có nguồn mang dấu "chưa kiểm chứng".
-- **Không trả lời số liệu theo trí nhớ:** giá vàng, tỷ giá, lãi suất, luật, thời tiết và tin tức phải có nguồn; không lấy được thì trợ lý nói thẳng.
-- **Đối chiếu con số ngay trên máy:** số trong câu trả lời được so với dữ liệu vừa đọc, lệch thì có dòng cảnh báo.
-- **Nút "Kiểm chứng lại"** dưới mỗi câu trả lời: tra nguồn và kiểm tra lại với mức suy nghĩ cao.
-- **Đọc liên kết bạn dán** bằng công cụ đọc link của Gemini, kèm nội dung Velo tự đọc. Mọi câu hỏi đều kèm ngày giờ Việt Nam.
-- **Vị trí, tắt sẵn:** bật "Cho trợ lý dùng vị trí" để hỏi thời tiết, quán ăn, cây xăng, ATM gần đây. Chỉ lấy vị trí gần đúng khi câu hỏi cần, làm tròn khoảng 1 km, không lưu, không dùng khi ẩn danh, và luôn báo dưới câu trả lời.
-- Cài đặt › Trợ lý Gemini hiện mô hình vừa trả lời và thời gian phản hồi.
+**Tải xuống báo đúng đến cuối**
+- **Không còn dừng ở 97%:** phần trăm chạy theo dữ liệu thật đến 99%. Sau đó thông báo ghi rõ việc đang làm: "Đang ghép hình và tiếng", "Đang tạo tệp MP4", "Đang lưu vào máy", rồi mới báo "Đã tải xong".
+- **Thông báo "Đã tải xong" không bị mất:** khi tải nhiều luồng cùng lúc, Android có thể bỏ qua thông báo cuối và thanh tiến trình đứng yên mãi. Kết quả nay là một thông báo riêng.
+- **Thanh tiến trình cũ tự biến mất** khi mở lại Velo sau lúc bị hệ thống đóng giữa chừng. Tệp dở dang ghi rõ "Bị gián đoạn, hãy tải lại".
 
-**An toàn**
-- **Cảnh báo đỏ ngay tại ô nhập** khi bạn chạm vào ô mật khẩu hoặc số thẻ trên trang không mã hoá (http).
-
-**Tiết kiệm pin và bộ nhớ**
-- **Trang đang ẩn nhường bộ nhớ trước:** khi Velo ở nền và máy thiếu RAM, Android được thu hồi tiến trình hiển thị trang trước thay vì đóng cả ứng dụng. Tab đang phát nhạc, phát video hoặc đang đọc to vẫn giữ nguyên mức ưu tiên.
-- **Không tải lại trang khi đang ở nền:** trang bị thu hồi chỉ được mở lại, kèm lịch sử quay lại / tiến tới (trừ tab ẩn danh), khi bạn quay về Velo.
-- **Tab ngủ đúng giờ:** tab nền không dùng 30 phút được cho ngủ kể cả khi bạn chỉ ở yên một tab. Trước đây việc này chỉ chạy khi đổi tab hoặc rời ứng dụng. Thời gian nghỉ tính từ lúc nhạc hoặc video dừng.
-- **Wi-Fi giữ chế độ tiết kiệm điện khi phát nhạc, video:** bỏ chế độ độ trễ thấp vốn chỉ cần cho trò chơi và gọi video.
-- **Khóa giữ CPU khi phát nền rút từ 6 giờ xuống 10 phút,** tự gia hạn khi còn âm thanh thật. Trang báo sai trạng thái "đang phát" không còn giữ máy thức hàng giờ.
+**Thanh công cụ**
+- **Nút Trang chủ thay cho nút Quay lại.** Quay lại trang trước bằng cử chỉ hoặc phím Quay lại của máy.
 
 **Sửa lỗi**
-- Sửa trường hợp trang mở sau khi mọi tab nền đã bị thu hồi có thể đứng hình vì bộ đếm thời gian của trang chưa được chạy lại.
-- Tab đang được đọc to ở nền không còn bị cho ngủ giữa chừng.
-
-**Mã nguồn**
-- Bỏ mục "Thêm biểu tượng Velo ra màn hình chính" và hộp hỏi lúc mở lần đầu vì không còn cần.
-- Tách màn hình trình duyệt từ một tệp hơn 9.300 dòng thành các lớp theo chủ đề: thanh công cụ, cử chỉ, menu, tải trang, chặn nhảy trang, dịch, hình trong hình, tab ngủ.
+- Video dài chia thành nhiều đoạn ngắn không còn bị cắt cụt ở khoảng 80 phút.
+- Sửa lỗi có thể làm đóng ứng dụng khi link video thực ra là một danh sách phát.
+- Trang Tải xuống của tab ẩn danh hiện đúng danh sách; trước đây luôn trống.
+- Không ghi được vào thư mục Download (ví dụ hết bộ nhớ) thì báo lỗi và xoá tệp dở, không báo xong với tệp hỏng.
+- Tải YouTube hỏng phần tiếng thì dừng luôn phần hình, không tốn thêm dữ liệu.
+- Tệp từ trang báo sai dung lượng không còn bị coi là tải lỗi.
+- Tệp tạm của video ghép dở được tự dọn.

@@ -213,3 +213,11 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 | `VeloInsecureField` | Script cho trang `http://`: cảnh báo đỏ dưới ô mật khẩu / số thẻ khi có tiêu điểm. Chỉ khung chính của trang. |
 
 - Test: `Velo134AssistantTest`.
+
+## Tiến độ tải (1.3.5)
+
+- `VeloDownloadNotifier.postResult`: kết quả là thông báo riêng (tag `velo_result`), thông báo tiến độ bị huỷ. Android bỏ bản cập nhật của một thông báo đang hiện khi app gửi quá 5 lần/giây.
+- `TaskStatus.stage` + `notifyStage`: việc sau byte cuối (ghép, lưu) hiện tên việc, không hiện số.
+- Một `ProgressGate` cho mỗi lượt tải (hình và tiếng dùng chung); `stop()` kết thúc mọi luồng còn lại.
+- Mã lượt tải bắt đầu từ đồng hồ nên không trùng giữa hai lần chạy hoặc hai tiến trình.
+- `VeloIncognitoDownloadsActivity` chạy trong `:incognito`, nơi giữ danh sách tải ẩn danh.

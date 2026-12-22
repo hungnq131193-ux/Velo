@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XEQ Equalizer — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.4-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.5-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~3.57_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,7 +11,7 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **3,57 MB** (đã bao gồm c�
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.3.4` (`versionCode = 10304`) |
+| **Phiên bản hiện tại** | `1.3.5` (`versionCode = 10305`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
 | **Dung lượng APK** | ~3,59 MB (164 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.3.4](#điểm-mới-nổi-bật-trên-bản-v134)
+1. [Điểm mới nổi bật trên bản v1.3.5](#điểm-mới-nổi-bật-trên-bản-v135)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,8 +42,9 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.3.4
+## Điểm mới nổi bật trên bản v1.3.5
 
+- **Tải xuống báo đúng đến cuối:** phần trăm chạy theo dữ liệu thật, bước ghép và lưu tệp có tên riêng, thông báo "Đã tải xong" không còn bị Android bỏ qua; video dài không bị cắt cụt, trang Tải xuống của tab ẩn danh hiện đúng danh sách.
 - **Nhẹ RAM và đỡ pin hơn khi chạy nền:** trang đang ẩn nhường bộ nhớ trước để Android không phải đóng cả ứng dụng (tab đang phát hoặc đang đọc to được giữ nguyên), tab nền ngủ đúng sau 30 phút không dùng kể cả khi bạn ở yên một tab, Wi-Fi giữ chế độ tiết kiệm điện khi phát nhạc / video, và khóa giữ CPU chỉ kéo dài khi còn âm thanh thật.
 - **Thay thế hoàn toàn chỉnh âm cũ bằng hệ thống Âm thanh Velo (XEQ Equalizer Engine):** loại bỏ triệt để bộ chỉnh âm cũ, chuyển toàn bộ sang kiến trúc DSP hai tầng chuẩn XEQ (`DynamicsProcessing` với 3 chế độ chuỗi xử lý *Tối đa 2x Pre+Post*, *Kiểm soát Pre→MBC*, *Trong trẻo MBC→Post*), tích hợp đầy đủ **GEQ đa độ phân giải 5 / 10 / 13 / 21 dải** nội suy logarit, **PEQ tham số 4 tầng Biquad RBJ → tổng hợp 35 dải** (`31,25 Hz – 20 kHz`), trọn bộ **26 preset XEQ gốc + Phẳng 0 dB + Tùy chỉnh**, **Bộ nén đa dải MBC 3 tầng** (*Trầm / Trung / Cao* có phân tần & hồ sơ nhanh), **Master Limiter**, **In Gain**, **Dry Mix (`0–100%`)**, **Cân bằng kênh Trái/Phải**, bộ đệm khung DSP và nhập trực tiếp preset `.xeq.json` / `.xeq.cjson` từ bộ nhớ tạm.
 
@@ -71,7 +72,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ### 2. Giao diện, Cử chỉ & Hiệu ứng động
 
-- **Thanh một tay phía dưới & Ba bố cục linh hoạt:** mặc định thanh một dòng ở dưới dễ thao tác một tay với các nút đĩa mờ đồng bộ màu trang (Quay lại, Thanh địa chỉ, Số tab, nút **`+`** mở tab mới, Menu **`⋮`** dạng thẻ gọn mới); chuyển đổi tức thì giữa *Một thanh dưới*, *Một thanh trên* hoặc *Tách đôi (địa chỉ cố định ở trên + công cụ ẩn/hiện ở dưới)*, kèm **chế độ đảo chiều tay trái** cho mọi bố cục.
+- **Thanh một tay phía dưới & Ba bố cục linh hoạt:** mặc định thanh một dòng ở dưới dễ thao tác một tay với các nút đĩa mờ đồng bộ màu trang (Trang chủ, Thanh địa chỉ, Số tab, nút **`+`** mở tab mới, Menu **`⋮`** dạng thẻ gọn mới); chuyển đổi tức thì giữa *Một thanh dưới*, *Một thanh trên* hoặc *Tách đôi (địa chỉ cố định ở trên + công cụ ẩn/hiện ở dưới)*, kèm **chế độ đảo chiều tay trái** cho mọi bố cục.
 - **Hòa màu theo trang & Tự ẩn thanh không giật:** thanh địa chỉ, thanh công cụ và thanh trạng thái tự động bắt màu trang web với độ tương phản chữ/biểu tượng chuẩn xác; khi cuộn xuống thanh trượt gọn mượt mà không làm đổi kích thước khung trang giữa chừng, nhường chỗ cho **Đảo động (Magic Capsule)** hiển thị tiêu đề, viền sáng tiến độ đọc hoặc bộ điều khiển nhạc/video phát nền có sóng âm thời gian thực.
 - **Băng chuyền đổi tab & Vuốt đóng tab nhanh:** vuốt ngang thanh công cụ để trượt trực tiếp giữa các tab 1:1 theo ngón tay; vuốt dọc mở dải thẻ xem trước rồi vuốt thẻ tab lên/xuống để đóng ngay từng tab (dải tab vẫn giữ mở để đóng tiếp, có thanh *Hoàn tác*).
 - **Hiệu ứng Velo Warp tiết kiệm pin:** trang chủ cực quang nghiêng theo cảm biến kèm đồng hồ kim vector, hiệu ứng màn đêm khi mở ẩn danh và **Gương Velo** mô phỏng trực tiếp trong Cài đặt. Tự động đưa shader và cảm biến vào trạng thái nghỉ sau 20 giây không chạm (hoặc khi bật Tiết kiệm pin / giảm chuyển động) và thức dậy tức thì ngay khi chạm lại.
@@ -113,7 +114,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.4-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.5-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ (hoặc cập nhật ngay trong mục *Cài đặt › Kiểm tra cập nhật* có đối chiếu `SHA-256`) mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -130,14 +131,14 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### Lệnh biên dịch & kiểm định
 
 ```bash
-# 1. Chạy toàn bộ 58 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
+# 1. Chạy toàn bộ 59 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
 python3 -B build_velo_apk.py
 
 # 2. Chạy 8 cổng kiểm định chữ ký, bảo mật Manifest, biểu tượng, mã nguồn và dung lượng
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.3.4-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.3.5-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).

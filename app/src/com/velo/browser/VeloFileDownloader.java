@@ -208,7 +208,9 @@ public final class VeloFileDownloader {
             if (parts > 1) {
                 Result pr = downloadParallel(appCtx, conn, body, url, ua, referer, cookie, fileName, exactTotal,
                         parts, pendingUri, notifId, status, incognito);
-                pr.name = fileName;
+                if (pr.name == null) {
+                    pr.name = fileName;
+                }
                 return pr;
             }
             if (pendingUri != null) {
@@ -243,6 +245,7 @@ public final class VeloFileDownloader {
                         status.downloadedBytes = written;
                         int pct = total > 0L ? (int) Math.min(99L, written * 100L / total) : -1;
                         status.completedSegments = Math.max(0, pct);
+                        status.stage = pct < 0 ? "Đang tải" : "";
                         long now = SystemClock.elapsedRealtime();
                         if (VeloDownloadNotifier.shouldEmitProgressUpdate(lastEmit, now, lastPct, pct)) {
                             lastEmit = now;
@@ -255,8 +258,8 @@ public final class VeloFileDownloader {
                     in.close();
                 }
                 out.flush();
-                if (total > 0L && written < total) {
-                    throw new IOException("Kết nối bị ngắt (" + written + "/" + total + " byte)");
+                if (exactTotal > 0L && written < exactTotal) { // the size WebView guessed is no proof
+                    throw new IOException("Kết nối bị ngắt (" + written + "/" + exactTotal + " byte)");
                 }
                 ok = true;
             } finally {

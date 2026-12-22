@@ -107,6 +107,7 @@ final class VeloCacheJanitor {
             return ageMs >= OTA_MIN_AGE_MS;
         }
         boolean temp = name.startsWith("yt_v_") || name.startsWith("yt_a_") || name.startsWith("yt_mux_")
+                || name.startsWith("hls_v_") || name.startsWith("hls_a_") || name.startsWith("hls_mux_")
                 || (name.startsWith("velo_fast_") && name.endsWith(".tmp"));
         return temp && ageMs >= TEMP_MIN_AGE_MS;
     }

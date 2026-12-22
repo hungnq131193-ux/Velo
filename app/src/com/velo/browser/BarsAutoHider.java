@@ -44,8 +44,8 @@ final class BarsAutoHider {
 
         View bottomBarDivider();
 
-        /** The Back button rests dimmed while disabled. */
-        View backButton();
+        /** The Home button rests dimmed while disabled. */
+        View homeButton();
 
         /** The bars finished hiding (true) or start showing again (false): the reading island follows. */
         void onBarsHidden(boolean hidden);
@@ -614,10 +614,10 @@ final class BarsAutoHider {
         animating = false;
     }
 
-    /** A disabled Back button rests dimmed, everything else opaque. */
+    /** A disabled Home button rests dimmed, everything else opaque. */
     float restAlpha(View c) {
-        View back = host.backButton();
-        return c == back && back != null && !back.isEnabled() ? 0.36f : 1f;
+        View home = host.homeButton();
+        return c == home && home != null && !home.isEnabled() ? 0.36f : 1f;
     }
 
     private void setContentVisible(ViewGroup bar, boolean visible) {

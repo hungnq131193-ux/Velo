@@ -101,14 +101,15 @@ public final class VeloDownloadNotifier {
     /**
      * Throttles Binder IPC notification updates to >= 400ms intervals so ultra-fast multi-thread
      * video downloads never cause SystemUI / main-thread frame jank, while immediately emitting
-     * 0% start and >= 97% completion/mux milestones.
+     * the 0% start and the last step (99%). (1.3.5) The forced step used to be 97%: 98 and 99 then fell into the
+     * 400 ms pause, so 97% was the last number people saw.
      */
     public static boolean shouldEmitProgressUpdate(long lastEmitElapsedMs, long nowElapsedMs,
                                                    int prevPct, int newPct) {
         if (newPct == 0 && prevPct != 0) {
             return true;
         }
-        if (newPct >= 97 && prevPct < 97) {
+        if (newPct >= 99 && prevPct < 99) {
             return true;
         }
         long dt = nowElapsedMs - lastEmitElapsedMs;
@@ -154,7 +155,8 @@ public final class VeloDownloadNotifier {
     }
 
     private static PendingIntent buildDownloadsIntent(Context ctx, int notifId, boolean incognito) {
-        Intent i = new Intent(ctx, VeloDownloadsActivity.class);
+        // incognito: through the incognito window, so its lock is asked before any file name shows
+        Intent i = new Intent(ctx, incognito ? VeloIncognitoActivity.class : VeloDownloadsActivity.class);
         i.putExtra(VeloDownloadsActivity.EXTRA_INCOGNITO, incognito);
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
@@ -219,6 +221,49 @@ public final class VeloDownloadNotifier {
         }
     }
 
+    /** (1.3.5) Work after the last byte (merging, saving): a named stage with a moving bar, never a frozen number. */
+    static void notifyStage(Context ctx, int notifId, String fileName, VeloHlsDownloader.TaskStatus status,
+                            String stage, boolean incognito) {
+        status.stage = stage;
+        notifyProgress(ctx, notifId, fileName, -1, status.downloadedBytes, -1L, stage, incognito);
+    }
+
+    private static final String TAG_RESULT = "velo_result";
+
+    /**
+     * (1.3.5) The result is a notification of its own. Android drops an update of a shown notification while the
+     * app posts more than 5 a second, so "Đã tải xong" could get lost and the progress bar stayed for good.
+     */
+    private static void postResult(NotificationManager nm, int notifId, Notification n) {
+        nm.cancel(notifId);
+        nm.notify(TAG_RESULT, notifId, n);
+    }
+
+    static void cancelProgress(Context ctx, int notifId) {
+        NotificationManager nm = ensureManagerAndChannels(ctx);
+        if (nm != null) {
+            forgetRing(notifId);
+            nm.cancel(notifId);
+        }
+    }
+
+    /** (1.3.5) Progress bars of a run that Android ended: nothing updates them any more. */
+    static void clearInterrupted(Context ctx) {
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return;
+        }
+        try {
+            for (android.service.notification.StatusBarNotification sb : nm.getActiveNotifications()) {
+                if (CHANNEL_PROGRESS.equals(sb.getNotification().getChannelId())) {
+                    nm.cancel(sb.getTag(), sb.getId());
+                }
+            }
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "stale progress cleanup skipped", e);
+        }
+    }
+
     public static void notifyCompleted(Context ctx, int notifId, String fileName,
                                        long totalBytes, boolean incognito) {
         NotificationManager nm = ensureManagerAndChannels(ctx);
@@ -239,7 +284,7 @@ public final class VeloDownloadNotifier {
                     .setOngoing(false)
                     .setAutoCancel(true)
                     .setContentIntent(buildDownloadsIntent(ctx.getApplicationContext(), notifId, incognito));
-            nm.notify(notifId, b.build());
+            postResult(nm, notifId, b.build());
             VeloPlayFx.downloadFinished(fileName); // 1.1.7: confetti if Velo is in front
         } catch (RuntimeException e) {
             VeloLog.w(TAG, "Completion notification skipped", e);
@@ -264,7 +309,7 @@ public final class VeloDownloadNotifier {
                     .setOngoing(false)
                     .setAutoCancel(true)
                     .setContentIntent(buildDownloadsIntent(ctx.getApplicationContext(), notifId, incognito));
-            nm.notify(notifId, b.build());
+            postResult(nm, notifId, b.build());
         } catch (RuntimeException e) {
             VeloLog.w(TAG, "Failure notification skipped", e);
         }
@@ -318,6 +363,7 @@ public final class VeloDownloadNotifier {
                     try {
                         c = dm.query(new DownloadManager.Query().setFilterById(dmId));
                         if (c == null || !c.moveToFirst()) {
+                            cancelProgress(appCtx, task.notifId);
                             it.remove();
                             continue;
                         }

@@ -74,11 +74,16 @@ public class VeloDownloadsActivity extends Activity {
         }
     };
 
+    /** (1.3.5) Incognito downloads live in the memory of the incognito process: only a screen there can list them. */
+    static Class<?> screenFor(boolean incognito) {
+        return incognito ? VeloIncognitoDownloadsActivity.class : VeloDownloadsActivity.class;
+    }
+
     public static void launch(Context ctx, boolean incognito) {
         if (ctx == null) {
             return;
         }
-        Intent i = new Intent(ctx, VeloDownloadsActivity.class);
+        Intent i = new Intent(ctx, screenFor(incognito));
         i.putExtra(EXTRA_INCOGNITO, incognito);
         if (!(ctx instanceof Activity)) {
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -470,12 +475,13 @@ public class VeloDownloadsActivity extends Activity {
                 m.sizeBytes = hs.downloadedBytes > 0L ? hs.downloadedBytes : m.sizeBytes;
                 if (hs.running) {
                     m.activelyRunning = true;
-                    boolean ytTask = VeloYoutubeExtractor.isYoutubeUrl(it.sourceUrl);
-                    if (hs.totalSegments > 0) {
+                    if (!hs.stage.isEmpty()) {
+                        m.statusText = hs.stage + "…";
+                    } else if (hs.totalSegments > 0) {
                         m.progressPercent = Math.min(99, (hs.completedSegments * 100) / hs.totalSegments);
-                        m.statusText = (ytTask ? "Đang tải video " : "Đang ghép video ") + m.progressPercent + "%";
+                        m.statusText = "Đang tải " + m.progressPercent + "%";
                     } else {
-                        m.statusText = "Đang chuẩn bị luồng video...";
+                        m.statusText = "Đang chuẩn bị tải...";
                     }
                 } else if (hs.failed) {
                     m.statusText = "Tải thất bại";
@@ -485,6 +491,8 @@ public class VeloDownloadsActivity extends Activity {
                         m.openableContentUri = Uri.parse(hs.localUri);
                     }
                 }
+            } else if (TextUtils.isEmpty(it.localUri)) {
+                m.statusText = "Bị gián đoạn, hãy tải lại"; // Android ended Velo during this download
             }
             return m;
         }

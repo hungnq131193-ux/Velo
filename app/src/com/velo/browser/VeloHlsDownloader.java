@@ -48,7 +48,7 @@ import javax.crypto.spec.SecretKeySpec;
 public final class VeloHlsDownloader {
 
     private static final String TAG = "VeloHlsDl";
-    private static final int MAX_SEGMENTS = 2400;
+    private static final int MAX_SEGMENTS = 20_000; // 1.3.5: 2400 cut a film in 2-second pieces at 80 minutes
     private static final long MAX_TOTAL_BYTES = 1_600L * 1024L * 1024L;
 
     public static final class SegmentSpec {
@@ -96,9 +96,12 @@ public final class VeloHlsDownloader {
         public volatile int completedSegments = 0;
         public volatile long downloadedBytes = 0L;
         public volatile String localUri = "";
+        /** (1.3.5) What happens now when there is no percentage ("Đang ghép hình và tiếng"); "" while downloading. */
+        public volatile String stage = "";
     }
 
-    private static final AtomicLong ID_SEQ = new AtomicLong(-1000L);
+    /** (1.3.5) Starts at the clock: ids are saved with the list, and a new run must not reuse those of the last. */
+    private static final AtomicLong ID_SEQ = new AtomicLong(-1000L - System.currentTimeMillis());
     private static final ConcurrentHashMap<Long, TaskStatus> TASKS = new ConcurrentHashMap<Long, TaskStatus>();
 
     private VeloHlsDownloader() {
@@ -423,8 +426,7 @@ public final class VeloHlsDownloader {
                 writeSegments(appCtx, status, notifId, base + ".mp4", audio, tmpAudio, referer, ua, cookie,
                         incognito, media.segments.size());
             }
-            VeloDownloadNotifier.notifyProgress(appCtx, notifId, base + ".mp4", 99, status.downloadedBytes, -1L,
-                    "Đang tạo tệp MP4", incognito);
+            VeloDownloadNotifier.notifyStage(appCtx, notifId, base + ".mp4", status, "Đang tạo tệp MP4", incognito);
 
             // MP4 plays everywhere (gallery, share). Keep the raw stream when the phone cannot remux it.
             File ready;
@@ -450,6 +452,7 @@ public final class VeloHlsDownloader {
                 }
             }
             long bytes = ready.length();
+            VeloDownloadNotifier.notifyStage(appCtx, notifId, finalName, status, "Đang lưu vào máy", incognito);
             String savedUri = VeloYoutubeExtractor.saveFileToDownloads(appCtx, ready, finalName, mime);
             status.downloadedBytes = bytes;
             status.completedSegments = status.totalSegments;
@@ -577,7 +580,7 @@ public final class VeloHlsDownloader {
                     out.write(readySeg);
                     status.downloadedBytes += readySeg.length;
                     status.completedSegments = doneBefore + writeIdx + 1;
-                    int pct = Math.min(98, (status.completedSegments * 100) / Math.max(1, status.totalSegments));
+                    int pct = Math.min(99, (status.completedSegments * 100) / Math.max(1, status.totalSegments));
                     long now = System.currentTimeMillis();
                     if (VeloDownloadNotifier.shouldEmitProgressUpdate(lastEmitMs, now, lastNotifPct, pct)) {
                         long dt = now - speedStartMs;

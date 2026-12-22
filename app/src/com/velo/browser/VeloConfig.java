@@ -281,7 +281,7 @@ public final class VeloConfig {
     private static final String KEY_SHOW_BACK = "show_back_btn_v114";
 
     /**
-     * 1.1.4: a Back button before the address capsule (off: the system Back gesture / key goes back).
+     * 1.1.4: a button before the address capsule; Back until 1.3.4, Home since 1.3.5 (the saved choice is kept).
      * 1.3.0: on by default in the single bottom bar (thumb reach), off by default at the top.
      */
     public static boolean isShowBackButton(Context ctx) {

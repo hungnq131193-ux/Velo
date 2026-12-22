@@ -215,8 +215,8 @@ public class Velo114FeaturesTest {
         // 1.3.0: Back | capsule | tab box | menu (one tab button, mirrored for the left hand)
         assert merged.contains("items.add(capsuleFrame)") && merged.contains("items.add(tabCounterBtn)")
                 && merged.contains("items.add(menuBtn)") && merged.contains("placeTabCounter(false)");
-        assert !merged.contains("homeBtn") : "Home left the bar";
-        assert merged.contains("if (VeloConfig.isShowBackButton(ui)) {") : "Back only when chosen";
+        assert merged.contains("items.add(homeBtn)") && !merged.contains("navBackBtn") : "1.3.5: Home instead of Back";
+        assert merged.contains("if (VeloConfig.isShowBackButton(ui)) {") : "Home only when chosen";
         String place = Velo113FeaturesTest.body(act, act.indexOf("void applyToolbarPlacement()"));
         assert place.contains("(VeloConfig.isShowBackButton(ui) ? 8 : 0)") : "the setting re-lays the bar";
         assert place.contains("placeTabCounter(!yt);") && place.contains("placeProgressBar(!yt);");
@@ -236,7 +236,7 @@ public class Velo114FeaturesTest {
         String cfg = src("VeloConfig.java");
         assert cfg.contains("getBoolean(KEY_SHOW_BACK, false)") : "Back hidden by default";
         String set = src("VeloSettingsActivity.java");
-        assert set.contains("\"Hiện nút Quay lại trên thanh địa chỉ\"") && set.contains("VeloConfig.setShowBackButton(");
+        assert set.contains("\"Hiện nút Trang chủ trên thanh địa chỉ\"") && set.contains("VeloConfig.setShowBackButton(");
         String back = Velo113FeaturesTest.body(act, act.indexOf("public void onBackPressed()"));
         assert back.contains("plusMenu.dismiss()") && back.contains("tabStrip.close(-1)") : "Back closes the new layers";
         assert back.contains("cur.webView.goBack()") : "system Back still goes back in the page";

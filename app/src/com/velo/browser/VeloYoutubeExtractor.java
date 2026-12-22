@@ -1476,8 +1476,9 @@ public final class VeloYoutubeExtractor {
                     final AtomicLong progressBytes = new AtomicLong(0L);
                     downloadStreamAccelerated(videoUrl, referer, ua, cookie, tmp,
                             progressBytes, -1L, appCtx, notifId, fileName, status,
-                            "Đang tải video", incognito, MAX_PARALLEL_CONNECTIONS);
+                            "Đang tải video", incognito, MAX_PARALLEL_CONNECTIONS, new ProgressGate());
                     long finalBytes = tmp.length();
+                    VeloDownloadNotifier.notifyStage(appCtx, notifId, fileName, status, "Đang lưu vào máy", incognito);
                     // 1.2.6: the bytes decide the extension (an image / audio / webm link is not saved as .mp4)
                     final String savedName = VeloFileType.fixNameForFile(fileName, tmp);
                     String mime = VeloFileType.mimeOr(savedName, "video/mp4");
@@ -1495,9 +1496,17 @@ public final class VeloYoutubeExtractor {
                         }
                     });
                 } catch (DisguisedHlsException hls) {
+                    // the HLS download makes its own row and notification; it shows a toast, so main thread only
                     status.running = false;
-                    VeloHlsDownloader.startDownload(appCtx, videoUrl, referer, ua,
-                            incognito ? null : (cookie != null ? cookie : ""), title, incognito);
+                    storage.deleteDownloadItem(ts, fileName, incognito);
+                    VeloDownloadNotifier.cancelProgress(appCtx, notifId);
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            VeloHlsDownloader.startDownload(appCtx, videoUrl, referer, ua,
+                                    incognito ? null : (cookie != null ? cookie : ""), title, incognito);
+                        }
+                    });
                 } catch (IOException | RuntimeException e) {
                     VeloLog.w(TAG, "Direct accelerated download failed", e);
                     status.failed = true;
@@ -1566,18 +1575,19 @@ public final class VeloYoutubeExtractor {
         final File tmpVideo = new File(cacheDir, "yt_v_" + ts + ".mp4");
         final File tmpAudio = new File(cacheDir, "yt_a_" + ts + ".m4a");
         File tmpMuxed = new File(cacheDir, "yt_mux_" + ts + ".mp4");
+        final ProgressGate gate = new ProgressGate(); // one for picture and sound: half the notification updates
         try {
             final AtomicLong sharedProgress = new AtomicLong(0L);
             File readyFile;
             if (opt.audioOnly) {
                 downloadStreamAccelerated(opt.audioUrl, null, opt.clientUserAgent, null, tmpAudio,
                         sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
-                        "Đang tải âm thanh", incognito, 2);
+                        "Đang tải âm thanh", incognito, 2, gate);
                 readyFile = tmpAudio;
             } else if (!opt.needsMux()) {
                 downloadStreamAccelerated(opt.videoUrl, null, opt.clientUserAgent, null, tmpVideo,
                         sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
-                        "Đang tải YouTube", incognito, MAX_PARALLEL_CONNECTIONS);
+                        "Đang tải YouTube", incognito, MAX_PARALLEL_CONNECTIONS, gate);
                 readyFile = tmpVideo;
             } else {
                 // Download HD video (4 parallel sockets) AND M4A audio CONCURRENTLY!
@@ -1589,9 +1599,10 @@ public final class VeloYoutubeExtractor {
                             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
                             downloadStreamAccelerated(opt.audioUrl, null, opt.clientUserAgent, null, tmpAudio,
                                     sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
-                                    "Đang tải YouTube HD", incognito, 2);
+                                    "Đang tải YouTube HD", incognito, 2, gate);
                         } catch (Throwable t) {
                             audioErr.set(t);
+                            gate.stop(); // without sound the picture is not worth the rest of the data
                         }
                     }
                 });
@@ -1600,7 +1611,7 @@ public final class VeloYoutubeExtractor {
 
                 downloadStreamAccelerated(opt.videoUrl, null, opt.clientUserAgent, null, tmpVideo,
                         sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
-                        "Đang tải YouTube HD", incognito, MAX_PARALLEL_CONNECTIONS);
+                        "Đang tải YouTube HD", incognito, MAX_PARALLEL_CONNECTIONS, gate);
                 try {
                     audioThread.join();
                 } catch (InterruptedException ie) {
@@ -1610,14 +1621,13 @@ public final class VeloYoutubeExtractor {
                 if (audioErr.get() != null) {
                     throw new IOException("Audio stream failed", audioErr.get());
                 }
-                status.completedSegments = 97;
-                VeloDownloadNotifier.notifyProgress(appCtx, notifId, fileName, 97,
-                        status.downloadedBytes, opt.totalBytes, "Đang ghép hình & âm thanh HD", incognito);
+                VeloDownloadNotifier.notifyStage(appCtx, notifId, fileName, status, "Đang ghép hình và tiếng", incognito);
                 muxMp4VideoAndAudio(tmpVideo, tmpAudio, tmpMuxed);
                 readyFile = tmpMuxed;
             }
 
             long finalBytes = readyFile.length();
+            VeloDownloadNotifier.notifyStage(appCtx, notifId, fileName, status, "Đang lưu vào máy", incognito);
             // 1.2.6: an audio-only WebM/Opus stream is saved as .webm/.opus, not as .m4a
             final String savedName = VeloFileType.fixNameForFile(fileName, readyFile);
             String mime = VeloFileType.mimeOr(savedName, opt.audioOnly ? "audio/mp4" : "video/mp4");
@@ -1639,6 +1649,7 @@ public final class VeloYoutubeExtractor {
             });
         } catch (IOException | RuntimeException e) {
             VeloLog.w(TAG, "YouTube download/mux failed", e);
+            gate.stop(); // the other stream may still be running
             status.failed = true;
             status.running = false;
             VeloDownloadNotifier.notifyFailed(appCtx, notifId, fileName,
@@ -1659,7 +1670,23 @@ public final class VeloYoutubeExtractor {
         }
     }
 
-    private static final class ProgressGate {
+    /** Bytes received → 0..99 (100 is only said once the file is saved), -1 when the size is unknown. */
+    static int percentOf(long done, long total) {
+        return total > 0L ? (int) Math.min(99L, done * 100L / total) : -1;
+    }
+
+    static final class ProgressGate {
+        private boolean stopped;
+
+        /** Ends every stream that reports here; no progress is posted after this returns. */
+        synchronized void stop() {
+            stopped = true;
+        }
+
+        synchronized boolean isStopped() {
+            return stopped;
+        }
+
         long lastEmitMs = 0L;
         long speedWindowStartMs = System.currentTimeMillis();
         long speedWindowStartBytes = 0L;
@@ -1669,9 +1696,13 @@ public final class VeloYoutubeExtractor {
         synchronized void onBytesAdded(long overallCur, long overallTot, Context appCtx,
                                        int notifId, String fileName,
                                        VeloHlsDownloader.TaskStatus status,
-                                       String baseLabel, boolean incognito) {
+                                       String baseLabel, boolean incognito) throws IOException {
+            if (stopped) {
+                throw new IOException("Đã dừng tải");
+            }
             status.downloadedBytes = overallCur;
-            int pct = (overallTot > 0L) ? (int) Math.min(96L, (overallCur * 96L) / overallTot) : -1;
+            int pct = percentOf(overallCur, overallTot);
+            status.stage = pct < 0 ? "Đang tải" : "";
             if (pct >= 0) {
                 status.completedSegments = pct;
             }
@@ -1748,8 +1779,8 @@ public final class VeloYoutubeExtractor {
                                                   final VeloHlsDownloader.TaskStatus status,
                                                   final String phaseLabel,
                                                   final boolean incognito,
-                                                  final int maxThreads) throws IOException {
-        final ProgressGate gate = new ProgressGate();
+                                                  final int maxThreads,
+                                                  final ProgressGate gate) throws IOException {
         long initialWritten = 0L;
         long streamTotal = -1L;
 
@@ -1935,7 +1966,7 @@ public final class VeloYoutubeExtractor {
                             } catch (IOException chunkErr) {
                                 // Mobile networks drop sockets all the time; resume this slice from `pos`
                                 // instead of failing the whole multi-hundred-MB download.
-                                if (++failures > MAX_CHUNK_RETRIES || cancelled.get()) {
+                                if (++failures > MAX_CHUNK_RETRIES || cancelled.get() || gate.isStopped()) {
                                     throw chunkErr;
                                 }
                                 VeloLog.w(TAG, "Range chunk retry " + failures + " at " + pos, chunkErr);
@@ -2097,14 +2128,18 @@ public final class VeloYoutubeExtractor {
             if (mediaUri != null) {
                 try (InputStream in = new FileInputStream(srcFile);
                      OutputStream out = appCtx.getContentResolver().openOutputStream(mediaUri)) {
-                    if (out != null) {
-                        byte[] buf = new byte[16384];
-                        int r;
-                        while ((r = in.read(buf)) != -1) {
-                            out.write(buf, 0, r);
-                        }
-                        out.flush();
+                    if (out == null) {
+                        throw new IOException("Không mở được thư mục Download");
                     }
+                    byte[] buf = new byte[65536];
+                    int r;
+                    while ((r = in.read(buf)) != -1) {
+                        out.write(buf, 0, r);
+                    }
+                    out.flush();
+                } catch (IOException | RuntimeException e) {
+                    appCtx.getContentResolver().delete(mediaUri, null, null); // no half file left behind
+                    throw e;
                 }
                 ContentValues done = new ContentValues();
                 done.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(0));

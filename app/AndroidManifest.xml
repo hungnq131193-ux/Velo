@@ -224,6 +224,15 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
 
         <activity
+            android:name="com.velo.browser.VeloIncognitoDownloadsActivity"
+            android:theme="@style/VeloIncognitoTheme"
+            android:process=":incognito"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"/>
+
+        <activity
             android:name="com.velo.browser.VeloGoogleSyncActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"

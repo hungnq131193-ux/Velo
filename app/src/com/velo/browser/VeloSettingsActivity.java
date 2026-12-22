@@ -1034,7 +1034,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloConfig.setLeftHanded(a, checked);
                     }
                 });
-        backRow = toggle(gBars, "Hiện nút Quay lại trên thanh địa chỉ", "Giữ nút Quay lại hoặc ô địa chỉ để xem các trang đã qua. Tắt: dùng cử chỉ Quay lại của máy.",
+        backRow = toggle(gBars, "Hiện nút Trang chủ trên thanh địa chỉ", "Quay lại trang trước bằng cử chỉ hoặc phím Quay lại của máy. Giữ ô địa chỉ để xem các trang đã qua.",
                 VeloConfig.isShowBackButton(this), new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean checked) {
@@ -1458,7 +1458,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         gBars.setSummary(SettingsSpec.summary(3,
                 "Thanh " + BAR_SHORT[clamp(VeloConfig.getToolbarPositionIndex(this), 3)].toLowerCase(),
                 VeloConfig.isAutoHideBars(this) ? "Tự ẩn" : null,
-                VeloConfig.isShowBackButton(this) ? "Có nút Quay lại" : null));
+                VeloConfig.isShowBackButton(this) ? "Có nút Trang chủ" : null));
         gSearch.setSummary(SettingsSpec.summary(3,
                 VeloConfig.SEARCH_LABELS[clamp(VeloConfig.getSearchEngineIndex(this), VeloConfig.SEARCH_LABELS.length)],
                 "Dịch sang " + VeloTranslator.labelFor(VeloConfig.getTranslateTarget(this)).replace("Tiếng ", "tiếng "),
