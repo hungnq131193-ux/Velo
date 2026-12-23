@@ -221,3 +221,12 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - Một `ProgressGate` cho mỗi lượt tải (hình và tiếng dùng chung); `stop()` kết thúc mọi luồng còn lại.
 - Mã lượt tải bắt đầu từ đồng hồ nên không trùng giữa hai lần chạy hoặc hai tiến trình.
 - `VeloIncognitoDownloadsActivity` chạy trong `:incognito`, nơi giữ danh sách tải ẩn danh.
+
+## Cuộn trang trên máy yếu (1.3.6)
+
+- `MemoryGuard.normalLiveTabs`: số trang sống theo `MemoryInfo.totalMem` (2 / 3 / 4–6), không chỉ theo cỡ heap.
+- `BrowserTabSleep.checkMemorySoon` → `MemoryGuard.pressureLevel` → `relieveMemory`: thay các cảnh báo `RUNNING_*` mà Android 14+ không gửi nữa. Đọc ngoài luồng giao diện, chỉ đóng trang khi người dùng không cuộn.
+- `BarsAutoHider.hide()` không bao giờ đổi kích thước khung trang; chỉ `settle` làm việc đó khi trang đứng yên.
+- `VeloWebViewCompat.canDarken`: Android 13+, hoặc Android 10–12 có `ALGORITHMIC_DARKENING`. Còn lại (Android 7–9, giao diện sáng) dùng bộ lọc CSS.
+- Script video: `queueScan` / `collectVideos` chỉ đi qua phần mới thêm; quét cả trang ở lần đầu, khi có custom element, hoặc khi thêm hơn 80 nhánh.
+- Test: `Velo136Test`.

@@ -80,6 +80,11 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     public void onTrimMemory(int level) {
         super.onTrimMemory(level);
+        relieveMemory(level);
+    }
+
+    /** Gives memory back for a trim level: from Android, or from Velo's own check (BrowserTabSleep). */
+    void relieveMemory(int level) {
         int budget = memoryGuard.onTrim(level, tabSleep.normalMaxLiveWebViews(), android.os.SystemClock.uptimeMillis());
         int released = tabSleep.hibernateTabsDownTo(budget);
         int dropped = 0;
@@ -105,7 +110,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         } else if (level >= TRIM_MEMORY_UI_HIDDEN) {
             BrowserStorage.flushPendingAsync();
         }
-        VeloLog.i(TAG, "onTrimMemory " + level + ": budget " + budget + ", released " + released
+        VeloLog.i(TAG, "relieveMemory " + level + ": budget " + budget + ", released " + released
                 + " tabs, " + dropped + " thumbnails");
     }
 
@@ -682,9 +687,6 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             if (child instanceof WebView) {
                 WebView childWv = (WebView) child;
                 childWv.setVisibility(View.GONE);
-                if (childWv != cur.webView) {
-                    tabSleep.setPreRaster(childWv, false);
-                }
                 if (childWv != cur.webView && !VeloVideoBridge.shouldKeepWebViewAwake(this, childWv)) {
                     childWv.onPause();
                 }
@@ -709,7 +711,6 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
             wv.onResume();
             wv.setVisibility(View.VISIBLE);
-            tabSleep.setPreRaster(wv, true);
             boolean freshPopup = cur.popupFresh;
             cur.popupFresh = false;
             if (!freshPopup && TextUtils.isEmpty(wv.getUrl())) {
@@ -728,6 +729,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             tabMotion.playGleam();
         }
         tabSleep.hibernateExcessBackgroundTabs();
+        tabSleep.checkMemorySoon();
         bars.refreshToolbarForActiveTab();
     }
 

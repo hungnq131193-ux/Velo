@@ -449,7 +449,9 @@ final class BarsAutoHider {
         if (hidden || host.column() == null || !host.pageAllowsHiding()) {
             return;
         }
-        if (!stretch()) { // (not yet settled, e.g. scrolled right after loading: the one resize happens now)
+        if (!stretched) {
+            // 1.3.6: scrolled before the page box was sized (right after loading): the bars stay for this swipe.
+            // Resizing now would lay the page out again mid-scroll; settle does it once the page is still.
             return;
         }
         host.column().removeCallbacks(settle);

@@ -7,5 +7,7 @@ import java.util.Set;
 public interface WebSettingsBoundaryInterface {
     void setRequestedWithHeaderOriginAllowList(Set<String> allowedOriginRules);
 
+    void setAlgorithmicDarkeningAllowed(boolean allow);
+
     void setUserAgentMetadataFromMap(Map<String, Object> uaMetadata);
 }

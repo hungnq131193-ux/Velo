@@ -14,6 +14,36 @@ public final class MemoryGuard {
 
     public static final long PRESSURE_HOLD_MS = 90_000L;
 
+    /**
+     * (1.3.6) Live pages (the one on screen included) by the phone's real memory. The app heap class alone gave
+     * 4-6 GB phones the same six pages as large ones. {@code totalMem} is what Android reports: a "4 GB" phone
+     * says about 3.6, "6 GB" about 5.6, "8 GB" about 7.4.
+     */
+    public static int normalLiveTabs(long totalMem, boolean lowRam, int heapClassMb) {
+        double gb = totalMem / (double) (1L << 30);
+        if (lowRam || gb < 4.5) {
+            return 2;
+        }
+        if (gb < 6.5) {
+            return 3;
+        }
+        return heapClassMb >= 256 ? 6 : 4;
+    }
+
+    /** Free memory is looked at after a page load / tab switch, at most this often. */
+    public static final long CHECK_MIN_MS = 5_000L;
+
+    /**
+     * (1.3.6) Android 14+ no longer sends the RUNNING_* warnings to an app on screen, so Velo reads the free
+     * memory itself and maps it to the same levels. 0: enough memory.
+     */
+    public static int pressureLevel(long availMem, long threshold, boolean lowMemory) {
+        if (lowMemory) {
+            return ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL;
+        }
+        return threshold > 0L && availMem < threshold + threshold / 2 ? ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW : 0;
+    }
+
     private int pressureBudget = Integer.MAX_VALUE;
     private long pressureUntilMs = 0L;
 

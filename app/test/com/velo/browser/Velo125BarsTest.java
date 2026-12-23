@@ -36,7 +36,8 @@ public class Velo125BarsTest {
     static void collapseKeepsPageSize() throws Exception {
         String h = read("app/src/com/velo/browser/BarsAutoHider.java");
         String hide = between(h, "    void hide() {", "    /** Shows the bars again");
-        assert hide.indexOf("stretch()") < hide.indexOf("VeloMotion.animate(") : "box at full size before bars move";
+        assert hide.indexOf("if (!stretched) {") > 0 && hide.indexOf("if (!stretched) {") < hide.indexOf("VeloMotion.animate(")
+                && !hide.contains("stretch()") : "1.3.6: not sized yet = the bars stay; no resize in the middle of a swipe";
         assert !hide.contains("setLayoutParams") && !hide.contains("setFixedHeight") : "hide is translation only";
         String show = between(h, "    void show(boolean animate) {", "    /** Layout changes");
         String animated = show.substring(show.indexOf("Interpolator curve"));

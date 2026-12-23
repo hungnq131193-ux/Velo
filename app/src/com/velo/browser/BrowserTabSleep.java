@@ -17,40 +17,66 @@ final class BrowserTabSleep {
         this.ui = ui;
     }
 
-    private static final int MAX_LIVE_WEBVIEWS_DEFAULT = 4;
-    /** Phones with a large app heap keep more background tabs alive (fewer reloads on tab switch). */
+    private int normalMax = 0;
+
+    /** Live pages this phone can hold comfortably (see MemoryGuard.normalLiveTabs). */
     int normalMaxLiveWebViews() {
-        try {
-            android.app.ActivityManager am = (android.app.ActivityManager) ui.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am != null && !am.isLowRamDevice() && am.getMemoryClass() >= 256) {
-                return 6;
+        if (normalMax == 0) {
+            try {
+                android.app.ActivityManager am = (android.app.ActivityManager) ui.getSystemService(Context.ACTIVITY_SERVICE);
+                android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                normalMax = MemoryGuard.normalLiveTabs(mi.totalMem, am.isLowRamDevice(), am.getMemoryClass());
+            } catch (RuntimeException e) {
+                VeloLog.w(TAG, "memory size read skipped", e);
+                normalMax = 3;
             }
-        } catch (RuntimeException e) {
-            VeloLog.w(TAG, "memory class read skipped", e);
         }
-        return MAX_LIVE_WEBVIEWS_DEFAULT;
+        return normalMax;
     }
 
-    private Boolean preRasterOk;
+    private long lastMemoryCheckMs = -MemoryGuard.CHECK_MIN_MS;
 
-    /**
-     * 1.3.0: the page on screen keeps tiles just outside the viewport drawn, so fast flings and tab swipes do
-     * not show blank areas. Only on phones with a large app heap and not while Android is short of memory;
-     * background tabs always drop it.
-     */
-    void setPreRaster(WebView wv, boolean on) {
-        if (wv == null || Build.VERSION.SDK_INT < 23) {
+    /** (1.3.6) Reads the free memory off the UI thread; when short, background pages go as after onTrimMemory. */
+    void checkMemorySoon() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastMemoryCheckMs < MemoryGuard.CHECK_MIN_MS) {
             return;
         }
-        if (preRasterOk == null) {
-            preRasterOk = normalMaxLiveWebViews() > MAX_LIVE_WEBVIEWS_DEFAULT;
-        }
-        boolean want = on && preRasterOk && maxLiveWebViews() >= normalMaxLiveWebViews();
-        try {
-            wv.getSettings().setOffscreenPreRaster(want);
-        } catch (RuntimeException e) {
-            VeloLog.w(TAG, "pre-raster skipped", e);
-        }
+        lastMemoryCheckMs = now;
+        VeloExecutors.io(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    android.app.ActivityManager am = (android.app.ActivityManager) ui.getSystemService(Context.ACTIVITY_SERVICE);
+                    android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+                    am.getMemoryInfo(mi);
+                    int level = MemoryGuard.pressureLevel(mi.availMem, mi.threshold, mi.lowMemory);
+                    if (level != 0) {
+                        relieveWhenStill(level);
+                    }
+                } catch (RuntimeException e) {
+                    VeloLog.w(TAG, "free memory read skipped", e);
+                }
+            }
+        });
+    }
+
+    /** Taking a page down costs tens of milliseconds on the UI thread: never while the user scrolls. */
+    private void relieveWhenStill(final int level) {
+        idleHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (ui.isFinishing() || ui.isDestroyed()) {
+                    return;
+                }
+                if (ui.scrollIsFromUser() || (ui.tabCarousel != null && ui.tabCarousel.isBusy())) {
+                    idleHandler.postDelayed(this, 500L);
+                    return;
+                }
+                ui.relieveMemory(level);
+            }
+        });
     }
 
     /** Live-WebView limit now: lower for a while after Android reported memory pressure. */

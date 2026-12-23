@@ -976,7 +976,9 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         VeloConfig.setPageTint(a, checked);
                     }
                 });
-        toggle(gLook, "Làm tối trang web", "Tự làm tối cả trang không có giao diện tối. Tắt để trang giữ màu gốc.",
+        toggle(gLook, "Làm tối trang web", "Tự làm tối cả trang không có giao diện tối. Tắt để trang giữ màu gốc."
+                        + (VeloWebViewCompat.canDarken() && VeloTheme.isDark(this, incognito) ? ""
+                        : " Trên máy này, trang nặng có thể cuộn chậm hơn khi bật."),
                 VeloConfig.isWebDarkForced(this), new CompoundButton.OnCheckedChangeListener() {
                     @Override
                     public void onCheckedChanged(CompoundButton b, boolean checked) {

@@ -36,6 +36,8 @@ public final class VeloWebViewCompat {
     static final String FEATURE_PROXY = "PROXY_OVERRIDE";
     static final String FEATURE_PROXY_REVERSE = "PROXY_OVERRIDE_REVERSE_BYPASS";
 
+    static final String FEATURE_DARKENING = "ALGORITHMIC_DARKENING";
+
     private static volatile boolean initDone;
     private static InvocationHandler factory;
     private static InvocationHandler converter;
@@ -101,6 +103,31 @@ public final class VeloWebViewCompat {
     public static boolean isSupported(String feature) {
         init();
         return features.contains(feature);
+    }
+
+    /** (1.3.6) The engine can darken pages itself: Android 13+, or Android 10-12 with a WebView that offers it. */
+    static boolean canDarken() {
+        return canDarken(Build.VERSION.SDK_INT, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                && isSupported(FEATURE_DARKENING) && converter != null);
+    }
+
+    static boolean canDarken(int sdk, boolean glueOffersIt) {
+        return sdk >= 33 || (sdk >= 29 && glueOffersIt);
+    }
+
+    /** Android 10-12: the call WebSettings only has from Android 13 on. No-op where it is not offered. */
+    static void setAlgorithmicDarkeningAllowed(WebView wv, boolean allow) {
+        if (wv == null || !canDarken()) {
+            return;
+        }
+        try {
+            InvocationHandler s = (InvocationHandler) call(converter, WebkitToCompatConverterBoundaryInterface.class
+                    .getMethod("convertSettings", WebSettings.class), wv.getSettings());
+            call(s, WebSettingsBoundaryInterface.class.getMethod("setAlgorithmicDarkeningAllowed", boolean.class),
+                    Boolean.valueOf(allow));
+        } catch (Throwable t) {
+            VeloLog.w(TAG, "Page darkening failed", t instanceof Exception ? (Exception) t : new Exception(t));
+        }
     }
 
     /** UA-CH metadata matching a reduced mobile browser UA with the given major version. */

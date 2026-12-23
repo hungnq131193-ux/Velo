@@ -427,6 +427,7 @@ final class BrowserPageClient extends WebViewClient {
             ui.barColors.probePageTint(tab, view, 1200L, true);
         }
         ui.thumbs.scheduleThumbnailCapture(tab);
+        ui.tabSleep.checkMemorySoon();
         if (tab == ui.activeTab()) {
             VeloMotion.progressTo(ui.loadProgressBar, 100);
             if (ui.swipeRefreshLayout != null) {

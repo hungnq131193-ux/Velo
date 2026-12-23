@@ -139,10 +139,12 @@ final class BrowserPageScripts {
             return;
         }
         boolean appDark = VeloTheme.isDark(ui, ui.isIncognitoMode());
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        boolean allowDark = appDark && webDarkFor(url)
+                && !"accounts.google.com".equals(UrlClassifier.extractHost(url));
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            VeloWebViewCompat.setAlgorithmicDarkeningAllowed(wv, allowDark);
+        } else {
             try {
-                boolean allowDark = appDark && webDarkFor(url)
-                        && !"accounts.google.com".equals(UrlClassifier.extractHost(url));
                 wv.getSettings().setAlgorithmicDarkeningAllowed(allowDark);
             } catch (RuntimeException e) {
                 VeloLog.w(TAG, "Algorithmic darkening unavailable", e);
@@ -150,13 +152,16 @@ final class BrowserPageScripts {
         }
     }
 
-    /** Native darkening only works on Android 13+ while the app is dark; otherwise use a CSS filter. */
+    /**
+     * The engine darkens pages itself while the app is dark (Android 13+; 1.3.6: Android 10-12 too with a
+     * current WebView). Only the rest gets the CSS filter: it is redrawn on every frame of a scroll.
+     */
     private boolean needsCssDarkFallback(String url) {
         if (!webDarkFor(url)) {
             return false;
         }
         boolean appDark = VeloTheme.isDark(ui, ui.isIncognitoMode());
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !appDark;
+        return !appDark || !VeloWebViewCompat.canDarken();
     }
 
     static String buildWebDarkCssJs(boolean on) {
