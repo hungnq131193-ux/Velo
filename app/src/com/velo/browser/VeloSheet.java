@@ -35,6 +35,7 @@ public final class VeloSheet {
     private boolean dismissing = false;
     private OnDismiss onDismiss;
     private final android.app.Activity host;
+    private BarWaves waves;
 
     public VeloSheet(Context ctx, boolean incognito) {
         this.incognito = incognito;
@@ -48,6 +49,9 @@ public final class VeloSheet {
         frame = new FrameLayout(ctx) {
             @Override
             public boolean onInterceptTouchEvent(MotionEvent ev) {
+                if (waves != null) {
+                    waves.wake();
+                }
                 return dragHelper.intercept(ev) || super.onInterceptTouchEvent(ev);
             }
 
@@ -65,10 +69,9 @@ public final class VeloSheet {
         card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
-        card.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, incognito),
-                24f, 1, VeloTheme.divider(ctx, incognito)));
+        VeloGlass.sheet(card, incognito);
         // top specular highlight: a 1 px glass edge, bright at the top and gone by the bottom (1.1.3)
-        if (VeloTheme.isDark(ctx, incognito)) {
+        if (!VeloGlass.on(ctx) && VeloTheme.isDark(ctx, incognito)) {
             card.setForeground(VeloActionLight.rim(ctx, 24f, true));
         }
         final int p = VeloTheme.dp(ctx, 18);
@@ -87,7 +90,7 @@ public final class VeloSheet {
             }
         });
         View handle = new View(ctx);
-        handle.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, incognito), 99f, 0, 0));
+        handle.setBackground(VeloTheme.panel(ctx, VeloTheme.divider(ctx, incognito), 99f, 0, 0));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         hlp.bottomMargin = VeloTheme.dp(ctx, 14);
@@ -125,6 +128,27 @@ public final class VeloSheet {
         return this;
     }
 
+    /** Liquid look: the sheet itself is flat like the toolbar; the picture lives and moves only inside its buttons. */
+    VeloSheet flowing() {
+        if (VeloGlass.on(getContext())) {
+            VeloGlass.Backdrop b = VeloGlass.liquidSheet(card, incognito)
+                    .plain(VeloTheme.surfaceElevated(getContext(), incognito));
+            b.setTone(0);
+            waves = new BarWaves(card, new VeloGlass.Backdrop[]{b}, new BarWaves.Stage() {
+                @Override
+                public boolean inFront() {
+                    return dialog.isShowing() && card.getWindowVisibility() == View.VISIBLE;
+                }
+
+                @Override
+                public boolean hold() {
+                    return card.getTranslationY() != 0f; // sliding in or out, or under the finger
+                }
+            });
+        }
+        return this;
+    }
+
     public VeloSheet title(String title, String subtitle) {
         Context ctx = getContext();
         TextView t = VeloTheme.text(ctx, title, 17f, VeloTheme.textPrimary(ctx, incognito), true);
@@ -148,7 +172,7 @@ public final class VeloSheet {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(VeloTheme.dp(ctx, 48));
         row.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10));
-        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), 12f, dark));
+        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), VeloGlass.pick(ctx, 17f, 12f), dark));
         if (icon != null) {
             android.widget.ImageView ic = new android.widget.ImageView(ctx);
             ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 20, VeloTheme.textPrimary(ctx, incognito)));
@@ -165,7 +189,10 @@ public final class VeloSheet {
                 dismissThen(action);
             }
         });
-        card.addView(row);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = VeloTheme.dp(ctx, VeloGlass.pick(ctx, 7f, 0f));
+        card.addView(row, rlp);
         return this;
     }
 
@@ -184,7 +211,7 @@ public final class VeloSheet {
             b.setMinHeight(VeloTheme.dp(ctx, 46));
             b.setBackground(primary
                     ? VeloTheme.ripple(ctx, VeloTheme.accent(ctx, incognito), 23f, dark)
-                    : VeloTheme.ripple(ctx, Color.TRANSPARENT, 23f, dark));
+                    : VeloTheme.ripple(ctx, VeloTheme.lit(ctx, VeloTheme.surfaceElevated(ctx, incognito)), 23f, dark));
             b.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -194,7 +221,7 @@ public final class VeloSheet {
             VeloMotion.pressFeedback(b);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.topMargin = VeloTheme.dp(ctx, i == 0 ? 8 : 4);
+            lp.topMargin = VeloTheme.dp(ctx, VeloGlass.on(ctx) || i == 0 ? 8 : 4);
             bar.addView(b, lp);
         }
         card.addView(bar);
@@ -224,6 +251,9 @@ public final class VeloSheet {
         });
         animateIn(card);
         pushBack(true);
+        if (waves != null) {
+            waves.wake();
+        }
     }
 
     /**

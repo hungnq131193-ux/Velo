@@ -36,8 +36,8 @@ final class SettingsFx {
         private final int[] from = new int[N];
         private final int[] to = new int[N];
         private final float[] hsv = new float[3];
-        private final int base;
         private final boolean dark;
+        private final boolean liquid;
         private float radius;
         private float focusY = -1f;
         private float focusFrom;
@@ -57,9 +57,9 @@ final class SettingsFx {
             }
         }
 
-        Aurora(Context ctx, int base, int hue, boolean dark) {
+        Aurora(Context ctx, int hue, boolean dark) {
             super(ctx);
-            this.base = base;
+            liquid = VeloGlass.on(ctx);
             this.dark = dark;
             for (int i = 0; i < N; i++) {
                 paints[i] = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -83,7 +83,7 @@ final class SettingsFx {
             if (radius <= 0f) {
                 return;
             }
-            int a = dark ? 0x66 : 0x3A;
+            int a = liquid ? (dark ? 0x40 : 0x2A) : dark ? 0x66 : 0x3A; // fainter on the picture, between the pieces of glass
             for (int i = 0; i < N; i++) {
                 int c = cur[i] & 0x00FFFFFF;
                 float r = radius * (i == 0 ? 1f : 0.82f);
@@ -213,7 +213,6 @@ final class SettingsFx {
 
         @Override
         protected void onDraw(Canvas c) {
-            c.drawColor(base);
             int w = getWidth();
             int h = getHeight();
             if (w == 0 || radius <= 0f) {

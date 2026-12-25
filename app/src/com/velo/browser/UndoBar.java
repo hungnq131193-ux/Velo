@@ -49,7 +49,7 @@ final class UndoBar {
         b.setPadding(dp(16), dp(4), dp(6), dp(4));
         b.setMinimumHeight(dp(48));
         b.setElevation(dp(8));
-        b.setBackground(VeloTheme.rounded(ctx, 0xF0303134, 14f, 0, 0));
+        b.setBackground(VeloTheme.panel(ctx, 0xF0303134, 14f, 0, 0));
         TextView msg = VeloTheme.text(ctx, message, 14f, 0xFFF1F3F4, false);
         b.addView(msg, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView act = VeloTheme.text(ctx, actionLabel, 14f, 0xFF8AB4F8, true);

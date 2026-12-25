@@ -230,3 +230,23 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - `VeloWebViewCompat.canDarken`: Android 13+, hoặc Android 10–12 có `ALGORITHMIC_DARKENING`. Còn lại (Android 7–9, giao diện sáng) dùng bộ lọc CSS.
 - Script video: `queueScan` / `collectVideos` chỉ đi qua phần mới thêm; quét cả trang ở lần đầu, khi có custom element, hoặc khi thêm hơn 80 nhánh.
 - Test: `Velo136Test`.
+
+## Đáy trang và thanh công cụ dưới (1.3.7)
+
+- Khung trang luôn kéo dài xuống dưới thanh công cụ dưới, không co lại theo nội dung trang: co lại thì thanh có lúc không tự ẩn.
+- `PageBottomFit` chạy trong trang: mục ở đáy (fixed, sticky, ô nhập dưới vùng cuộn) được nâng bằng CSS `translate` khi thanh hiện, hạ khi thanh ẩn; cuối vùng cuộn thêm khoảng đệm bằng chiều cao thanh.
+- `L.safe`: không nâng phần tử có lớp `fixed` / `absolute` bên trong lấy kích thước từ ngoài nó. `translate` biến phần tử thành khung chứa của các lớp đó; khung gốc cao 0 px làm cả trang co về 0 (trắng tinh).
+- Lúc khung đổi cỡ, trang tự nâng / hạ trong sự kiện `resize` (cùng khung hình) nên không nháy. Mục trang tự thêm sau được `MutationObserver` nhận ra.
+- `hideWanted`: vuốt xuống trước khi khung sẵn sàng thì thanh ẩn ngay khi khung xong. `pageArrived`: trang mới được chỉnh khung ngay.
+- Test: `Velo137Test`.
+
+## Kính lỏng (1.3.7)
+
+- Kính chỉ có ở kiểu Liquid (`VeloConfig.isLiquidLook`, mặc định tắt). `VeloGlass.on(ctx)` là công tắc duy nhất; `VeloGlass.pick` / `VeloTheme.lit` chọn kích thước, màu theo kiểu. Ở kiểu Mặc định `Backdrop` là màu phẳng, `Pane` là hình bo góc một màu, tranh không được nạp.
+- `VeloSheet.flowing()` (bảng ba chấm): bảng phẳng, tranh và sóng chỉ trong nút, có `BarWaves` riêng dừng khi bảng đóng.
+- `VeloGlass.room(view, …)` đặt tấm nền (`Backdrop`) sau một màn, bảng chọn hoặc thanh công cụ; `VeloGlass.pane(…)` là miếng kính. Miếng kính tự leo cây view để tìm nền và chỉ vẽ phần tranh nằm sau nó, bẻ cong ở viền (AGSL, Android 13+). Máy cũ hoặc canvas phần mềm: tranh phóng to, làm mờ.
+- `VeloTheme.panel` / `ripple` đổi màu bề mặt của theme (surface, elevated, omnibox, accent) thành kính; màu khác giữ nguyên. Lớp phủ trên video vẫn dùng `rounded`.
+- Trước mỗi khung hình nền chỉ vẽ lại miếng kính đã đổi chỗ, mỗi chỗ một lần. Kính không đọc nội dung trang web.
+- Thanh công cụ: `Backdrop.plain` tô phẳng thanh đúng màu thanh trạng thái, tranh chỉ hiện trong nút và ô địa chỉ; `BrowserBarColors.barTone` nhuộm tranh đó theo màu trang.
+- `BarWaves` làm tranh trong kính của thanh trôi và gợn sóng (`Backdrop.flow`, khoảng 30 hình/giây); nghỉ sau 20 giây không chạm, khi cuộn trang, khi Velo không ở trước hoặc khi tắt / giảm chuyển động.
+- Tranh nền: `scripts/brand/render_glass_art.py`. Test: `Velo137GlassTest` (độ tương phản chữ ≥ 4,5).

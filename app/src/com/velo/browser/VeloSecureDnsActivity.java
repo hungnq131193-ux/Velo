@@ -90,7 +90,7 @@ public class VeloSecureDnsActivity extends Activity {
     private View buildContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(VeloTheme.bg(this, false));
+        VeloGlass.room(root, false).meets(VeloTheme.bg(this, false));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -103,6 +103,7 @@ public class VeloSecureDnsActivity extends Activity {
         backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, VeloTheme.textPrimary(this, false)));
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
+        backBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, false)), 22f, VeloTheme.isDark(this, false)));
         backBtn.setContentDescription("Quay lại");
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -116,10 +117,7 @@ public class VeloSecureDnsActivity extends Activity {
         barTitle.setPadding(dp(8), 0, 0, 0);
         appBar.addView(barTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(appBar);
-
-        View div = new View(this);
-        div.setBackgroundColor(VeloTheme.divider(this, false));
-        root.addView(div, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        VeloTheme.hairline(root, false);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -142,7 +140,7 @@ public class VeloSecureDnsActivity extends Activity {
         mCol.addView(mSub);
         masterCard.addView(mCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        masterSwitch = new Switch(this);
+        masterSwitch = SettingsKit.cardSwitch(this, false);
         masterSwitch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             @Override
             public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
@@ -194,7 +192,7 @@ public class VeloSecureDnsActivity extends Activity {
         providerRow.setOrientation(LinearLayout.HORIZONTAL);
         providerRow.setGravity(Gravity.CENTER_VERTICAL);
         providerRow.setPadding(dp(12), dp(12), dp(12), dp(12));
-        providerRow.setBackground(VeloTheme.rounded(this, VeloTheme.omniboxBg(this, false), 10f, 0, 0));
+        providerRow.setBackground(VeloTheme.panel(this, VeloTheme.omniboxBg(this, false), 10f, 0, 0));
         LinearLayout.LayoutParams prlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         prlp.topMargin = dp(10);
@@ -257,7 +255,7 @@ public class VeloSecureDnsActivity extends Activity {
                 dark ? 0xFF041E49 : Color.WHITE, true);
         probeBtn.setGravity(Gravity.CENTER);
         probeBtn.setPadding(dp(14), dp(11), dp(14), dp(11));
-        probeBtn.setBackground(VeloTheme.rounded(this, VeloTheme.accent(this, false), 22f, 0, 0));
+        probeBtn.setBackground(VeloTheme.panel(this, VeloTheme.accent(this, false), 22f, 0, 0));
         LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pblp.topMargin = dp(12);
@@ -486,7 +484,7 @@ public class VeloSecureDnsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         int p = dp(16);
         card.setPadding(p, dp(14), p, dp(14));
-        card.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, false),
+        card.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, false),
                 14f, 1, VeloTheme.divider(this, false)));
         return card;
     }

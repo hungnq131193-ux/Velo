@@ -54,10 +54,10 @@ public final class OmniboxOverlay extends LinearLayout {
     private final LinearLayout topHeader;
     private final ImageView backBtn;
     private final LinearLayout pillBox;
-    private final View dividerLine;
     private final EditText inputField;
     private final ImageView clearOrMicBtn;
     private final LinearLayout suggestionsBox;
+    private final View dividerLine;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private volatile int querySeq = 0;
     private String activePageUrl = "";
@@ -72,7 +72,7 @@ public final class OmniboxOverlay extends LinearLayout {
         setTag("velo_omnibox_overlay");
         setClickable(true);
         setFocusable(true);
-        setBackgroundColor(VeloTheme.bg(ctx, incognito));
+        VeloGlass.room(this, incognito).meets(VeloTheme.toolbarBg(ctx, incognito));
 
         // Top 56dp input header
         topHeader = new LinearLayout(ctx);
@@ -81,7 +81,6 @@ public final class OmniboxOverlay extends LinearLayout {
         topHeader.setMinimumHeight(VeloTheme.dp(ctx, 56));
         topHeader.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 6),
                 VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 6));
-        topHeader.setBackgroundColor(VeloTheme.toolbarBg(ctx, incognito));
 
         backBtn = new ImageView(ctx);
         backBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.BACK, 21, VeloTheme.textPrimary(ctx, incognito)));
@@ -101,7 +100,7 @@ public final class OmniboxOverlay extends LinearLayout {
         pillBox.setGravity(Gravity.CENTER_VERTICAL);
         pillBox.setMinimumHeight(VeloTheme.dp(ctx, 42));
         pillBox.setPadding(VeloTheme.dp(ctx, 14), 0, VeloTheme.dp(ctx, 6), 0);
-        pillBox.setBackground(VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 21f, 0, 0));
+        pillBox.setBackground(VeloTheme.panel(ctx, VeloTheme.omniboxBg(ctx, incognito), 21f, 0, 0));
 
         inputField = new EditText(ctx);
         inputField.setTag("velo_omnibox_edit");
@@ -152,14 +151,16 @@ public final class OmniboxOverlay extends LinearLayout {
         topHeader.addView(pillBox, new LayoutParams(0, VeloTheme.dp(ctx, 42), 1f));
         addView(topHeader, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        dividerLine = new View(ctx);
-        dividerLine.setBackgroundColor(VeloTheme.divider(ctx, incognito));
-        addView(dividerLine, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        dividerLine = VeloTheme.hairline(this, incognito);
+        VeloTheme.header(topHeader, dividerLine, incognito);
 
         ScrollView scroll = new ScrollView(ctx);
         scroll.setFillViewport(true);
         suggestionsBox = new LinearLayout(ctx);
         suggestionsBox.setOrientation(VERTICAL);
+        if (VeloGlass.on(ctx)) {
+            suggestionsBox.setPadding(VeloTheme.dp(ctx, 10), 0, VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 14));
+        }
         scroll.addView(suggestionsBox, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addView(scroll, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -188,10 +189,9 @@ public final class OmniboxOverlay extends LinearLayout {
 
     public void applyTheme() {
         Context ctx = getContext();
-        setBackgroundColor(VeloTheme.bg(ctx, incognito));
-        topHeader.setBackgroundColor(VeloTheme.toolbarBg(ctx, incognito));
-        dividerLine.setBackgroundColor(VeloTheme.divider(ctx, incognito));
-        pillBox.setBackground(VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 21f, 0, 0));
+        VeloGlass.room(this, incognito).meets(VeloTheme.toolbarBg(ctx, incognito));
+        VeloTheme.header(topHeader, dividerLine, incognito);
+        pillBox.setBackground(VeloTheme.panel(ctx, VeloTheme.omniboxBg(ctx, incognito), 21f, 0, 0));
         applyPillLight(ctx);
         backBtn.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.BACK, 21, VeloTheme.textPrimary(ctx, incognito)));
         inputField.setTextColor(VeloTheme.textPrimary(ctx, incognito));
@@ -766,9 +766,7 @@ public final class OmniboxOverlay extends LinearLayout {
 
         if (shouldShowCurrentPageQuickRow(activePageUrl, typed)) {
             suggestionsBox.addView(buildCurrentPageQuickRow(ctx, dark));
-            View sep = new View(ctx);
-            sep.setBackgroundColor(VeloTheme.divider(ctx, incognito));
-            suggestionsBox.addView(sep, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            VeloTheme.hairline(suggestionsBox, incognito);
         }
 
         if (!typed.isEmpty() && !typed.equals(activePageUrl)) {
@@ -800,7 +798,10 @@ public final class OmniboxOverlay extends LinearLayout {
         row.setMinimumHeight(VeloTheme.dp(ctx, 58));
         row.setPadding(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 8),
                 VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 8));
-        row.setBackgroundColor(VeloTheme.surface(ctx, incognito));
+        row.setBackground(VeloGlass.on(ctx)
+                ? VeloTheme.panel(ctx, VeloTheme.accentSoft(ctx, incognito), 20f, 0, 0)
+                : VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito), 0f, 0, 0));
+        row.setLayoutParams(rowLp(ctx));
 
         ImageView globe = new ImageView(ctx);
         globe.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.GLOBE, 20, VeloTheme.accent(ctx, incognito)));
@@ -879,13 +880,20 @@ public final class OmniboxOverlay extends LinearLayout {
         return row;
     }
 
+    /** Liquid look: every row is its own piece of glass. */
+    private static LayoutParams rowLp(Context ctx) {
+        LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = VeloTheme.dp(ctx, VeloGlass.pick(ctx, 7f, 0f));
+        return lp;
+    }
+
     private ImageView makePageActionIcon(Context ctx, boolean dark, String iconPath, String desc) {
         ImageView iv = new ImageView(ctx);
         iv.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 19, VeloTheme.textPrimary(ctx, incognito)));
         int p = VeloTheme.dp(ctx, 11);
         iv.setPadding(p, p, p, p);
         iv.setContentDescription(desc);
-        iv.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 21f, dark));
+        iv.setBackground(VeloTheme.ripple(ctx, VeloTheme.lit(ctx, VeloTheme.omniboxBg(ctx, incognito)), 21f, dark));
         return iv;
     }
 
@@ -896,7 +904,9 @@ public final class OmniboxOverlay extends LinearLayout {
         row.setMinimumHeight(VeloTheme.dp(ctx, 50));
         row.setPadding(VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 8),
                 VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 8));
-        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.bg(ctx, incognito), 0f, dark));
+        row.setBackground(VeloTheme.ripple(ctx, VeloGlass.pick(ctx, VeloTheme.surface(ctx, incognito), VeloTheme.bg(ctx, incognito)),
+                VeloGlass.pick(ctx, 18f, 0f), dark));
+        row.setLayoutParams(rowLp(ctx));
 
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.stroke(ctx, item.icon, 19, VeloTheme.textSecondary(ctx, incognito)));

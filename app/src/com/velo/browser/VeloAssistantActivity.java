@@ -504,9 +504,13 @@ public final class VeloAssistantActivity extends Activity {
         card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
-        int fill = dark ? 0xFF11131B : 0xFFFFFFFF;
-        aurora = new VeloAssistantFx.Aurora(this, fill, dark, 30f, VeloAssistantFx.PALETTE_ASSISTANT).squareBottom();
-        card.setBackground(aurora);
+        aurora = new VeloAssistantFx.Aurora(this, VeloGlass.pick(this, 0, dark ? 0xFF11131B : 0xFFFFFFFF), dark,
+                VeloGlass.pick(this, 26f, 30f), VeloAssistantFx.PALETTE_ASSISTANT).squareBottom();
+        if (VeloGlass.on(this)) {
+            VeloGlass.liquidSheet(card, false).over(aurora);
+        } else {
+            card.setBackground(aurora);
+        }
         if (Build.VERSION.SDK_INT >= 21) {
             card.setElevation(dp(16));
         }
@@ -523,7 +527,7 @@ public final class VeloAssistantActivity extends Activity {
 
         FrameLayout grip = new FrameLayout(this);
         View handle = new View(this);
-        handle.setBackground(VeloTheme.rounded(this, dark ? 0x33FFFFFF : 0x22000000, 99f, 0, 0));
+        handle.setBackground(VeloTheme.panel(this, dark ? 0x33FFFFFF : 0x22000000, 99f, 0, 0));
         grip.addView(handle, new FrameLayout.LayoutParams(dp(38), dp(4), Gravity.CENTER));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(120), dp(20));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -646,7 +650,7 @@ public final class VeloAssistantActivity extends Activity {
         ImageView b = new ImageView(this);
         b.setImageDrawable(VeloIcons.stroke(this, icon, 20, fg2()));
         b.setScaleType(ImageView.ScaleType.CENTER);
-        b.setBackground(VeloTheme.ripple(this, 0, 99f, dark));
+        b.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, false)), 99f, dark));
         b.setContentDescription(label);
         b.setOnClickListener(l);
         VeloMotion.pressFeedback(b);
@@ -713,7 +717,8 @@ public final class VeloAssistantActivity extends Activity {
             tip.setOrientation(LinearLayout.HORIZONTAL);
             tip.setGravity(Gravity.CENTER_VERTICAL);
             tip.setPadding(dp(12), dp(10), dp(12), dp(10));
-            tip.setBackground(VeloTheme.ripple(this, dark ? 0xFF1A2234 : 0xFFEAF0FF, 14f, dark));
+            tip.setBackground(VeloTheme.ripple(this, VeloGlass.pick(this, VeloTheme.accentSoft(this, false), dark ? 0xFF1A2234 : 0xFFEAF0FF),
+                    VeloGlass.pick(this, 18f, 14f), dark));
             ImageView tic = new ImageView(this);
             tic.setImageDrawable(VeloIcons.stroke(this, VeloIcons.SETTINGS, 18, VeloTheme.accent(this, false)));
             tip.addView(tic, new LinearLayout.LayoutParams(dp(18), dp(18)));
@@ -744,8 +749,11 @@ public final class VeloAssistantActivity extends Activity {
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(12), dp(11), dp(12), dp(12));
         int tint = VeloAssistantFx.PALETTE_ASSISTANT[i % 4];
-        int bg = dark ? blend(0xFF1A1D28, tint, 0.14f) : blend(0xFFF5F7FC, tint, 0.07f);
-        c.setBackground(VeloTheme.ripple(this, bg, 18f, dark));
+        int milk = VeloGlass.bodyTint(VeloGlass.mode(this, false));
+        c.setBackground(!VeloGlass.on(this)
+                ? VeloTheme.ripple(this, dark ? blend(0xFF1A1D28, tint, 0.14f) : blend(0xFFF5F7FC, tint, 0.07f), 18f, dark)
+                : VeloTheme.ripple(this, VeloGlass.pane(this, 20f, (blend(milk | 0xFF000000, tint, dark ? 0.24f : 0.12f)
+                & 0x00FFFFFF) | (milk & 0xFF000000)), 20f, dark));
         ImageView ic = new ImageView(this);
         ic.setImageDrawable(VeloIcons.stroke(this, icon, 18, dark ? blend(tint, 0xFFFFFFFF, 0.35f) : tint));
         c.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
@@ -768,7 +776,8 @@ public final class VeloAssistantActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(14), dp(12), dp(14), dp(12));
-        c.setBackground(VeloTheme.rounded(this, dark ? 0xFF1B1F31 : 0xFFF0F3FF, 18f, 1,
+        c.setBackground(VeloTheme.panel(this, VeloGlass.pick(this, VeloTheme.surface(this, false), dark ? 0xFF1B1F31 : 0xFFF0F3FF),
+                VeloGlass.pick(this, 20f, 18f), 1,
                 dark ? 0x337C8CFF : 0x223557E8));
         TextView t = VeloTheme.text(this, "Kết nối Gemini để trò chuyện", 14.5f, fg(), true);
         c.addView(t);
@@ -842,7 +851,7 @@ public final class VeloAssistantActivity extends Activity {
     private TextView promptChip(String label, final String prompt, final boolean fresh) {
         TextView c = VeloTheme.text(this, label, 13f, dark ? 0xFFC9D4FF : 0xFF2F49C9, true);
         c.setPadding(dp(13), dp(7), dp(13), dp(7));
-        c.setBackground(VeloTheme.ripple(this, dark ? 0xFF222842 : 0xFFE9EEFF, 99f, dark));
+        c.setBackground(VeloTheme.ripple(this, VeloGlass.pick(this, VeloTheme.accentSoft(this, false), dark ? 0xFF222842 : 0xFFE9EEFF), 99f, dark));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.rightMargin = dp(8);
@@ -870,7 +879,7 @@ public final class VeloAssistantActivity extends Activity {
         inputPill.setGravity(Gravity.CENTER_VERTICAL);
         inputPill.setMinimumHeight(dp(50));
         inputPill.setPadding(dp(16), dp(2), dp(5), dp(2));
-        inputPill.setBackground(VeloTheme.rounded(this, dark ? 0xFF1C1F2A : 0xFFF2F4F9, 25f, 1,
+        inputPill.setBackground(VeloTheme.panel(this, VeloGlass.pick(this, VeloTheme.omniboxBg(this, false), dark ? 0xFF1C1F2A : 0xFFF2F4F9), 25f, 1,
                 dark ? 0x22FFFFFF : 0x14000000));
         input = new EditText(this);
         input.setHint(page != null ? (page.youtubeUrl != null ? "Hỏi về video này…" : "Hỏi về trang này…") : "Hỏi Velo bất cứ điều gì…");
@@ -946,7 +955,7 @@ public final class VeloAssistantActivity extends Activity {
         listenHint.setPadding(dp(16), 0, dp(8), 0);
         listenHint.setMinHeight(dp(50));
         listenHint.setVisibility(View.GONE);
-        listenHint.setBackground(VeloTheme.rounded(this, dark ? 0xFF181B26 : 0xFFF4F6FB, 25f, 0, 0));
+        listenHint.setBackground(VeloTheme.panel(this, VeloGlass.pick(this, VeloTheme.omniboxBg(this, false), dark ? 0xFF181B26 : 0xFFF4F6FB), 25f, 0, 0));
         inputSlot.addView(listenHint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
 
@@ -1050,7 +1059,7 @@ public final class VeloAssistantActivity extends Activity {
             answerStyleChip.setTextColor(col);
             answerStyleChip.setCompoundDrawablesWithIntrinsicBounds(
                     VeloIcons.stroke(this, STYLE_ICONS[st % STYLE_ICONS.length], 13, col), null, null, null);
-            answerStyleChip.setBackground(VeloTheme.rounded(this,
+            answerStyleChip.setBackground(VeloTheme.panel(this,
                     VeloAssistantFx.withAlpha(accent, dark ? 0x28 : 0x16), 99f, 1,
                     VeloAssistantFx.withAlpha(accent, dark ? 0x55 : 0x38)));
             answerStyleChip.setAlpha(1f);
@@ -1080,7 +1089,7 @@ public final class VeloAssistantActivity extends Activity {
                     : (dark ? 0x14FFFFFF : 0x08000000);
             int stroke = sel ? (dark ? blend(accent, 0xFFFFFFFF, 0.25f) : accent)
                     : (dark ? 0x20FFFFFF : 0x14000000);
-            item.setBackground(VeloTheme.rounded(this, fill, 16f, 1, stroke));
+            item.setBackground(VeloTheme.panel(this, fill, 16f, 1, stroke));
 
             ImageView ic = new ImageView(this);
             int icCol = sel ? (dark ? blend(accent, 0xFFFFFFFF, 0.35f) : accent) : fg2();
@@ -2394,7 +2403,7 @@ public final class VeloAssistantActivity extends Activity {
         edit.setText(text0);
         edit.setTextSize(15f);
         edit.setTextColor(fg());
-        edit.setBackground(VeloTheme.rounded(this, dark ? 0x14FFFFFF : 0x0A000000, 12f, 0, 0));
+        edit.setBackground(VeloTheme.panel(this, dark ? 0x14FFFFFF : 0x0A000000, 12f, 0, 0));
         edit.setPadding(dp(12), dp(10), dp(12), dp(10));
         edit.setMinLines(2);
         edit.setMaxLines(6);
@@ -2558,7 +2567,7 @@ public final class VeloAssistantActivity extends Activity {
         edit.setText(text0);
         edit.setTextSize(15f);
         edit.setTextColor(fg());
-        edit.setBackground(VeloTheme.rounded(this, dark ? 0x14FFFFFF : 0x0A000000, 12f, 0, 0));
+        edit.setBackground(VeloTheme.panel(this, dark ? 0x14FFFFFF : 0x0A000000, 12f, 0, 0));
         edit.setPadding(dp(12), dp(10), dp(12), dp(10));
         edit.setMinLines(2);
         edit.setMaxLines(6);
@@ -2675,11 +2684,15 @@ public final class VeloAssistantActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                dark ? new int[]{0xFF1B1D33, 0xFF12262B} : new int[]{0xFFF1EEFF, 0xFFE6F8F6});
-        bg.setCornerRadius(dp(18));
-        bg.setStroke(Math.max(1, dp(1)), dark ? 0x337C5CFF : 0x2A7C5CFF);
-        card.setBackground(bg);
+        if (VeloGlass.on(this)) {
+            card.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, false), 20f, 0, 0));
+        } else {
+            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    dark ? new int[]{0xFF1B1D33, 0xFF12262B} : new int[]{0xFFF1EEFF, 0xFFE6F8F6});
+            bg.setCornerRadius(dp(18));
+            bg.setStroke(Math.max(1, dp(1)), dark ? 0x337C5CFF : 0x2A7C5CFF);
+            card.setBackground(bg);
+        }
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);

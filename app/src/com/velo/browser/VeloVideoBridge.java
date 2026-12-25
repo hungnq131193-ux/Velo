@@ -846,7 +846,7 @@ public final class VeloVideoBridge {
             int ph = VeloTheme.dp(act, 18);
             int pv = VeloTheme.dp(act, 10);
             tv.setPadding(ph, pv, ph, pv);
-            tv.setBackground(VeloTheme.rounded(act, 0xE3141517, 16f, 1, 0x38FFFFFF));
+            tv.setBackground(VeloTheme.panel(act, 0xE3141517, 16f, 1, 0x38FFFFFF));
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1379,13 +1379,12 @@ public final class VeloVideoBridge {
 
         LinearLayout sheet = new LinearLayout(act);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(VeloTheme.rounded(act, VeloTheme.surfaceElevated(act, incognito),
-                24f, 1, VeloTheme.divider(act, incognito)));
+        VeloGlass.sheet(sheet, incognito);
         int pad = VeloTheme.dp(act, 18);
         sheet.setPadding(pad, VeloTheme.dp(act, 12), pad, VeloTheme.dp(act, 20));
 
         View handle = new View(act);
-        handle.setBackground(VeloTheme.rounded(act, VeloTheme.divider(act, incognito), 99f, 0, 0));
+        handle.setBackground(VeloTheme.panel(act, VeloTheme.divider(act, incognito), 99f, 0, 0));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(VeloTheme.dp(act, 36), VeloTheme.dp(act, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         hlp.bottomMargin = VeloTheme.dp(act, 14);

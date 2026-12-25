@@ -154,7 +154,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     CapsuleBar.Ring pillRing;
     /** [count | +] split button. */
     LinearLayout tabSplitBtn;
-    android.graphics.drawable.GradientDrawable tabSplitShape;
+    VeloGlass.Pane tabSplitShape;
     View tabSplitDivider;
     ImageView newTabBtn;
     CapsuleBar.Island readingIsland;
@@ -253,6 +253,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     }
 
     private int createdThemeMode = 0;
+    private boolean createdLiquid = false;
     /** Whether the bars were built with action light on ("Hiệu ứng ánh sáng động" / motion level). */
     boolean appliedPhoton = false;
 
@@ -282,6 +283,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         createdThemeMode = VeloConfig.getThemeMode(this);
+        createdLiquid = VeloConfig.isLiquidLook(this);
+        VeloGlass.setOn(createdLiquid);
         lastUiNightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         VeloTheme.setThemeMode(VeloConfig.getThemeMode(this));
@@ -444,7 +447,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     // ------------------------------------------------------------------ page colour on the bars (PageTintController)
 
     PageTintController pageTint;
-    android.graphics.drawable.GradientDrawable omniboxPillShape;
+    VeloGlass.Pane omniboxPillShape;
 
     /** True while the single bar (1.3.0 layout) is on screen: the menu button gets its accent disc. */
     boolean mergedBarLayout;
@@ -794,6 +797,29 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 public void onBarsHidden(boolean hidden) {
                     island.setReadingIslandShown(hidden);
                 }
+
+                @Override
+                public void liftPageBottom(boolean lift, long ms) {
+                    BrowserTab cur = activeTab();
+                    if (cur != null && cur.webView != null) {
+                        cur.webView.evaluateJavascript(PageBottomFit.liftJs(lift, ms), null);
+                    }
+                }
+
+                @Override
+                public void fitPageBottom(int stripPx, int fullPx, int widePx, final Runnable done) {
+                    BrowserTab cur = activeTab();
+                    if (cur == null || cur.webView == null) {
+                        return;
+                    }
+                    cur.webView.evaluateJavascript(PageBottomFit.js(stripPx, fullPx, widePx), done == null ? null
+                            : new ValueCallback<String>() {
+                                @Override
+                                public void onReceiveValue(String result) {
+                                    done.run();
+                                }
+                            });
+                }
             });
         }
         return barsHider;
@@ -1123,6 +1149,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
         if (ev != null && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
             lastTouchDownMs = android.os.SystemClock.uptimeMillis();
+            wakeWaves();
             if (!pipResumeTasks.isEmpty()) {
                 pip.cancelKeepPlayingAfterPip();
             }
@@ -1144,6 +1171,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             return true;
         }
         return super.dispatchTouchEvent(ev);
+    }
+
+    private void wakeWaves() {
+        if (barColors != null && barColors.waves != null) {
+            barColors.waves.wake();
+        }
     }
 
     private static boolean isTouchOnView(View v, MotionEvent ev) {
@@ -1555,6 +1588,9 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            wakeWaves();
+        }
         if (hasFocus && activeCustomVideoView != null && !pip.isInPipCompat()) {
             applyFullscreenVideoSystemBars(); // a dialog / the shade / PiP may have brought the bars back
         }
@@ -1951,7 +1987,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         }
     }
 
-    private long lastPageTouchMs = 0L;
+    long lastPageTouchMs = 0L;
 
     /**
      * 1.3.0: only the user's own scrolling (finger on the page, or its fling right after) moves the bars.
@@ -2649,7 +2685,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         if (VeloActionLight.enabled(this) != appliedPhoton && loadProgressBar != null) {
             barColors.applyThemeColorsToBars(); // action light switched in Settings: progress bar, NTP, switcher follow
         }
-        if (!isIncognitoMode() && VeloConfig.getThemeMode(this) != createdThemeMode
+        if (!isIncognitoMode()
+                && (VeloConfig.getThemeMode(this) != createdThemeMode || VeloConfig.isLiquidLook(this) != createdLiquid)
                 && activeCustomVideoView == null && !pip.isInPipCompat()) {
             // Theme changed in Settings: rebuild so pages get the new light/dark preference too.
             persistNormalTabs();

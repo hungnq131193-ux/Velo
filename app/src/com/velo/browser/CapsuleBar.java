@@ -16,7 +16,6 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.TextPaint;
 import android.text.TextUtils;
@@ -488,7 +487,8 @@ final class CapsuleBar {
         private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF waveRect = new RectF();
         private final RectF arcRect = new RectF();
-        private final GradientDrawable bg = new GradientDrawable();
+        /** A drop of glass floating over the page. */
+        private final VeloGlass.Pane bg;
         private String host = "";
         private String position = "";
         private String appliedDesc = "";
@@ -522,7 +522,7 @@ final class CapsuleBar {
             text.setTypeface(boldTypeface());
             dim.setTextSize(12f * density);
             dim.setFontFeatureSettings("tnum");
-            bg.setCornerRadius(15f * density);
+            bg = VeloGlass.pane(ctx, 99f, 0);
             setBackground(bg);
             setElevation(3f * density);
             setClickable(true);
@@ -553,7 +553,6 @@ final class CapsuleBar {
         @Override
         protected void onSizeChanged(int w, int h, int ow, int oh) {
             super.onSizeChanged(w, h, ow, oh);
-            bg.setCornerRadius(h / 2f);
             float in = 1f * density;
             float r = Math.max(1f, h / 2f - in);
             // starts at the top centre and runs clockwise round the pill
@@ -584,7 +583,8 @@ final class CapsuleBar {
             }
             this.fillColor = fillColor;
             this.textColor = textColor;
-            bg.setColor(fillColor);
+            bg.floating(PageTint.luminance(textColor) > 0.4 ? VeloGlass.DARK : VeloGlass.LIGHT).setTint(
+                    VeloGlass.pick(getContext(), (fillColor & 0x00FFFFFF) | 0x8C000000, fillColor));
             rimTrack.setColor(alpha(textColor, 0x22));
             text.setColor(textColor);
             dim.setColor(alpha(textColor, 0xA6));
@@ -905,12 +905,12 @@ final class CapsuleBar {
             boolean dark = VeloTheme.isDark(ctx, inc);
             int ink = VeloTheme.textPrimary(ctx, inc);
             int accent = VeloTheme.accent(ctx, inc);
-            setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, inc), 22f,
+            setBackground(VeloTheme.panel(ctx, VeloTheme.surfaceElevated(ctx, inc), 22f,
                     VeloTheme.dp(ctx, 1), VeloTheme.divider(ctx, inc)));
             titleView.setTextColor(VeloTheme.textSecondary(ctx, inc));
-            playBtn.setBackground(VeloTheme.rounded(ctx, accent, 20f, 0, 0));
+            playBtn.setBackground(VeloTheme.panel(ctx, accent, 20f, 0, 0));
             speedChip.setTextColor(accent);
-            speedChip.setBackground(VeloTheme.rounded(ctx, VeloTheme.accentSoft(ctx, inc), 99f, 0, 0));
+            speedChip.setBackground(VeloTheme.panel(ctx, VeloTheme.accentSoft(ctx, inc), 99f, 0, 0));
             if (getChildCount() > 1 && getChildAt(1) instanceof LinearLayout) {
                 LinearLayout row = (LinearLayout) getChildAt(1);
                 for (int i = 0; i < row.getChildCount(); i++) {

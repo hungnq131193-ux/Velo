@@ -292,8 +292,7 @@ final class BrowserBars {
         ui.tabSplitBtn.setTag("velo_tab_split");
         ui.tabSplitBtn.setOrientation(LinearLayout.HORIZONTAL);
         ui.tabSplitBtn.setGravity(Gravity.CENTER_VERTICAL);
-        ui.tabSplitShape = new android.graphics.drawable.GradientDrawable();
-        ui.tabSplitShape.setCornerRadius(ui.dp(20));
+        ui.tabSplitShape = VeloGlass.pane(ui, VeloGlass.pick(ui, 99f, 20f), 0).clear();
         ui.tabSplitBtn.setBackground(ui.tabSplitShape);
         ui.tabSplitBtn.addView(ui.tabCounterBtn, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
         ui.tabSplitDivider = new View(ui);

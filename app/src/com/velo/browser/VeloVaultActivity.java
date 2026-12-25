@@ -99,7 +99,7 @@ public final class VeloVaultActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(bg);
+        VeloGlass.room(root, false).meets(bg);
         appBar = new LinearLayout(this);
         appBar.setOrientation(LinearLayout.HORIZONTAL);
         appBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -190,7 +190,7 @@ public final class VeloVaultActivity extends Activity {
         int p = dp(11);
         iv.setPadding(p, p, p, p);
         iv.setContentDescription(desc);
-        iv.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark()));
+        iv.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, false)), 22f, dark()));
         iv.setOnClickListener(l);
         return iv;
     }
@@ -210,7 +210,7 @@ public final class VeloVaultActivity extends Activity {
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
         e.setTextColor(pri());
         e.setHintTextColor(sec());
-        e.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, false), 14f, 1, VeloTheme.divider(this, false)));
+        e.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, false), 14f, 1, VeloTheme.divider(this, false)));
         e.setPadding(dp(14), dp(12), dp(14), dp(12));
         if (password) {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -235,7 +235,7 @@ public final class VeloVaultActivity extends Activity {
         b.setGravity(Gravity.CENTER);
         b.setMinHeight(dp(48));
         b.setBackground(primary ? VeloTheme.ripple(this, VeloTheme.accent(this, false), 24f, dark())
-                : VeloTheme.ripple(this, Color.TRANSPARENT, 24f, dark()));
+                : VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, false)), 24f, dark()));
         b.setOnClickListener(l);
         VeloMotion.pressFeedback(b);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -365,7 +365,7 @@ public final class VeloVaultActivity extends Activity {
         c.setGravity(Gravity.CENTER);
         c.setTextIsSelectable(false);
         c.setPadding(dp(12), dp(18), dp(12), dp(18));
-        c.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, false), 16f, 1, VeloTheme.divider(this, false)));
+        c.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, false), 16f, 1, VeloTheme.divider(this, false)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(12);

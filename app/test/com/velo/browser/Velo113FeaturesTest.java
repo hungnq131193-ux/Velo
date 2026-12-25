@@ -231,12 +231,10 @@ public class Velo113FeaturesTest {
         String ntp = src("NewTabPageView.java");
         assert ntp.contains("spawnTargetedMeteor(") && ntp.contains("VeloWordmark.shimmer(wordmarkDrawable)");
         assert ntp.contains("new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true)") : "stealth aura";
-        String bd = src("VeloWarpBackdrop.java");
-        assert bd.contains("this.bgColor = stealth ? VeloTheme.INCOGNITO_BG") : "incognito keeps its UI-contract colour";
         String tabs = src("TabSwitcherView.java");
         assert !tabs.contains("removeAllViews()") && !tabs.contains("thumbnail.recycle()") && !tabs.contains("Bmp.recycle()") : "card reuse contract";
         assert tabs.contains("light.flash()") && tabs.contains("h.light.surge()");
-        assert src("VeloSheet.java").contains("VeloActionLight.rim(ctx, 24f, true)");
+        assert src("VeloSheet.java").contains("VeloGlass.sheet(card, incognito)") : "sheets stand on the picture (1.3.7)";
         String menu = src("SiteCardMenu.java");
         assert menu.contains("shields.confirm(st.shieldsOn)") && menu.contains("darkT.confirm(false)");
         assert !menu.contains("VeloConfig.set") && !menu.contains("ShieldsEngine.set") : "menu changes go through the host";

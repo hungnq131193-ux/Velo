@@ -562,7 +562,19 @@ public final class ShieldsEngine {
             0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3B
     };
 
+    /** 1.3.7: a refused page says so; an empty answer looked like a broken, all-white site. */
+    static final String BLOCKED_PAGE = "<!doctype html><html lang=\"vi\"><head><meta charset=\"utf-8\">"
+            + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            + "<meta name=\"color-scheme\" content=\"light dark\"><title>Đã chặn</title></head>"
+            + "<body style=\"font:16px/1.5 sans-serif;margin:20vh 24px 0;text-align:center\">"
+            + "<h2>Lá chắn đã chặn trang này</h2><p>Địa chỉ này nằm trong danh sách quảng cáo và theo dõi. "
+            + "Nếu bạn cần mở, hãy tắt Lá chắn cho trang này rồi tải lại.</p></body></html>";
+
     public static android.webkit.WebResourceResponse createBlockedResponse(WebResourceRequest req) {
+        if (req != null && req.isForMainFrame()) {
+            return new android.webkit.WebResourceResponse("text/html", "UTF-8",
+                    new java.io.ByteArrayInputStream(BLOCKED_PAGE.getBytes(StandardCharsets.UTF_8)));
+        }
         String path = "";
         String accept = "";
         if (req != null) {

@@ -341,7 +341,7 @@ final class VeloClearData {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
         go.setGravity(Gravity.CENTER);
-        go.setBackground(VeloTheme.rounded(act, 0xFFE5484D, 16f, 0, 0));
+        go.setBackground(VeloTheme.panel(act, 0xFFE5484D, 16f, 0, 0));
         go.setPadding(0, dp(act, 13), 0, dp(act, 13));
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -898,7 +898,7 @@ final class VeloClearData {
         TextView b = VeloTheme.text(ctx, label, 14.5f, danger ? 0xFFFFFFFF : acc, true);
         b.setGravity(Gravity.CENTER);
         b.setPadding(0, dp(ctx, 12), 0, dp(ctx, 12));
-        b.setBackground(VeloTheme.rounded(ctx, danger ? 0xFFE5484D : (acc & 0x00FFFFFF) | 0x1F000000, 14f, 0, 0));
+        b.setBackground(VeloTheme.panel(ctx, danger ? 0xFFE5484D : (acc & 0x00FFFFFF) | 0x1F000000, 14f, 0, 0));
         return b;
     }
 

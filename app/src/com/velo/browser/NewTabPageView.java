@@ -165,9 +165,9 @@ public final class NewTabPageView extends ScrollView {
         tileViews.clear();
         if (incognito && photon) {
             // Stealth violet aura: still the incognito background colour, only a quiet light on top.
-            backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true);
+            backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true).on(ctx);
             backdrop.setMidnight(playFx);
-            setBackground(backdrop);
+            VeloGlass.room(this, incognito).from(0f, VeloConfig.isBottomToolbar(ctx) ? 36f : 92f).over(backdrop);
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(null);
             }
@@ -176,10 +176,10 @@ public final class NewTabPageView extends ScrollView {
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(null);
             }
-            setBackgroundColor(VeloTheme.bg(ctx, incognito));
+            VeloGlass.room(this, true).from(0f, 92f);
         } else {
-            backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, dark);
-            setBackground(backdrop);
+            backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, dark).on(ctx);
+            VeloGlass.room(this, incognito).from(0f, VeloConfig.isBottomToolbar(ctx) ? 36f : 92f).over(backdrop);
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(backdrop.meteorLayer());
             }
@@ -334,7 +334,7 @@ public final class NewTabPageView extends ScrollView {
         LinearLayout gridWrap = new LinearLayout(ctx);
         gridWrap.setOrientation(LinearLayout.VERTICAL);
         gridWrap.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 14));
-        gridWrap.setBackground(VeloTheme.rounded(ctx, VeloTheme.surface(ctx, false), 24f, 0, 0));
+        gridWrap.setBackground(VeloTheme.panel(ctx, VeloTheme.surface(ctx, false), 24f, 0, 0));
         if (dark) {
             gridWrap.setForeground(VeloActionLight.rim(ctx, 24f, true));
         }
@@ -517,11 +517,11 @@ public final class NewTabPageView extends ScrollView {
         // progress: a thin bar in the site's colour
         LinearLayout bar = new LinearLayout(ctx);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackground(VeloTheme.rounded(ctx, dark ? 0x26FFFFFF : 0x1A000000, 3f, 0, 0));
+        bar.setBackground(VeloTheme.panel(ctx, dark ? 0x26FFFFFF : 0x1A000000, 3f, 0, 0));
         bar.setClipToOutline(true);
         float p = Math.max(0.03f, e.progress());
         View fill = new View(ctx);
-        fill.setBackground(VeloTheme.rounded(ctx, color, 3f, 0, 0));
+        fill.setBackground(VeloTheme.panel(ctx, color, 3f, 0, 0));
         bar.addView(fill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, p));
         bar.addView(new View(ctx), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - p));
         card.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, VeloTheme.dp(ctx, 4)));
@@ -567,7 +567,7 @@ public final class NewTabPageView extends ScrollView {
 
         TextView desc = VeloTheme.text(ctx,
                 "Tab ẩn danh chạy trên vùng dữ liệu tách biệt. Lịch sử, cookie và dữ liệu trang sẽ bị xóa sạch ngay khi bạn đóng tất cả tab ẩn danh.",
-                13.5f, VeloTheme.DARK_SECONDARY, false);
+                13.5f, VeloTheme.textSecondary(ctx, true), false);
         desc.setGravity(Gravity.CENTER);
         desc.setLineSpacing(VeloTheme.dp(ctx, 3), 1f);
         desc.setPadding(VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 10),

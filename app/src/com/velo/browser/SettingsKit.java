@@ -12,6 +12,9 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
@@ -46,7 +49,7 @@ final class SettingsKit {
 
     // ================================================================== rows
 
-    /** One setting. Knows its search text and draws its own top divider. */
+    /** One setting. Knows its search text; draws its own top divider, or lies on its own piece of glass. */
     static class Row extends LinearLayout {
         final String hay;
         boolean divider;
@@ -58,12 +61,14 @@ final class SettingsKit {
             this.hay = SettingsSpec.fold(hay);
             line.setColor(VeloTheme.divider(ctx, incognito));
             inset = dp(ctx, 16);
+            setBackground(VeloTheme.ripple(ctx, VeloTheme.lit(ctx, VeloTheme.surface(ctx, incognito)),
+                    VeloGlass.pick(ctx, 20f, 0f), VeloTheme.isDark(ctx, incognito)));
         }
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
-            if (divider) {
+            if (divider && !VeloGlass.on(getContext())) {
                 canvas.drawRect(inset, 0, getWidth() - inset, Math.max(1, dp(getContext(), 0.6f)), line);
             }
         }
@@ -101,7 +106,6 @@ final class SettingsKit {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(ctx, 16), dp(ctx, 13), dp(ctx, 12), dp(ctx, 13));
-        row.setBackground(VeloTheme.ripple(ctx, 0, 0f, VeloTheme.isDark(ctx, incognito)));
         LinearLayout col = textColumn(ctx, incognito, t, s, null);
         col.setPadding(0, 0, dp(ctx, 10), 0);
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -124,14 +128,39 @@ final class SettingsKit {
         return row;
     }
 
+    /** A switch that keeps the system's colours in the default look. */
+    static Switch cardSwitch(Context ctx, boolean incognito) {
+        return VeloGlass.on(ctx) ? themedSwitch(ctx, incognito) : new Switch(ctx);
+    }
+
     static Switch themedSwitch(Context ctx, boolean incognito) {
         Switch sw = new Switch(ctx);
         boolean dark = VeloTheme.isDark(ctx, incognito);
         int acc = VeloTheme.accent(ctx, incognito);
-        int[][] st = {{android.R.attr.state_checked}, {}};
-        sw.setThumbTintList(new ColorStateList(st, new int[]{acc, dark ? 0xFFB9BDC7 : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(st,
-                new int[]{(acc & 0x00FFFFFF) | 0x66000000, dark ? 0xFF4A4D55 : 0xFFC9CDD6}));
+        if (!VeloGlass.on(ctx)) {
+            int[][] st = {{android.R.attr.state_checked}, {}};
+            sw.setThumbTintList(new ColorStateList(st, new int[]{acc, dark ? 0xFFB9BDC7 : 0xFFFFFFFF}));
+            sw.setTrackTintList(new ColorStateList(st,
+                    new int[]{(acc & 0x00FFFFFF) | 0x66000000, dark ? 0xFF4A4D55 : 0xFFC9CDD6}));
+            return sw;
+        }
+        // a glass tube that fills with colour, and a bright drop in it
+        StateListDrawable tube = new StateListDrawable();
+        tube.addState(new int[]{android.R.attr.state_checked}, VeloGlass.pane(ctx, 99f, (acc & 0x00FFFFFF) | 0xC2000000).clear()
+                .outline(dp(ctx, 1), dark ? 0 : acc));
+        tube.addState(new int[0], VeloGlass.pane(ctx, 99f, dark ? 0x26FFFFFF : 0x24324066).clear()
+                .outline(dp(ctx, 1), dark ? 0 : 0x55465070));
+        LayerDrawable track = new LayerDrawable(new Drawable[]{tube});
+        track.setLayerSize(0, dp(ctx, 50), dp(ctx, 30));
+        GradientDrawable drop = VeloTheme.gradient(0xFFFFFFFF, 0xFFE3E9F8, dp(ctx, 11));
+        LayerDrawable thumb = new LayerDrawable(new Drawable[]{drop});
+        thumb.setLayerSize(0, dp(ctx, 22), dp(ctx, 22));
+        thumb.setLayerInset(0, dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4));
+        sw.setThumbTintList(null);
+        sw.setTrackTintList(null);
+        sw.setTrackDrawable(track);
+        sw.setThumbDrawable(thumb);
+        sw.setSwitchMinWidth(dp(ctx, 50));
         return sw;
     }
 
@@ -155,7 +184,6 @@ final class SettingsKit {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(ctx, 16), dp(ctx, 12), dp(ctx, 12), dp(ctx, 12));
-        row.setBackground(VeloTheme.ripple(ctx, 0, 0f, VeloTheme.isDark(ctx, incognito)));
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 20, VeloTheme.textSecondary(ctx, incognito)));
         ic.setScaleType(ImageView.ScaleType.CENTER);
@@ -189,16 +217,20 @@ final class SettingsKit {
         Segmented(Context ctx, boolean incognito, String[] items, int sel, OnPick pick) {
             super(ctx);
             onPick = pick;
-            boolean dark = VeloTheme.isDark(ctx, incognito);
-            setBackground(VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 14f, 0, 0));
+            setBackground(VeloTheme.panel(ctx, VeloTheme.omniboxBg(ctx, incognito), VeloGlass.pick(ctx, 20f, 14f), 0, 0));
             int pad = dp(ctx, 3);
             setPadding(pad, pad, pad, pad);
             accentText = VeloTheme.accent(ctx, incognito);
             plainText = VeloTheme.textSecondary(ctx, incognito);
             pill = new View(ctx);
-            pill.setBackground(VeloTheme.rounded(ctx, dark ? VeloTheme.surfaceElevated(ctx, incognito) : 0xFFFFFFFF,
-                    11f, dark ? 1 : 0, dark ? 0x22FFFFFF : 0));
-            pill.setElevation(dark ? 0 : dp(ctx, 1.5f));
+            if (VeloGlass.on(ctx)) {
+                pill.setBackground(VeloTheme.panel(ctx, VeloTheme.accentSoft(ctx, incognito), 17f, 0, 0));
+            } else {
+                boolean dark = VeloTheme.isDark(ctx, incognito);
+                pill.setBackground(VeloTheme.rounded(ctx, dark ? VeloTheme.surfaceElevated(ctx, incognito) : 0xFFFFFFFF,
+                        11f, dark ? 1 : 0, dark ? 0x22FFFFFF : 0));
+                pill.setElevation(dark ? 0 : dp(ctx, 1.5f));
+            }
             addView(pill, new LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
             labels = new LinearLayout(ctx);
             labels.setOrientation(LinearLayout.HORIZONTAL);
@@ -224,8 +256,7 @@ final class SettingsKit {
                 });
                 labels.addView(tv, new LinearLayout.LayoutParams(0, dp(ctx, 36), 1f));
             }
-            // Above the pill: the pill has an elevation shadow in light mode, which would otherwise
-            // draw it over the selected label (1.1.5 test2: selected text invisible in light theme).
+            // Above the pill: its elevation shadow in light mode would otherwise be drawn over the selected label.
             labels.setElevation(dp(ctx, 4));
             addView(labels, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             selected = Math.max(0, Math.min(items.length - 1, sel));
@@ -325,15 +356,15 @@ final class SettingsKit {
         void select(int idx) {
             selected = idx;
             Context ctx = getContext();
-            boolean dark = VeloTheme.isDark(ctx, incognito);
             int acc = VeloTheme.accent(ctx, incognito);
             for (int i = 0; i < chips.size(); i++) {
                 TextView tv = chips.get(i);
                 boolean on = i == idx;
                 tv.setTextColor(on ? acc : VeloTheme.textPrimary(ctx, incognito));
                 tv.setBackground(on
-                        ? VeloTheme.rounded(ctx, VeloTheme.accentSoft(ctx, incognito), 17f, dp(ctx, 1), acc)
-                        : VeloTheme.rounded(ctx, 0, 17f, dp(ctx, 1), dark ? 0x33FFFFFF : 0x22000000));
+                        ? VeloTheme.panel(ctx, VeloTheme.accentSoft(ctx, incognito), 17f, dp(ctx, 1), acc)
+                        : VeloGlass.on(ctx) ? VeloTheme.panel(ctx, VeloTheme.omniboxBg(ctx, incognito), 17f, 0, 0)
+                        : VeloTheme.rounded(ctx, 0, 17f, dp(ctx, 1), VeloTheme.isDark(ctx, incognito) ? 0x33FFFFFF : 0x22000000));
                 tv.setCompoundDrawablesWithIntrinsicBounds(on ? VeloIcons.stroke(ctx, VeloIcons.CHECK, 14, acc) : null,
                         null, null, null);
                 tv.setPadding(dp(ctx, on ? 10 : 14), 0, dp(ctx, 14), 0);
@@ -424,14 +455,14 @@ final class SettingsKit {
     }
 
     private static void paintTiles(LinearLayout box, Context ctx, boolean incognito, int sel) {
-        boolean dark = VeloTheme.isDark(ctx, incognito);
         int acc = VeloTheme.accent(ctx, incognito);
         for (int i = 0; i < box.getChildCount(); i++) {
             View tile = box.getChildAt(i);
             boolean on = i == sel;
             tile.setBackground(on
-                    ? VeloTheme.rounded(ctx, VeloTheme.accentSoft(ctx, incognito), 14f, dp(ctx, 1.5f), acc)
-                    : VeloTheme.rounded(ctx, VeloTheme.omniboxBg(ctx, incognito), 14f, dp(ctx, 1), dark ? 0x14FFFFFF : 0x0F000000));
+                    ? VeloTheme.panel(ctx, VeloTheme.accentSoft(ctx, incognito), VeloGlass.pick(ctx, 18f, 14f), dp(ctx, 1.5f), acc)
+                    : VeloTheme.panel(ctx, VeloTheme.omniboxBg(ctx, incognito), VeloGlass.pick(ctx, 18f, 14f), dp(ctx, 1),
+                    VeloTheme.isDark(ctx, incognito) ? 0x14FFFFFF : 0x0F000000));
             ImageView phone = (ImageView) ((ViewGroup) tile).getChildAt(0);
             ((BarLayoutPreview) phone.getDrawable()).setActive(on);
             ((TextView) ((ViewGroup) tile).getChildAt(1)).setTextColor(on ? acc : VeloTheme.textPrimary(ctx, incognito));
@@ -578,25 +609,33 @@ final class SettingsKit {
             boolean dark = VeloTheme.isDark(ctx, incognito);
             int surface = VeloTheme.surface(ctx, incognito);
             int tone = hueTone(hue, dark);
-            // Each group has its own hue: a faint wash from the top-left corner + the icon chip.
-            // Slightly see-through: the room's aurora glows through every card.
-            int glass = dark ? 0xC8000000 : 0xD6000000;
-            android.graphics.drawable.GradientDrawable bg = VeloTheme.gradient(
-                    (PageTint.blend(surface, hue, dark ? 0.12f : 0.07f) & 0x00FFFFFF) | glass,
-                    (surface & 0x00FFFFFF) | glass, dp(ctx, 22));
-            if (dark) {
-                bg.setStroke(1, 0x10FFFFFF);
-            }
-            setBackground(bg);
-            setClipToOutline(true);
-            if (VeloActionLight.enabled(ctx)) {
-                rim = new VeloActionLight.OrbitBorder(ctx, 22f, tone, dark, false);
-                setForeground(rim);
-            }
 
             header = new Header(ctx, this);
             header.setOrientation(VERTICAL);
-            header.setBackground(VeloTheme.ripple(ctx, 0, 22f, dark));
+            // Each group has its own hue: a little of it in the header's glass + the icon chip.
+            // Default look: a faint wash on the whole card, slightly see-through for the room's aurora.
+            View lit = header;
+            if (VeloGlass.on(ctx)) {
+                int milk = VeloGlass.bodyTint(VeloGlass.mode(ctx, incognito));
+                header.setBackground(VeloTheme.ripple(ctx, VeloGlass.pane(ctx, 24f, (PageTint.blend(milk | 0xFF000000,
+                        hue, dark ? 0.30f : 0.14f) & 0x00FFFFFF) | (milk & 0xFF000000)), 24f, dark));
+            } else {
+                lit = this;
+                int clear = dark ? 0xC8000000 : 0xD6000000;
+                GradientDrawable bg = VeloTheme.gradient(
+                        (PageTint.blend(surface, hue, dark ? 0.12f : 0.07f) & 0x00FFFFFF) | clear,
+                        (surface & 0x00FFFFFF) | clear, dp(ctx, 22));
+                if (dark) {
+                    bg.setStroke(1, 0x10FFFFFF);
+                }
+                setBackground(bg);
+                setClipToOutline(true);
+                header.setBackground(VeloTheme.ripple(ctx, 0, 22f, dark));
+            }
+            if (VeloActionLight.enabled(ctx)) {
+                rim = new VeloActionLight.OrbitBorder(ctx, VeloGlass.pick(ctx, 24f, 22f), tone, dark, false);
+                lit.setForeground(rim);
+            }
             header.setContentDescription(title);
             LinearLayout line = new LinearLayout(ctx);
             line.setOrientation(HORIZONTAL);
@@ -623,7 +662,7 @@ final class SettingsKit {
             header.addView(line);
             // Grip: the small handle that says "pull me".
             grip = new View(ctx);
-            grip.setBackground(VeloTheme.rounded(ctx, (VeloTheme.textSecondary(ctx, incognito) & 0x00FFFFFF) | 0x55000000,
+            grip.setBackground(VeloTheme.panel(ctx, (VeloTheme.textSecondary(ctx, incognito) & 0x00FFFFFF) | 0x55000000,
                     2f, 0, 0));
             LayoutParams glp = new LayoutParams(dp(ctx, 28), dp(ctx, 3.5f));
             glp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -635,7 +674,7 @@ final class SettingsKit {
             clip.setClipChildren(true);
             body = new LinearLayout(ctx);
             body.setOrientation(VERTICAL);
-            body.setPadding(0, 0, 0, dp(ctx, 6));
+            body.setPadding(0, 0, 0, dp(ctx, VeloGlass.pick(ctx, 8f, 6f)));
             clip.addView(body, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
             addView(clip, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -645,7 +684,9 @@ final class SettingsKit {
         void addRow(Row r) {
             r.divider = !rows.isEmpty();
             rows.add(r);
-            body.addView(r, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LayoutParams lp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(getContext(), VeloGlass.pick(getContext(), 8f, 0f));
+            body.addView(r, lp);
         }
 
         void setSummary(String s) {

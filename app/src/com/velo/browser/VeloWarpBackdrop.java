@@ -18,9 +18,6 @@ import android.graphics.drawable.Drawable;
  */
 final class VeloWarpBackdrop extends Drawable {
 
-    static final int DARK_BG = 0xFF07090F;
-    static final int LIGHT_BG = 0xFFF5F7FA;
-
     private static final int RAYS_PER_CORNER = 4;
     private static final float[] RAY_SPREAD_DEG = {-13f, -4.5f, 4.5f, 13f};
     private static final float[] RAY_ALPHA = {0.07f, 0.18f, 0.12f, 0.08f};
@@ -32,7 +29,6 @@ final class VeloWarpBackdrop extends Drawable {
     private final Paint auraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint rayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] rayLines = new float[4 * RAYS_PER_CORNER * 4];
-    private final int bgColor;
 
     private float focalX = -1f;
     private float focalY = -1f;
@@ -52,6 +48,14 @@ final class VeloWarpBackdrop extends Drawable {
     private float builtOx = 0f;
     private float builtOy = 0f;
 
+    /** Default look: the colour under the light; 0 = drawn over the liquid look's picture. */
+    private int ground;
+
+    VeloWarpBackdrop on(android.content.Context ctx) {
+        ground = VeloGlass.on(ctx) ? 0 : stealth ? VeloTheme.INCOGNITO_BG : dark ? 0xFF07090F : 0xFFF5F7FA;
+        return this;
+    }
+
     VeloWarpBackdrop(float density, boolean dark) {
         this(density, dark, false);
     }
@@ -60,7 +64,6 @@ final class VeloWarpBackdrop extends Drawable {
         this.density = density;
         this.dark = dark || stealth;
         this.stealth = stealth;
-        this.bgColor = stealth ? VeloTheme.INCOGNITO_BG : (dark ? DARK_BG : LIGHT_BG);
         rayPaint.setStyle(Paint.Style.STROKE);
         rayPaint.setStrokeWidth(Math.max(1f, density));
         rayPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -173,8 +176,10 @@ final class VeloWarpBackdrop extends Drawable {
 
     @Override
     public void draw(Canvas canvas) {
+        if (ground != 0) {
+            canvas.drawColor(ground);
+        }
         Rect b = getBounds();
-        canvas.drawColor(bgColor);
         if (focalX < 0 || auraPaint.getShader() == null) {
             return;
         }

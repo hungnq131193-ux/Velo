@@ -219,7 +219,7 @@ public class VeloDownloadsActivity extends Activity {
         boolean dark = VeloTheme.isDark(this, incognito);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(VeloTheme.bg(this, incognito));
+        VeloGlass.room(root, incognito).meets(VeloTheme.bg(this, incognito));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -233,7 +233,7 @@ public class VeloDownloadsActivity extends Activity {
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
         backBtn.setContentDescription("Quay lại");
-        backBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 22f, dark));
+        backBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 22f, dark));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -251,7 +251,7 @@ public class VeloDownloadsActivity extends Activity {
 
         clearAllBtn = VeloTheme.text(this, "Xóa DS", 13f, VeloTheme.textSecondary(this, incognito), true);
         clearAllBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
-        clearAllBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 16f, dark));
+        clearAllBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 16f, dark));
         clearAllBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -262,7 +262,7 @@ public class VeloDownloadsActivity extends Activity {
 
         TextView folderBtn = VeloTheme.text(this, "Thư mục", 13.5f, VeloTheme.accent(this, incognito), true);
         folderBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
-        folderBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 16f, dark));
+        folderBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 16f, dark));
         folderBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -271,10 +271,7 @@ public class VeloDownloadsActivity extends Activity {
         });
         appBar.addView(folderBtn);
         root.addView(appBar);
-
-        View divider = new View(this);
-        divider.setBackgroundColor(VeloTheme.divider(this, incognito));
-        root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        VeloTheme.hairline(root, incognito);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -289,7 +286,7 @@ public class VeloDownloadsActivity extends Activity {
                     "Danh sách tải xuống trong phiên ẩn danh sẽ tự xóa khỏi lịch sử ứng dụng khi đóng ẩn danh.",
                     12f, VeloTheme.textSecondary(this, true), false);
             incNote.setPadding(dp(12), dp(10), dp(12), dp(10));
-            incNote.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, true),
+            incNote.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, true),
                     12f, 1, VeloTheme.divider(this, true)));
             LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -399,7 +396,7 @@ public class VeloDownloadsActivity extends Activity {
         int p = dp(9);
         delBtn.setPadding(p, p, p, p);
         delBtn.setContentDescription("Xóa khỏi danh sách");
-        delBtn.setBackground(VeloTheme.ripple(this, Color.TRANSPARENT, 18f, dark));
+        delBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 18f, dark));
         delBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

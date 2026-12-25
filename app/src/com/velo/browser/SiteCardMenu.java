@@ -288,7 +288,7 @@ public final class SiteCardMenu {
     // ------------------------------------------------------------------ sheet
 
     public static VeloSheet show(Context ctx, final State st, final Host host) {
-        final VeloSheet sheet = new VeloSheet(ctx, st.incognito);
+        final VeloSheet sheet = new VeloSheet(ctx, st.incognito).flowing();
         new Builder(ctx, sheet, st, host).build();
         sheet.show();
         return sheet;
@@ -316,7 +316,7 @@ public final class SiteCardMenu {
             this.textSec = VeloTheme.textSecondary(ctx, st.incognito);
             this.accent = VeloTheme.accent(ctx, st.incognito);
             this.accentSoft = VeloTheme.accentSoft(ctx, st.incognito);
-            this.tileBg = dark ? 0x1AFFFFFF : 0x0D17191F;
+            this.tileBg = VeloGlass.pick(ctx, VeloTheme.omniboxBg(ctx, st.incognito), dark ? 0x1AFFFFFF : 0x0D17191F);
         }
 
         int dp(float v) {
@@ -387,7 +387,7 @@ public final class SiteCardMenu {
             info.setPadding(dp(2), dp(4), dp(6), dp(4));
 
             FrameLayout mono = new FrameLayout(ctx);
-            mono.setBackground(VeloTheme.rounded(ctx, tint, 13f, 0, 0));
+            mono.setBackground(VeloTheme.panel(ctx, tint, 13f, 0, 0));
             TextView letter = VeloTheme.text(ctx, st.onWebPage ? monogram(hostName) : "V", 18f,
                     PageTint.foregroundFor(tint), true);
             letter.setGravity(Gravity.CENTER);
@@ -550,10 +550,14 @@ public final class SiteCardMenu {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(6), dp(6), dp(6));
-            GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                    new int[]{accentSoft, cardBg()});
-            bg.setCornerRadius(dp(14));
-            row.setBackground(bg);
+            if (VeloGlass.on(ctx)) {
+                row.setBackground(VeloTheme.panel(ctx, accentSoft, 22f, 0, 0));
+            } else {
+                GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                        new int[]{accentSoft, cardBg()});
+                bg.setCornerRadius(dp(14));
+                row.setBackground(bg);
+            }
             row.setMinimumHeight(dp(44));
             String icon = h.kind == HINT_MEDIA ? VeloIcons.VOLUME
                     : h.kind == HINT_TRANSLATE ? VeloIcons.TRANSLATE
@@ -570,7 +574,7 @@ public final class SiteCardMenu {
             TextView go = VeloTheme.text(ctx, h.action, 12.5f, dark ? 0xFF0D1330 : Color.WHITE, true);
             go.setGravity(Gravity.CENTER);
             go.setPadding(dp(14), 0, dp(14), 0);
-            go.setBackground(VeloTheme.rounded(ctx, accent, 999f, 0, 0));
+            go.setBackground(VeloTheme.panel(ctx, accent, 999f, 0, 0));
             row.addView(go, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
             row.setContentDescription(h.text + ". " + h.action);
             row.setOnClickListener(new View.OnClickListener() {
@@ -612,10 +616,6 @@ public final class SiteCardMenu {
                 row.setAlpha(0f);
                 row.animate().alpha(1f).setDuration(VeloMotion.SMALL_MS).start();
             }
-        }
-
-        int cardBg() {
-            return dark ? 0x12FFFFFF : 0x0A17191F;
         }
 
         // ---- quick row: five round buttons
@@ -662,7 +662,7 @@ public final class SiteCardMenu {
             ImageView iv = new ImageView(ctx);
             iv.setImageDrawable(VeloIcons.stroke(ctx, icon, 20, on ? accent : textPri));
             iv.setScaleType(ImageView.ScaleType.CENTER);
-            iv.setBackground(VeloTheme.rounded(ctx, on ? accentSoft : tileBg, 23f, 0, 0));
+            iv.setBackground(VeloTheme.panel(ctx, on ? accentSoft : tileBg, 23f, 0, 0));
             c.addView(iv, new LinearLayout.LayoutParams(dp(46), dp(46)));
             TextView tv = VeloTheme.text(ctx, label, 11f, on ? accent : textSec, false);
             tv.setSingleLine(true);
@@ -687,6 +687,11 @@ public final class SiteCardMenu {
             return weighted(c);
         }
 
+        /** Default look: the soft card behind the switches. */
+        int cardBg() {
+            return dark ? 0x12FFFFFF : 0x0A17191F;
+        }
+
         View weighted(View v) {
             v.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             return v;
@@ -697,8 +702,10 @@ public final class SiteCardMenu {
         View toggles() {
             LinearLayout box = new LinearLayout(ctx);
             box.setOrientation(LinearLayout.VERTICAL);
-            box.setPadding(dp(10), dp(10), dp(10), dp(6));
-            box.setBackground(VeloTheme.rounded(ctx, cardBg(), 20f, 0, 0));
+            if (!VeloGlass.on(ctx)) {
+                box.setPadding(dp(10), dp(10), dp(10), dp(6));
+                box.setBackground(VeloTheme.rounded(ctx, cardBg(), 20f, 0, 0));
+            }
 
             final Toggle shields = new Toggle(VeloIcons.SHIELD, "Chặn QC");
             final Toggle desktop = new Toggle(VeloIcons.MONITOR, "Bản PC");
@@ -769,7 +776,7 @@ public final class SiteCardMenu {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(4), dp(8), 0, dp(2));
+            row.setPadding(dp(4), dp(VeloGlass.pick(ctx, 12f, 8f)), 0, dp(2));
             TextView label = VeloTheme.text(ctx, "Cỡ chữ", 12.5f, textSec, false);
             row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             final TextView value = VeloTheme.text(ctx, st.textZoom + "%", 13.5f, st.textZoom == 100 ? textPri : accent, true);
@@ -1021,9 +1028,13 @@ public final class SiteCardMenu {
                 c.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 16f, dark));
 
                 FrameLayout tile = new FrameLayout(ctx);
-                int alpha = on ? (dark ? 0x55 : 0x40) : (dark ? 0x2E : 0x22);
-                tile.setBackground(VeloTheme.rounded(ctx, (color & 0x00FFFFFF) | (alpha << 24), 16f,
-                        key.equals(dragKey) ? dp(2) : 0, accent));
+                // in glass a pale (or deep) shade of the tool's colour, so that the icon stands out from the picture
+                boolean liquid = VeloGlass.on(ctx);
+                int shade = !liquid ? color : PageTint.blend(color, dark ? 0xFF070B1A : 0xFFFFFFFF,
+                        on ? (dark ? 0.45f : 0.55f) : (dark ? 0.72f : 0.80f));
+                int alpha = liquid ? (dark ? 0x80 : 0x94) : on ? (dark ? 0x55 : 0x40) : (dark ? 0x2E : 0x22);
+                tile.setBackground(VeloGlass.pane(ctx, VeloGlass.pick(ctx, 17f, 16f), (shade & 0x00FFFFFF) | (alpha << 24)).clear()
+                        .outline(key.equals(dragKey) ? dp(2) : 0, accent));
                 ImageView ic = new ImageView(ctx);
                 ic.setImageDrawable(VeloIcons.stroke(ctx, MenuTools.icon(key, st.incognito), 22, color, 1.8f));
                 tile.addView(ic, new FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER));
@@ -1038,7 +1049,7 @@ public final class SiteCardMenu {
                     TextView b = VeloTheme.text(ctx, badge, editing ? 12f : 10f, Color.WHITE, true);
                     b.setGravity(Gravity.CENTER);
                     b.setIncludeFontPadding(false);
-                    b.setBackground(VeloTheme.rounded(ctx, editing ? (isHidden ? 0xFF3FBF6F : 0xFF8A93A6) : color,
+                    b.setBackground(VeloTheme.panel(ctx, editing ? (isHidden ? 0xFF3FBF6F : 0xFF8A93A6) : color,
                             9f, dp(2), VeloTheme.surfaceElevated(ctx, st.incognito)));
                     FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(19), dp(19), Gravity.TOP | Gravity.END);
                     blp.topMargin = -dp(5);
@@ -1138,13 +1149,13 @@ public final class SiteCardMenu {
             row.addView(pillButton(VeloIcons.SHIELD, "Chặn quảng cáo", "Lá chắn", OverflowMenu.ACTION_SHIELDS), pillLp(1f, 0));
             row.addView(pillButton(VeloIcons.DNS, "DNS bảo mật", "DNS", OverflowMenu.ACTION_SECURE_DNS), pillLp(1f, 8));
             row.addView(pillButton(VeloIcons.SETTINGS, "Cài đặt", "Cài đặt", OverflowMenu.ACTION_SETTINGS), pillLp(1.2f, 8));
-            View divider = new View(ctx);
-            divider.setBackgroundColor(VeloTheme.divider(ctx, st.incognito));
+            if (VeloGlass.on(ctx)) {
+                return row;
+            }
             LinearLayout wrap = new LinearLayout(ctx);
             wrap.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
-            dl.topMargin = dp(10);
-            wrap.addView(divider, dl);
+            VeloTheme.hairline(wrap, st.incognito);
+            ((LinearLayout.LayoutParams) wrap.getChildAt(0).getLayoutParams()).topMargin = dp(10);
             wrap.addView(row);
             return wrap;
         }

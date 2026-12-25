@@ -305,7 +305,7 @@ final class IncognitoLock {
 
     private FrameLayout buildCover() {
         FrameLayout f = new FrameLayout(act);
-        f.setBackgroundColor(VeloTheme.INCOGNITO_BG);
+        VeloGlass.room(f, true).meets(VeloTheme.INCOGNITO_BG);
         f.setClickable(true); // nothing under it can be touched
         f.setFocusable(true);
         LinearLayout col = new LinearLayout(act);
@@ -315,9 +315,9 @@ final class IncognitoLock {
         col.setPadding(pad, 0, pad, 0);
 
         ImageView icon = new ImageView(act);
-        icon.setImageDrawable(VeloIcons.stroke(act, VeloIcons.INCOGNITO, 40, VeloTheme.DARK_ACCENT));
+        icon.setImageDrawable(VeloIcons.stroke(act, VeloIcons.INCOGNITO, 40, VeloTheme.accent(act, true)));
         icon.setScaleType(ImageView.ScaleType.CENTER);
-        icon.setBackground(VeloTheme.rounded(act, VeloTheme.INCOGNITO_ELEVATED, 999f, 0, 0));
+        icon.setBackground(VeloTheme.panel(act, VeloTheme.INCOGNITO_ELEVATED, 999f, 0, 0));
         col.addView(icon, new LinearLayout.LayoutParams(VeloTheme.dp(act, 84), VeloTheme.dp(act, 84)));
 
         TextView title = VeloTheme.text(act, "Tab ẩn danh đang khoá", 19f, VeloTheme.DARK_TEXT, true);
@@ -327,7 +327,7 @@ final class IncognitoLock {
         tl.topMargin = VeloTheme.dp(act, 20);
         col.addView(title, tl);
 
-        message = VeloTheme.text(act, "Xác minh để xem tab ẩn danh", 14f, VeloTheme.DARK_SECONDARY, false);
+        message = VeloTheme.text(act, "Xác minh để xem tab ẩn danh", 14f, VeloTheme.textSecondary(act, true), false);
         message.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -336,7 +336,7 @@ final class IncognitoLock {
 
         TextView unlock = VeloTheme.text(act, "Mở khoá", 15f, 0xFF0D1330, true);
         unlock.setGravity(Gravity.CENTER);
-        unlock.setBackground(VeloTheme.ripple(act, VeloTheme.DARK_ACCENT, 24f, true));
+        unlock.setBackground(VeloTheme.ripple(act, VeloTheme.accent(act, true), 24f, true));
         unlock.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -349,9 +349,9 @@ final class IncognitoLock {
         ul.topMargin = VeloTheme.dp(act, 28);
         col.addView(unlock, ul);
 
-        TextView back = VeloTheme.text(act, "Về tab thường", 14.5f, VeloTheme.DARK_ACCENT, true);
+        TextView back = VeloTheme.text(act, "Về tab thường", 14.5f, VeloTheme.accent(act, true), true);
         back.setGravity(Gravity.CENTER);
-        back.setBackground(VeloTheme.ripple(act, Color.TRANSPARENT, 24f, true));
+        back.setBackground(VeloTheme.ripple(act, VeloTheme.lit(act, VeloTheme.INCOGNITO_OMNIBOX), 24f, true));
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {

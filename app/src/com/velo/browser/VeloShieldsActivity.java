@@ -90,7 +90,7 @@ public class VeloShieldsActivity extends Activity {
     private View buildContent() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(VeloTheme.bg(this, false));
+        VeloGlass.room(root, false).meets(VeloTheme.bg(this, false));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -103,6 +103,7 @@ public class VeloShieldsActivity extends Activity {
         backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, VeloTheme.textPrimary(this, false)));
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
+        backBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, false)), 22f, VeloTheme.isDark(this, false)));
         backBtn.setContentDescription("Quay lại");
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -116,10 +117,7 @@ public class VeloShieldsActivity extends Activity {
         title.setPadding(dp(8), 0, 0, 0);
         appBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(appBar);
-
-        View divider = new View(this);
-        divider.setBackgroundColor(VeloTheme.divider(this, false));
-        root.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        VeloTheme.hairline(root, false);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -132,7 +130,7 @@ public class VeloShieldsActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(dp(18), dp(18), dp(18), dp(18));
-        hero.setBackground(VeloTheme.rounded(this, VeloTheme.accentSoft(this, false), 16f, 0, 0));
+        hero.setBackground(VeloTheme.panel(this, VeloTheme.accentSoft(this, false), 16f, 0, 0));
 
         TextView heroLbl = VeloTheme.text(this, "QUẢNG CÁO & TRÌNH THEO DÕI ĐÃ CHẶN", 11f,
                 VeloTheme.accent(this, false), true);
@@ -209,7 +207,11 @@ public class VeloShieldsActivity extends Activity {
                 }
             }
         });
-        body.addView(logCard);
+        if (VeloGlass.on(this)) {
+            body.addView(logCard, cardLayoutParams());
+        } else {
+            body.addView(logCard);
+        }
 
         LinearLayout modeCard = makeCardBox();
         modeCard.setOrientation(LinearLayout.HORIZONTAL);
@@ -436,7 +438,7 @@ public class VeloShieldsActivity extends Activity {
         col.addView(s);
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final Switch sw = new Switch(this);
+        final Switch sw = SettingsKit.cardSwitch(this, false);
         sw.setChecked(checked);
         sw.setOnCheckedChangeListener(listener);
         card.addView(sw);
@@ -454,7 +456,7 @@ public class VeloShieldsActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         int p = dp(16);
         card.setPadding(p, dp(14), p, dp(14));
-        card.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, false),
+        card.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, false),
                 14f, 1, VeloTheme.divider(this, false)));
         return card;
     }
@@ -464,7 +466,7 @@ public class VeloShieldsActivity extends Activity {
                 primary ? (dark ? 0xFF041E49 : Color.WHITE) : VeloTheme.textPrimary(this, false), true);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(14), dp(11), dp(14), dp(11));
-        tv.setBackground(VeloTheme.rounded(this,
+        tv.setBackground(VeloTheme.panel(this,
                 primary ? VeloTheme.accent(this, false) : VeloTheme.surface(this, false),
                 22f, primary ? 0 : 1, VeloTheme.divider(this, false)));
         return tv;

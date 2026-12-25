@@ -318,8 +318,9 @@ public final class VeloAudioDspSheet {
             LinearLayout hero = new LinearLayout(act);
             hero.setOrientation(LinearLayout.VERTICAL);
             hero.setPadding(dp(12), dp(12), dp(14), dp(12));
-            hero.setBackground(new VeloAssistantFx.Aurora(act, dark ? 0xFF12131E : 0xFFF7F6FF, dark, 22f,
-                    VeloAssistantFx.PALETTE_SOUND));
+            hero.setBackground(VeloGlass.on(act) ? VeloTheme.panel(act, VeloTheme.surface(act, false), 24f, 0, 0)
+                    : new VeloAssistantFx.Aurora(act, dark ? 0xFF12131E : 0xFFF7F6FF, dark, 22f,
+                            VeloAssistantFx.PALETTE_SOUND));
 
             LinearLayout top = new LinearLayout(act);
             top.setOrientation(LinearLayout.HORIZONTAL);
@@ -386,7 +387,7 @@ public final class VeloAudioDspSheet {
         TextView statChip() {
             TextView t = VeloTheme.text(act, "", 11.5f, fg(), true);
             t.setPadding(dp(10), dp(5), dp(10), dp(5));
-            t.setBackground(VeloTheme.rounded(act, dark ? 0x26FFFFFF : 0xB3FFFFFF, 99f, 1,
+            t.setBackground(VeloTheme.panel(act, VeloGlass.pick(act, VeloTheme.omniboxBg(act, false), dark ? 0x26FFFFFF : 0xB3FFFFFF), 99f, 1,
                     dark ? 0x1FFFFFFF : 0x14000000));
             t.setFontFeatureSettings("tnum");
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1126,7 +1127,8 @@ public final class VeloAudioDspSheet {
                 chip.setBackground(g);
                 chip.setTextColor(0xFFFFFFFF);
             } else {
-                chip.setBackground(VeloTheme.rounded(act, dark ? 0xFF1D2030 : 0xFFECEFF7, 99f, 1,
+                chip.setBackground(VeloTheme.panel(act, VeloGlass.pick(act, dark ? VeloTheme.DARK_OMNIBOX : VeloTheme.LIGHT_OMNIBOX,
+                        dark ? 0xFF1D2030 : 0xFFECEFF7), 99f, 1,
                         dark ? 0x1FFFFFFF : 0x14000000));
                 chip.setTextColor(fg());
             }
@@ -1167,7 +1169,8 @@ public final class VeloAudioDspSheet {
         }
 
         android.graphics.drawable.Drawable cardBg() {
-            return VeloTheme.rounded(act, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1, dark ? 0x1AFFFFFF : 0x12000000);
+            return VeloTheme.panel(act, VeloGlass.pick(act, dark ? VeloTheme.DARK_SURFACE : VeloTheme.LIGHT_SURFACE,
+                    dark ? 0xFF181A24 : 0xFFF5F6FB), VeloGlass.pick(act, 20f, 16f), 1, dark ? 0x1AFFFFFF : 0x12000000);
         }
 
         LinearLayout.LayoutParams marginBottom(int dpv) {
@@ -1452,7 +1455,7 @@ public final class VeloAudioDspSheet {
             TextView title = VeloTheme.text(ctx, titleText, 13.5f, (dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT), true);
             title.setPadding(0, dpx(ctx, 9), 0, 0);
             addView(title);
-            TextView d = VeloTheme.text(ctx, desc, 11f, (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY), false);
+            TextView d = VeloTheme.text(ctx, desc, 11f, VeloTheme.textSecondary(ctx, false), false);
             d.setPadding(0, dpx(ctx, 2), 0, 0);
             d.setLineSpacing(0f, 1.1f);
             addView(d);
@@ -1469,25 +1472,32 @@ public final class VeloAudioDspSheet {
             sw.setChecked(on);
             boolean lit = on && enabled;
             if (lit) {
-                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                        dark ? new int[]{0xFF231C45, 0xFF10303A} : new int[]{0xFFF0EBFF, 0xFFE3FAF7});
-                g.setCornerRadius(dpx(ctx, 16));
-                g.setStroke(Math.max(1, dpx(ctx, 1.2f)), dark ? 0x667C5CFF : 0x557C5CFF);
-                setBackground(g);
+                setBackground(VeloGlass.on(ctx) ? VeloTheme.panel(ctx, dark ? VeloTheme.DARK_ACCENT_SOFT : VeloTheme.LIGHT_ACCENT_SOFT, 20f, 0, 0)
+                        : litCard(ctx, dark ? 0xFF231C45 : 0xFFF0EBFF, dark ? 0xFF10303A : 0xFFE3FAF7, 1.2f,
+                                dark ? 0x667C5CFF : 0x557C5CFF));
                 GradientDrawable chip = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                         new int[]{COL_VIOLET, COL_TEAL});
                 chip.setCornerRadius(dpx(ctx, 10));
                 icon.setBackground(chip);
                 icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 17, 0xFFFFFFFF));
             } else {
-                setBackground(VeloTheme.rounded(ctx, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1,
+                setBackground(VeloTheme.panel(ctx, VeloGlass.pick(ctx, dark ? VeloTheme.DARK_SURFACE : VeloTheme.LIGHT_SURFACE,
+                        dark ? 0xFF181A24 : 0xFFF5F6FB), VeloGlass.pick(ctx, 20f, 16f), 1,
                         dark ? 0x1AFFFFFF : 0x12000000));
-                icon.setBackground(VeloTheme.rounded(ctx, dark ? 0xFF242734 : 0xFFE9EBF3, 10f, 0, 0));
+                icon.setBackground(VeloTheme.panel(ctx, dark ? 0xFF242734 : 0xFFE9EBF3, 10f, 0, 0));
                 icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 17,
-                        (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
+                        VeloTheme.textSecondary(ctx, false)));
             }
             setAlpha(enabled || !on ? 1f : 0.7f);
         }
+    }
+
+    /** Default look: the switched-on card, violet to teal. */
+    private static GradientDrawable litCard(Context ctx, int from, int to, float strokeDp, int stroke) {
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{from, to});
+        g.setCornerRadius(dpx(ctx, 16));
+        g.setStroke(Math.max(1, dpx(ctx, strokeDp)), stroke);
+        return g;
     }
 
     // ================================================================== Mode Card
@@ -1515,7 +1525,7 @@ public final class VeloAudioDspSheet {
             label.setGravity(Gravity.CENTER);
             addView(label);
             TextView c = VeloTheme.text(ctx, caption, 10.5f,
-                    (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY), false);
+                    VeloTheme.textSecondary(ctx, false), false);
             c.setSingleLine(true);
             c.setGravity(Gravity.CENTER);
             addView(c);
@@ -1531,11 +1541,10 @@ public final class VeloAudioDspSheet {
             lastKey = key;
             Context ctx = getContext();
             if (sel) {
-                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                        dark ? new int[]{0xFF2A2152, 0xFF123842} : new int[]{0xFFEDE7FF, 0xFFDDF8F4});
-                g.setCornerRadius(dpx(ctx, 16));
-                g.setStroke(Math.max(1, dpx(ctx, 1.6f)), enabled ? COL_TEAL : 0x8800D4C8);
-                setBackground(g);
+                setBackground(VeloGlass.on(ctx) ? VeloTheme.panel(ctx, dark ? VeloTheme.DARK_ACCENT_SOFT : VeloTheme.LIGHT_ACCENT_SOFT, 20f,
+                        enabled ? Math.max(1, dpx(ctx, 1.6f)) : 0, COL_TEAL)
+                        : litCard(ctx, dark ? 0xFF2A2152 : 0xFFEDE7FF, dark ? 0xFF123842 : 0xFFDDF8F4, 1.6f,
+                                enabled ? COL_TEAL : 0x8800D4C8));
                 GradientDrawable chip = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                         new int[]{COL_VIOLET, COL_TEAL});
                 chip.setShape(GradientDrawable.OVAL);
@@ -1543,14 +1552,15 @@ public final class VeloAudioDspSheet {
                 icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 16, 0xFFFFFFFF));
                 label.setTextColor((dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT));
             } else {
-                setBackground(VeloTheme.rounded(ctx, dark ? 0xFF181A24 : 0xFFF5F6FB, 16f, 1,
+                setBackground(VeloTheme.panel(ctx, VeloGlass.pick(ctx, dark ? VeloTheme.DARK_SURFACE : VeloTheme.LIGHT_SURFACE,
+                        dark ? 0xFF181A24 : 0xFFF5F6FB), VeloGlass.pick(ctx, 20f, 16f), 1,
                         dark ? 0x1AFFFFFF : 0x12000000));
                 GradientDrawable chip = new GradientDrawable();
                 chip.setShape(GradientDrawable.OVAL);
                 chip.setColor(dark ? 0xFF242734 : 0xFFE9EBF3);
                 icon.setBackground(chip);
                 icon.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 16,
-                        (dark ? VeloTheme.DARK_SECONDARY : VeloTheme.LIGHT_SECONDARY)));
+                        VeloTheme.textSecondary(ctx, false)));
                 label.setTextColor((dark ? VeloTheme.DARK_TEXT : VeloTheme.LIGHT_TEXT));
             }
             setAlpha(enabled ? 1f : 0.75f);
@@ -1652,7 +1662,6 @@ public final class VeloAudioDspSheet {
         }
 
         private final String[] labels;
-        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint textOn = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1668,7 +1677,8 @@ public final class VeloAudioDspSheet {
             super(ctx);
             this.labels = labels;
             density = ctx.getResources().getDisplayMetrics().density;
-            bg.setColor(dark ? 0xFF181A24 : 0xFFF0F2F8);
+            setBackground(VeloTheme.panel(ctx, VeloGlass.pick(ctx, dark ? VeloTheme.DARK_OMNIBOX : VeloTheme.LIGHT_OMNIBOX,
+                    dark ? 0xFF181A24 : 0xFFF0F2F8), 99f, 0, 0));
             float ts = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, ctx.getResources().getDisplayMetrics());
             text.setTextSize(ts);
             text.setTypeface(VeloTheme.medium());
@@ -1704,7 +1714,6 @@ public final class VeloAudioDspSheet {
             if (w <= 0f || n == 0) {
                 return;
             }
-            c.drawRoundRect(rect, h / 2f, h / 2f, bg);
             float seg = w / n;
             float in = 3f * density;
             pillRect.set(pos * seg + in, in, (pos + 1f) * seg - in, h - in);
@@ -1955,7 +1964,8 @@ public final class VeloAudioDspSheet {
                 border.setAlpha(enabled ? 255 : 140);
             } else {
                 bg.setShader(null);
-                bg.setColor(dark ? 0xFF181A24 : 0xFFF5F6FB);
+                bg.setColor(VeloGlass.pick(getContext(), dark ? 0x8C0A0E22 : 0x99FFFFFF,
+                        dark ? 0xFF181A24 : 0xFFF5F6FB));
                 border.setShader(null);
                 border.setColor(dark ? 0x1AFFFFFF : 0x14000000);
                 border.setStrokeWidth(1f * density);
@@ -2166,8 +2176,9 @@ public final class VeloAudioDspSheet {
             zeroY = (top + bottom) / 2f;
             half = Math.max(4f, (bottom - top) / 2f);
             card.set(0.5f * density, 0.5f * density, w - 0.5f * density, h - 0.5f * density);
-            bg.setShader(new LinearGradient(0, 0, 0, h, dark ? 0xFF121528 : 0xFFF7F7FE,
-                    dark ? 0xFF0B0D17 : 0xFFEEF1FA, Shader.TileMode.CLAMP));
+            int seen = VeloGlass.pick(getContext(), 0xA6000000, 0xFF000000); // on glass the picture shows through
+            bg.setShader(new LinearGradient(0, 0, 0, h, seen | (dark ? 0x121528 : 0xF7F7FE),
+                    seen | (dark ? 0x0B0D17 : 0xEEF1FA), Shader.TileMode.CLAMP));
             int[] grad = {COL_VIOLET, COL_BLUE, COL_TEAL};
             mainLine.setShader(new LinearGradient(padX, 0, w - padX, 0, grad, null, Shader.TileMode.CLAMP));
             glowLine.setShader(new LinearGradient(padX, 0, w - padX, 0,
@@ -2483,8 +2494,9 @@ public final class VeloAudioDspSheet {
             zeroY = (top + bottom) / 2f;
             half = Math.max(4f, (bottom - top) / 2f);
             card.set(0.5f * density, 0.5f * density, w - 0.5f * density, h - 0.5f * density);
-            bg.setShader(new LinearGradient(0, 0, 0, h, dark ? 0xFF121528 : 0xFFF7F7FE,
-                    dark ? 0xFF0B0D17 : 0xFFEEF1FA, Shader.TileMode.CLAMP));
+            int seen = VeloGlass.pick(getContext(), 0xA6000000, 0xFF000000); // on glass the picture shows through
+            bg.setShader(new LinearGradient(0, 0, 0, h, seen | (dark ? 0x121528 : 0xF7F7FE),
+                    seen | (dark ? 0x0B0D17 : 0xEEF1FA), Shader.TileMode.CLAMP));
             int[] grad = {COL_RED, COL_AMBER, COL_TEAL, COL_VIOLET};
             line.setShader(new LinearGradient(left, 0, right, 0, grad, null, Shader.TileMode.CLAMP));
             glow.setShader(new LinearGradient(left, 0, right, 0,

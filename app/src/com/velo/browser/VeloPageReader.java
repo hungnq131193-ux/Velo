@@ -675,15 +675,14 @@ final class VeloPageReader {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), dp(6), dp(6), dp(6));
-        GradientDrawable bg = VeloTheme.rounded(act, VeloTheme.surfaceElevated(act, incognito), 26f, dp(1),
-                VeloTheme.divider(act, incognito));
-        bar.setBackground(bg);
+        bar.setBackground(VeloTheme.panel(act, VeloTheme.surfaceElevated(act, incognito), 26f, dp(1),
+                VeloTheme.divider(act, incognito)));
         bar.setElevation(dp(8));
         bar.setClickable(true); // touches on the bar never reach the page
 
         playBtn = new ImageView(act);
         playBtn.setScaleType(ImageView.ScaleType.CENTER);
-        playBtn.setBackground(VeloTheme.rounded(act, accent, 20f, 0, 0));
+        playBtn.setBackground(VeloTheme.panel(act, accent, 20f, 0, 0));
         playBtn.setContentDescription("Tạm dừng hoặc đọc tiếp");
         playBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -781,7 +780,7 @@ final class VeloPageReader {
         TextView c = VeloTheme.text(act, "", 12.5f, accent, true);
         c.setGravity(Gravity.CENTER);
         c.setPadding(dp(10), dp(6), dp(10), dp(6));
-        c.setBackground(VeloTheme.rounded(act, VeloTheme.accentSoft(act, barIncognito), 99f, 0, 0));
+        c.setBackground(VeloTheme.panel(act, VeloTheme.accentSoft(act, barIncognito), 99f, 0, 0));
         return c;
     }
 

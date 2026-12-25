@@ -243,7 +243,7 @@ final class BrowserMediaIsland {
         dspAutoPillIcon.setImageDrawable(VeloIcons.stroke(ui, VeloIcons.EQ, 16, pillFg));
         dspAutoPillLabel.setText(dspOn ? ("Chỉnh âm \u2022 " + VeloAudioDsp.shortBadgeLabel(ui)) : "Chỉnh âm");
         dspAutoPillLabel.setTextColor(pillFg);
-        dspAutoPill.setBackground(VeloTheme.rounded(ui,
+        dspAutoPill.setBackground(VeloTheme.panel(ui,
                 dspOn ? 0xEB15182B : 0xE6181B24,
                 20f, 1, dspOn ? 0x9900D4C8 : 0x427C5CFF));
 

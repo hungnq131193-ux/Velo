@@ -40,6 +40,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
     private static final String STATE_OPEN = "settings_open_drawer";
     private static final String STATE_SCROLL = "settings_scroll_y";
 
+    static final String[] LOOK_SHORT = {"Mặc định", "Liquid"};
     static final String[] THEME_SHORT = {"Theo máy", "Sáng", "Tối"};
     static final String[] YT_SHORT = {"Tự động", "720p", "1080p", "Tối đa"};
     static final String[] BAR_SHORT = {"Trên", "Dưới", "Tách đôi"};
@@ -318,7 +319,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
         backBtn.setContentDescription("Quay lại");
-        backBtn.setBackground(VeloTheme.ripple(this, 0, 22f, VeloTheme.isDark(this, incognito)));
+        backBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 22f, VeloTheme.isDark(this, incognito)));
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -334,6 +335,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setVerticalFadingEdgeEnabled(VeloGlass.on(this)); // glass melts away under the title
+        scroll.setFadingEdgeLength(dp(18));
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
 
         LinearLayout body = new LinearLayout(this);
@@ -371,7 +374,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         // Snackbar ("Đã bật … · Hoàn tác") floats over the list.
         // Layers: aurora (the room's light) → the list → sparks (touch-through) → snackbar.
         android.widget.FrameLayout stack = new android.widget.FrameLayout(this);
-        aurora = new SettingsFx.Aurora(this, VeloTheme.bg(this, incognito), VeloTheme.accent(this, incognito),
+        VeloGlass.room(stack, incognito).meets(VeloTheme.bg(this, incognito));
+        aurora = new SettingsFx.Aurora(this, VeloTheme.accent(this, incognito),
                 VeloTheme.isDark(this, incognito));
         stack.addView(aurora, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -393,7 +397,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         snackbar = VeloTheme.text(this, "", 14f, VeloTheme.isDark(this, incognito) ? 0xFF17191F : 0xFFFFFFFF, true);
         snackbar.setGravity(Gravity.CENTER_VERTICAL);
         snackbar.setPadding(dp(18), dp(14), dp(18), dp(14));
-        snackbar.setBackground(VeloTheme.rounded(this, VeloTheme.isDark(this, incognito) ? 0xFFECEDF1 : 0xFF23252B, 16f, 0, 0));
+        snackbar.setBackground(VeloTheme.panel(this, VeloTheme.isDark(this, incognito) ? 0xFFECEDF1 : 0xFF23252B, 16f, 0, 0));
         snackbar.setElevation(dp(8));
         snackbar.setVisibility(View.GONE);
         android.widget.FrameLayout.LayoutParams slp = new android.widget.FrameLayout.LayoutParams(
@@ -419,7 +423,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         box.setOrientation(LinearLayout.HORIZONTAL);
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(14), 0, dp(6), 0);
-        box.setBackground(VeloTheme.rounded(this, VeloTheme.omniboxBg(this, incognito), 16f, 0, 0));
+        box.setBackground(VeloTheme.panel(this, VeloTheme.omniboxBg(this, incognito), VeloGlass.pick(this, 23f, 16f), 0, 0));
         box.setMinimumHeight(dp(46));
         ImageView ic = new ImageView(this);
         ic.setImageDrawable(VeloIcons.stroke(this, VeloIcons.SEARCH, 18, VeloTheme.textSecondary(this, incognito)));
@@ -511,10 +515,14 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         card.setGravity(Gravity.CENTER_VERTICAL);
         card.setPadding(dp(18), dp(16), dp(14), dp(16));
         int acc = VeloTheme.accent(this, incognito);
-        int top = PageTint.blend(VeloTheme.surface(this, incognito), acc, dark ? 0.22f : 0.14f);
-        int glass = dark ? 0xC8000000 : 0xD6000000;
-        card.setBackground(VeloTheme.gradient((top & 0x00FFFFFF) | glass,
-                (VeloTheme.surface(this, incognito) & 0x00FFFFFF) | glass, dp(24)));
+        if (VeloGlass.on(this)) {
+            card.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, incognito), 26f, 0, 0));
+        } else {
+            int top = PageTint.blend(VeloTheme.surface(this, incognito), acc, dark ? 0.22f : 0.14f);
+            int clear = dark ? 0xC8000000 : 0xD6000000;
+            card.setBackground(VeloTheme.gradient((top & 0x00FFFFFF) | clear,
+                    (VeloTheme.surface(this, incognito) & 0x00FFFFFF) | clear, dp(24)));
+        }
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -530,7 +538,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         row.addView(mark, new LinearLayout.LayoutParams(Math.round(markH * VeloWordmark.aspect(this)), markH));
         TextView ver = VeloTheme.text(this, "v" + VeloUpdateManager.getCurrentInstalledVersion(this), 11.5f, acc, true);
         ver.setPadding(dp(8), dp(4), dp(8), dp(4));
-        ver.setBackground(VeloTheme.rounded(this, VeloTheme.accentSoft(this, incognito), 10f, 0, 0));
+        ver.setBackground(VeloTheme.panel(this, VeloTheme.accentSoft(this, incognito), 10f, 0, 0));
         LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vlp.leftMargin = dp(10);
@@ -618,7 +626,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
             int st = sb.length();
             sb.append("    HOÀN TÁC");
             sb.setSpan(new android.text.style.ForegroundColorSpan(VeloTheme.isDark(this, incognito)
-                    ? VeloTheme.LIGHT_ACCENT : VeloTheme.DARK_ACCENT), st, sb.length(), 0);
+                    ? VeloGlass.pick(this, VeloTheme.GLASS_LIGHT_ACCENT, VeloTheme.LIGHT_ACCENT)
+                    : VeloGlass.pick(this, VeloTheme.GLASS_DARK_ACCENT, VeloTheme.DARK_ACCENT)), st, sb.length(), 0);
         }
         snackbar.setText(sb);
         snackbar.setOnClickListener(!undo ? null : new View.OnClickListener() {
@@ -969,6 +978,21 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         }, VeloMotion.duration(a, 420, false));
                     }
                 }));
+        final View[] lookPicker = new View[1];
+        choice(gLook, "Kiểu giao diện", "Liquid: nút và lựa chọn là từng miếng kính trên nền dải lụa, có sóng trôi nhẹ.", LOOK_SHORT,
+                lookPicker[0] = new SettingsKit.Segmented(this, incognito, LOOK_SHORT, VeloConfig.isLiquidLook(this) ? 1 : 0,
+                        new SettingsKit.OnPick() {
+                            @Override
+                            public void pick(final int i) {
+                                scroll.postDelayed(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        VeloConfig.setLiquidLook(a, i == 1);
+                                        VeloMotion.recreateWithFade(a, lookPicker[0]);
+                                    }
+                                }, VeloMotion.duration(a, 420, false));
+                            }
+                        }));
         toggle(gLook, "Màu thanh theo trang web", "Thanh địa chỉ và thanh trạng thái đổi màu mượt theo trang đang xem.",
                 VeloConfig.isPageTint(this), new CompoundButton.OnCheckedChangeListener() {
                     @Override
@@ -1327,7 +1351,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         cleanBtn = VeloTheme.text(this, "Dọn ngay", 13.5f, acc, true);
         cleanBtn.setGravity(Gravity.CENTER);
         cleanBtn.setPadding(dp(14), dp(7), dp(14), dp(7));
-        cleanBtn.setBackground(VeloTheme.rounded(this, (acc & 0x00FFFFFF) | 0x1F000000, 16f, 0, 0));
+        cleanBtn.setBackground(VeloTheme.panel(this, VeloGlass.pick(this, VeloTheme.accentSoft(this, incognito), (acc & 0x00FFFFFF) | 0x1F000000),
+                VeloGlass.pick(this, 17f, 16f), 0, 0));
         cleanBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1454,6 +1479,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         }
         gLook.setSummary(SettingsSpec.summary(3,
                 THEME_SHORT[clamp(VeloConfig.getThemeMode(this), 3)],
+                VeloConfig.isLiquidLook(this) ? LOOK_SHORT[1] : null,
                 VeloConfig.isPageTint(this) ? "Màu theo trang" : null,
                 VeloConfig.isWebDarkForced(this) ? "Làm tối trang" : null,
                 "Chuyển động " + VeloConfig.MOTION_LABELS[clamp(VeloConfig.getMotionMode(this), 3)].toLowerCase()));

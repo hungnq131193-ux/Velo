@@ -408,7 +408,7 @@ public final class VeloGeminiSheet {
         row.setMinimumHeight(VeloTheme.dp(ctx, 48));
         row.setPadding(VeloTheme.dp(ctx, 14), VeloTheme.dp(ctx, 10), VeloTheme.dp(ctx, 14), VeloTheme.dp(ctx, 10));
         int fill = primary ? VeloTheme.accent(ctx, false) : VeloTheme.surface(ctx, false);
-        int fg = primary ? Color.WHITE : VeloTheme.textPrimary(ctx, false);
+        int fg = primary ? (VeloGlass.on(ctx) && VeloTheme.isDark(ctx, false) ? 0xFF0B1A33 : Color.WHITE) : VeloTheme.textPrimary(ctx, false);
         row.setBackground(VeloTheme.ripple(ctx, fill, 14f, dk));
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.stroke(ctx, icon, 20, fg));
@@ -445,12 +445,17 @@ public final class VeloGeminiSheet {
         sheet.setClickable(true);
         boolean dk = VeloTheme.isDark(ctx, false);
         // 1.2.3: the same aurora card as Trợ lý Velo, grounded square at the bottom screen edge
-        sheet.setBackground(new VeloAssistantFx.Aurora(ctx, dk ? 0xFF11131B : 0xFFFFFFFF, dk, 26f,
-                VeloAssistantFx.PALETTE_ASSISTANT).squareBottom());
+        VeloAssistantFx.Aurora glow = new VeloAssistantFx.Aurora(ctx, VeloGlass.pick(ctx, 0, dk ? 0xFF11131B : 0xFFFFFFFF),
+                dk, 26f, VeloAssistantFx.PALETTE_ASSISTANT).squareBottom();
+        if (VeloGlass.on(ctx)) {
+            VeloGlass.liquidSheet(sheet, false).over(glow);
+        } else {
+            sheet.setBackground(glow);
+        }
         int p = VeloTheme.dp(ctx, 18);
         sheet.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 18));
         View handle = new View(ctx);
-        handle.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, false), 99f, 0, 0));
+        handle.setBackground(VeloTheme.panel(ctx, VeloTheme.divider(ctx, false), 99f, 0, 0));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         hlp.bottomMargin = VeloTheme.dp(ctx, 12);

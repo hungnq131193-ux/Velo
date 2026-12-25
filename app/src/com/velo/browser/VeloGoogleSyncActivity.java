@@ -141,7 +141,7 @@ public class VeloGoogleSyncActivity extends Activity {
     private View buildLayout() {
         rootColumn = new LinearLayout(this);
         rootColumn.setOrientation(LinearLayout.VERTICAL);
-        rootColumn.setBackgroundColor(VeloTheme.bg(this, false));
+        VeloGlass.room(rootColumn, false).meets(VeloTheme.bg(this, false));
 
         LinearLayout appBar = new LinearLayout(this);
         appBarRef = appBar;
@@ -154,6 +154,7 @@ public class VeloGoogleSyncActivity extends Activity {
         backBtn.setImageDrawable(VeloIcons.stroke(this, VeloIcons.BACK, 22, VeloTheme.textPrimary(this, false)));
         int bp = dp(10);
         backBtn.setPadding(bp, bp, bp, bp);
+        backBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, false)), 22f, VeloTheme.isDark(this, false)));
         backBtn.setContentDescription("Quay lại");
         backBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -185,10 +186,7 @@ public class VeloGoogleSyncActivity extends Activity {
         });
         appBar.addView(appBarDoneBtn);
         rootColumn.addView(appBar);
-
-        View divider = new View(this);
-        divider.setBackgroundColor(VeloTheme.divider(this, false));
-        rootColumn.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+        VeloTheme.hairline(rootColumn, false);
 
         dashboardScroll = new ScrollView(this);
         dashboardScroll.setFillViewport(true);
@@ -223,7 +221,7 @@ public class VeloGoogleSyncActivity extends Activity {
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(dp(18), dp(18), dp(18), dp(18));
-        hero.setBackground(VeloTheme.rounded(this, VeloTheme.accentSoft(this, false), 16f, 0, 0));
+        hero.setBackground(VeloTheme.panel(this, VeloTheme.accentSoft(this, false), 16f, 0, 0));
 
         LinearLayout headRow = new LinearLayout(this);
         headRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -272,7 +270,7 @@ public class VeloGoogleSyncActivity extends Activity {
                 14f, dark ? 0xFF041E49 : Color.WHITE, true);
         primaryBtn.setGravity(Gravity.CENTER);
         primaryBtn.setPadding(dp(16), dp(12), dp(16), dp(12));
-        primaryBtn.setBackground(VeloTheme.rounded(this, VeloTheme.accent(this, false), 22f, 0, 0));
+        primaryBtn.setBackground(VeloTheme.panel(this, VeloTheme.accent(this, false), 22f, 0, 0));
         LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pblp.topMargin = dp(14);
@@ -947,7 +945,7 @@ public class VeloGoogleSyncActivity extends Activity {
         col.addView(s);
         card.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        final Switch sw = new Switch(this);
+        final Switch sw = SettingsKit.cardSwitch(this, false);
         sw.setChecked(checked);
         sw.setOnCheckedChangeListener(listener);
         card.addView(sw);
@@ -965,7 +963,7 @@ public class VeloGoogleSyncActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         int p = dp(16);
         card.setPadding(p, dp(14), p, dp(14));
-        card.setBackground(VeloTheme.rounded(this, VeloTheme.surface(this, false),
+        card.setBackground(VeloTheme.panel(this, VeloTheme.surface(this, false),
                 14f, 1, VeloTheme.divider(this, false)));
         return card;
     }

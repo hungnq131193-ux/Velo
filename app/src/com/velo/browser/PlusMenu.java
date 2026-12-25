@@ -67,7 +67,13 @@ final class PlusMenu {
         card.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(6);
         card.setPadding(pad, pad, pad, pad);
-        VeloTheme.card(card, surface, 18f, 8f, dark);
+        if (VeloGlass.on(ctx)) {
+            VeloGlass.room(card, surface == VeloTheme.INCOGNITO_ELEVATED ? VeloGlass.INCOGNITO
+                    : dark ? VeloGlass.DARK : VeloGlass.LIGHT, 22f).from(0f, 220f);
+            card.setElevation(dp(8));
+        } else {
+            VeloTheme.card(card, surface, 18f, 8f, dark);
+        }
         card.setClickable(true);
         for (int i = 0; i < items.size(); i++) {
             final int idx = i;
@@ -77,7 +83,7 @@ final class PlusMenu {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(10), dp(16), dp(10));
             row.setMinimumHeight(dp(46));
-            row.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 12f, dark));
+            row.setBackground(VeloTheme.ripple(ctx, VeloTheme.lit(ctx, surface), VeloGlass.pick(ctx, 16f, 12f), dark));
             ImageView ic = new ImageView(ctx);
             ic.setImageDrawable(VeloIcons.stroke(ctx, it.icon, 20, text));
             row.addView(ic, new LinearLayout.LayoutParams(dp(22), dp(22)));
@@ -102,8 +108,10 @@ final class PlusMenu {
                 }
             });
             rows.add(row);
-            card.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = i > 0 ? dp(VeloGlass.pick(ctx, 6f, 0f)) : 0;
+            card.addView(row, rlp);
         }
     }
 

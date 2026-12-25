@@ -211,7 +211,7 @@ public final class VeloZapper {
         bar.setElevation(VeloTheme.dp(act, 10));
         int p = VeloTheme.dp(act, 6);
         bar.setPadding(p, p, p, p);
-        bar.setBackground(VeloTheme.rounded(act, VeloTheme.surfaceElevated(act, incognito), 22f,
+        bar.setBackground(VeloTheme.panel(act, VeloTheme.surfaceElevated(act, incognito), 22f,
                 1, VeloTheme.divider(act, incognito)));
         bar.addView(button("Rộng hơn", false, new Runnable() {
             @Override
@@ -255,7 +255,7 @@ public final class VeloZapper {
                 primary ? (dark ? 0xFF0B1A33 : 0xFFFFFFFF) : VeloTheme.textPrimary(act, incognito), true);
         b.setGravity(Gravity.CENTER);
         b.setPadding(VeloTheme.dp(act, 14), 0, VeloTheme.dp(act, 14), 0);
-        b.setBackground(primary ? VeloTheme.rounded(act, accent, 18f, 0, 0)
+        b.setBackground(primary ? VeloTheme.panel(act, accent, 18f, 0, 0)
                 : VeloTheme.ripple(act, VeloTheme.surfaceElevated(act, incognito), 18f, dark));
         b.setOnClickListener(new View.OnClickListener() {
             @Override

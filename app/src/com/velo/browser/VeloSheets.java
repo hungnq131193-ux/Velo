@@ -92,7 +92,7 @@ public final class VeloSheets {
             shieldRow.setGravity(Gravity.CENTER_VERTICAL);
             shieldRow.setPadding(VeloTheme.dp(act, 12), VeloTheme.dp(act, 12),
                     VeloTheme.dp(act, 12), VeloTheme.dp(act, 12));
-            shieldRow.setBackground(VeloTheme.rounded(act, VeloTheme.surface(act, incognito),
+            shieldRow.setBackground(VeloTheme.panel(act, VeloTheme.surface(act, incognito),
                     14f, 1, VeloTheme.divider(act, incognito)));
 
             LinearLayout sCol = new LinearLayout(act);
@@ -103,7 +103,7 @@ public final class VeloSheets {
                     12f, VeloTheme.textSecondary(act, incognito), false));
             shieldRow.addView(sCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            Switch sw = new Switch(act);
+            Switch sw = SettingsKit.cardSwitch(act, incognito);
             sw.setChecked(shieldsOn);
             sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                 @Override
@@ -499,8 +499,7 @@ public final class VeloSheets {
     static LinearLayout sheetRoot(Context ctx, boolean incognito) {
         final LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(VeloTheme.rounded(ctx, VeloTheme.surfaceElevated(ctx, incognito),
-                24f, 1, VeloTheme.divider(ctx, incognito)));
+        VeloGlass.sheet(sheet, incognito);
         final int p = VeloTheme.dp(ctx, 18);
         final int basePadBottom = VeloTheme.dp(ctx, 20);
         sheet.setPadding(p, VeloTheme.dp(ctx, 12), p, basePadBottom);
@@ -516,7 +515,7 @@ public final class VeloSheets {
         });
 
         View handle = new View(ctx);
-        handle.setBackground(VeloTheme.rounded(ctx, VeloTheme.divider(ctx, incognito), 99f, 0, 0));
+        handle.setBackground(VeloTheme.panel(ctx, VeloTheme.divider(ctx, incognito), 99f, 0, 0));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(VeloTheme.dp(ctx, 36), VeloTheme.dp(ctx, 4));
         hlp.gravity = Gravity.CENTER_HORIZONTAL;
         hlp.bottomMargin = VeloTheme.dp(ctx, 14);
@@ -533,7 +532,7 @@ public final class VeloSheets {
         row.setMinimumHeight(VeloTheme.dp(ctx, 48));
         row.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10),
                 VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 10));
-        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), 12f, dark));
+        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), VeloGlass.pick(ctx, 17f, 12f), dark));
 
         ImageView ic = new ImageView(ctx);
         ic.setImageDrawable(VeloIcons.stroke(ctx, iconPath, 20, VeloTheme.textPrimary(ctx, incognito)));
@@ -546,7 +545,7 @@ public final class VeloSheets {
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = VeloTheme.dp(ctx, 4);
+        lp.topMargin = VeloTheme.dp(ctx, VeloGlass.pick(ctx, 7f, 4f));
         row.setLayoutParams(lp);
         return row;
     }
@@ -557,9 +556,13 @@ public final class VeloSheets {
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 10),
+        row.setPadding(VeloTheme.dp(ctx, VeloGlass.pick(ctx, 14f, 8f)), VeloTheme.dp(ctx, 10),
                 VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 10));
-        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), 10f, dark));
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = VeloTheme.dp(ctx, VeloGlass.pick(ctx, 7f, 0f));
+        row.setLayoutParams(rlp);
+        row.setBackground(VeloTheme.ripple(ctx, VeloTheme.surfaceElevated(ctx, incognito), VeloGlass.pick(ctx, 16f, 10f), dark));
 
         LinearLayout col = new LinearLayout(ctx);
         col.setOrientation(LinearLayout.VERTICAL);

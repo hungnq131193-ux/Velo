@@ -645,8 +645,11 @@ public final class VeloUpdateManager {
 
         LinearLayout card = new LinearLayout(act);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(VeloTheme.rounded(act, VeloTheme.surfaceElevated(act, false), 28f,
-                dark ? 1 : 0, 0x22FFFFFF));
+        if (VeloGlass.on(act)) {
+            VeloGlass.room(card, VeloGlass.mode(act, false), 28f).from(0f, 200f);
+        } else {
+            card.setBackground(VeloTheme.rounded(act, VeloTheme.surfaceElevated(act, false), 28f, dark ? 1 : 0, 0x22FFFFFF));
+        }
         card.setClipToOutline(true);
 
         // Hero: gradient band with the app icon and a "new" badge.
@@ -668,7 +671,7 @@ public final class VeloUpdateManager {
         } catch (IOException | RuntimeException e) {
             VeloLog.w(TAG, "Update icon missing", e);
         }
-        icon.setBackground(VeloTheme.rounded(act, 0x33FFFFFF, 22f, 0, 0));
+        icon.setBackground(VeloTheme.panel(act, 0x33FFFFFF, 22f, 0, 0));
         int ip = VeloTheme.dp(act, 6);
         icon.setPadding(ip, ip, ip, ip);
         if (Build.VERSION.SDK_INT >= 21) {
@@ -678,7 +681,7 @@ public final class VeloUpdateManager {
 
         TextView badge = VeloTheme.text(act, "PHIÊN BẢN MỚI", 11.5f, 0xFFFFFFFF, true);
         badge.setLetterSpacing(0.08f);
-        badge.setBackground(VeloTheme.rounded(act, 0x33FFFFFF, 12f, 0, 0));
+        badge.setBackground(VeloTheme.panel(act, 0x33FFFFFF, 12f, 0, 0));
         badge.setPadding(VeloTheme.dp(act, 12), VeloTheme.dp(act, 5), VeloTheme.dp(act, 12), VeloTheme.dp(act, 5));
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -720,7 +723,7 @@ public final class VeloUpdateManager {
             nhlp.topMargin = VeloTheme.dp(act, 18);
             body.addView(nh, nhlp);
             android.widget.ScrollView sv = new android.widget.ScrollView(act);
-            sv.setBackground(VeloTheme.rounded(act, VeloTheme.surface(act, false), 16f, 0, 0));
+            sv.setBackground(VeloTheme.panel(act, VeloTheme.surface(act, false), 16f, 0, 0));
             TextView nt = VeloTheme.text(act, notes, 13.5f, VeloTheme.textPrimary(act, false), false);
             nt.setLineSpacing(VeloTheme.dp(act, 4), 1f);
             int np = VeloTheme.dp(act, 14);

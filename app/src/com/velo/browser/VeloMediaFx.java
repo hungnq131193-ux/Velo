@@ -347,9 +347,9 @@ public final class VeloMediaFx {
         dspCard.setGravity(Gravity.CENTER_VERTICAL);
         dspCard.setPadding(VeloTheme.dp(act, 12), VeloTheme.dp(act, 11),
                 VeloTheme.dp(act, 12), VeloTheme.dp(act, 11));
-        dspCard.setBackground(VeloTheme.rounded(act,
-                dark ? 0xFF141829 : VeloTheme.surface(act, incognito),
-                14f, 1, VeloAudioDsp.isEnabled(act) ? 0x6600D4C8 : VeloTheme.divider(act, incognito)));
+        dspCard.setBackground(VeloTheme.panel(act,
+                VeloGlass.on(act) || !VeloTheme.isDark(act, incognito) ? VeloTheme.surface(act, incognito) : 0xFF141829,
+                VeloGlass.pick(act, 20f, 14f), 1, VeloAudioDsp.isEnabled(act) ? 0x6600D4C8 : VeloTheme.divider(act, incognito)));
         android.widget.ImageView dspIc = new android.widget.ImageView(act);
         dspIc.setImageDrawable(VeloIcons.stroke(act, VeloIcons.EQ, 20,
                 VeloAudioDsp.isEnabled(act) ? 0xFF00D4C8 : VeloTheme.accent(act, incognito)));
@@ -549,8 +549,8 @@ public final class VeloMediaFx {
             for (int i = 0; i < chips.length; i++) {
                 boolean on = i == sel;
                 chips[i].setTextColor(on ? (dark ? 0xFF0B1A33 : 0xFFFFFFFF) : VeloTheme.textPrimary(ctx, incognito));
-                chips[i].setBackground(on ? VeloTheme.rounded(ctx, accent, 19f, 0, 0)
-                        : VeloTheme.rounded(ctx, VeloTheme.surface(ctx, incognito), 19f, 1, VeloTheme.divider(ctx, incognito)));
+                chips[i].setBackground(on ? VeloTheme.panel(ctx, accent, 19f, 0, 0)
+                        : VeloTheme.panel(ctx, VeloTheme.surface(ctx, incognito), 19f, 1, VeloTheme.divider(ctx, incognito)));
             }
         }
     }

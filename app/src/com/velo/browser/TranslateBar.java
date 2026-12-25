@@ -67,13 +67,13 @@ final class TranslateBar extends LinearLayout {
         Context ctx = getContext();
         boolean dark = VeloTheme.isDark(ctx, incognito);
         int accent = VeloTheme.accent(ctx, incognito);
-        setBackgroundColor(VeloTheme.accentSoft(ctx, incognito));
+        VeloGlass.room(this, incognito).from(0f, 140f).plain(VeloTheme.accentSoft(ctx, incognito));
         text.setTextColor(VeloTheme.textPrimary(ctx, incognito));
         icon.setImageDrawable(VeloIcons.stroke(ctx, VeloIcons.TRANSLATE, 20, accent));
         langBtn.setTextColor(accent);
         origBtn.setTextColor(accent);
-        langBtn.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 14f, dark));
-        origBtn.setBackground(VeloTheme.ripple(ctx, Color.TRANSPARENT, 14f, dark));
+        langBtn.setBackground(VeloTheme.ripple(ctx, VeloTheme.lit(ctx, VeloTheme.accentSoft(ctx, incognito)), VeloGlass.pick(ctx, 17f, 14f), dark));
+        origBtn.setBackground(VeloTheme.ripple(ctx, VeloTheme.lit(ctx, VeloTheme.accentSoft(ctx, incognito)), VeloGlass.pick(ctx, 17f, 14f), dark));
     }
 
     /** {@code target} null hides the bar; {@code source} null means the translation is still running. */

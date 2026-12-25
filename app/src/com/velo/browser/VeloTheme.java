@@ -13,7 +13,8 @@ import android.widget.TextView;
 
 /**
  * Material 3 Neutral design tokens (Light, Dark, Incognito).
- * Pure system sans-serif typography, clean flat neutral surfaces, zero decorative AI clutter.
+ * Pure system sans-serif typography; surfaces are flat, or liquid glass when
+ * that look is chosen, see {@link VeloGlass}.
  */
 public final class VeloTheme {
 
@@ -47,6 +48,12 @@ public final class VeloTheme {
     public static final int INCOGNITO_OMNIBOX = 0xFF2C2836;
     public static final int INCOGNITO_SURFACE = 0xFF231F2B;
     public static final int INCOGNITO_ELEVATED = 0xFF2B2734;
+
+    // On glass: stronger, so that text keeps its contrast over the picture
+    static final int GLASS_LIGHT_SECONDARY = 0xFF464C5B;
+    static final int GLASS_LIGHT_ACCENT = 0xFF2A48CF;
+    static final int GLASS_DARK_SECONDARY = 0xFFC6CBD9;
+    static final int GLASS_DARK_ACCENT = 0xFFB3C2FF;
 
     private static volatile int forcedThemeMode = 0; // 0=System, 1=Light, 2=Dark
     private static volatile Typeface cachedRegular;
@@ -128,6 +135,9 @@ public final class VeloTheme {
     }
 
     public static int textSecondary(Context ctx, boolean incognito) {
+        if (VeloGlass.on(ctx)) {
+            return isDark(ctx, incognito) ? GLASS_DARK_SECONDARY : GLASS_LIGHT_SECONDARY;
+        }
         return isDark(ctx, incognito) ? DARK_SECONDARY : LIGHT_SECONDARY;
     }
 
@@ -136,6 +146,9 @@ public final class VeloTheme {
     }
 
     public static int accent(Context ctx, boolean incognito) {
+        if (VeloGlass.on(ctx)) {
+            return isDark(ctx, incognito) ? GLASS_DARK_ACCENT : GLASS_LIGHT_ACCENT;
+        }
         return isDark(ctx, incognito) ? DARK_ACCENT : LIGHT_ACCENT;
     }
 
@@ -176,8 +189,51 @@ public final class VeloTheme {
         return gd;
     }
 
+    /** Fill of a control that is bare in the default look and a piece of glass in the liquid one. */
+    static int lit(Context ctx, int color) {
+        return VeloGlass.on(ctx) ? color : 0;
+    }
+
+    /** The line under a header: only the default look has one. */
+    static android.view.View hairline(android.widget.LinearLayout column, boolean incognito) {
+        Context ctx = column.getContext();
+        if (!VeloGlass.on(ctx)) {
+            android.view.View line = new android.view.View(ctx);
+            line.setBackgroundColor(divider(ctx, incognito));
+            column.addView(line, new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, 1));
+            return line;
+        }
+        return null;
+    }
+
+    /** Header of a full-screen overlay and the line under it: painted in the default look, see-through on glass. */
+    static void header(android.view.View bar, android.view.View line, boolean incognito) {
+        Context ctx = bar.getContext();
+        if (!VeloGlass.on(ctx)) {
+            bar.setBackgroundColor(toolbarBg(ctx, incognito));
+            if (line != null) { // null: built in the liquid look, which was switched off in Settings meanwhile
+                line.setBackgroundColor(divider(ctx, incognito));
+            }
+        }
+    }
+
+    /** A surface: in the liquid look glass where {@code fillColor} is one of the theme's surface colours, else the plain colour. */
+    public static Drawable panel(Context ctx, int fillColor, float radiusDp, int strokePx, int strokeColor) {
+        VeloGlass.Pane glass = VeloGlass.on(ctx) ? VeloGlass.forToken(ctx, fillColor, radiusDp) : null;
+        if (glass == null) {
+            return rounded(ctx, fillColor, radiusDp, strokePx, strokeColor);
+        }
+        // the glass has its own lit rim: hairlines go, only a real outline (the chosen item) stays
+        boolean hairline = strokeColor >>> 24 != 0xFF || strokeColor == LIGHT_DIVIDER || strokeColor == DARK_DIVIDER;
+        return strokePx > 0 && !hairline ? glass.outline(strokePx, strokeColor) : glass;
+    }
+
     public static Drawable ripple(Context ctx, int fillColor, float radiusDp, boolean dark) {
-        GradientDrawable content = (fillColor == 0) ? null : rounded(ctx, fillColor, radiusDp, 0, 0);
+        return ripple(ctx, fillColor == 0 ? null : panel(ctx, fillColor, radiusDp, 0, 0), radiusDp, dark);
+    }
+
+    static Drawable ripple(Context ctx, Drawable content, float radiusDp, boolean dark) {
         GradientDrawable mask = rounded(ctx, 0xFFFFFFFF, radiusDp, 0, 0);
         int rippleColor = dark ? 0x26FFFFFF : 0x1A1F1F1F;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
@@ -189,7 +245,7 @@ public final class VeloTheme {
     /** Elevated rounded card: soft shadow via view elevation (no bitmaps, no extra APK weight). */
     public static void card(android.view.View v, int fillColor, float radiusDp, float elevationDp, boolean dark) {
         Context ctx = v.getContext();
-        v.setBackground(rounded(ctx, fillColor, radiusDp, dark ? 1 : 0, dark ? 0x14FFFFFF : 0));
+        v.setBackground(panel(ctx, fillColor, radiusDp, dark ? 1 : 0, dark ? 0x14FFFFFF : 0));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             v.setElevation(dp(ctx, elevationDp));
             v.setOutlineProvider(android.view.ViewOutlineProvider.BACKGROUND);

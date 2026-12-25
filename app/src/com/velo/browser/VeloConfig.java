@@ -140,6 +140,16 @@ public final class VeloConfig {
         VeloTheme.setThemeMode(mode);
     }
 
+    /** 1.3.7: "Kiểu giao diện". Off = Velo's own flat look (the default), on = liquid glass. */
+    public static boolean isLiquidLook(Context ctx) {
+        return prefs(ctx).getBoolean("velo_liquid_look", false);
+    }
+
+    public static void setLiquidLook(Context ctx, boolean liquid) {
+        prefs(ctx).edit().putBoolean("velo_liquid_look", liquid).apply();
+        VeloGlass.setOn(liquid);
+    }
+
     public static final String[] MOTION_LABELS = {"Đầy đủ", "Giảm", "Tắt"};
 
     /** 0 = full, 1 = reduced (fades only, shorter), 2 = off. */

@@ -55,7 +55,7 @@ public final class CapsulePolishTest {
 
         String onSize = Velo113FeaturesTest.body(isl, isl.indexOf("protected void onSizeChanged("));
         assert !onSize.contains("new ") : "Island.onSizeChanged must not allocate RectF per resize";
-        assert onSize.contains("bg.setCornerRadius(h / 2f)") : "pill corner radius matches 28dp and 30dp height";
+        assert isl.contains("bg = VeloGlass.pane(ctx, 99f, 0)") : "a capsule at any height";
 
         String onDraw = Velo113FeaturesTest.body(isl, isl.indexOf("protected void onDraw(Canvas canvas)"));
         assert !onDraw.contains("VeloMotion.mode(") : "Island.onDraw must not read SharedPreferences at 20 fps";
@@ -70,10 +70,6 @@ public final class CapsulePolishTest {
     }
 
     static void testBadgeAndChipAlphaHygiene() throws Exception {
-        String chip = Velo113FeaturesTest.src("BarChip.java");
-        String setAlpha = Velo113FeaturesTest.body(chip, chip.indexOf("public void setAlpha(int alpha)"));
-        assert setAlpha.contains("appliedAlpha") : "BarChip.setAlpha skips redundant invalidateSelf()";
-
         String cap = Velo113FeaturesTest.src("CapsuleBar.java");
         String badge = cap.substring(cap.indexOf("static final class Badge"), cap.indexOf("static final class Island"));
         assert !badge.contains("Typeface.create(") : "Badge reuses a shared static bold Typeface";

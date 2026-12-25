@@ -41,10 +41,8 @@ final class BrowserBarColors {
         int sec = VeloTheme.textSecondary(ui, inc);
 
         ui.rootStack.setBackgroundColor(VeloTheme.bg(ui, inc));
-        // compact capsule: soft fill + hairline edge, full radius
-        ui.omniboxPillShape = new android.graphics.drawable.GradientDrawable();
-        ui.omniboxPillShape.setCornerRadius(ui.dp(20));
-        ui.omniboxPillShape.setColor(pageTint().pillColor());
+        // compact capsule: a long lens over the bar's picture, full radius
+        ui.omniboxPillShape = VeloGlass.pane(ui, VeloGlass.pick(ui, 99f, 20f), pillFill(pageTint().pillColor()));
         applyPillStroke();
         ui.omniboxPill.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(dark ? 0x22FFFFFF : 0x14000000), ui.omniboxPillShape, null));
@@ -60,7 +58,7 @@ final class BrowserBarColors {
         applyProgressDrawable();
         ui.appliedPhoton = VeloActionLight.enabled(ui);
 
-        ui.findBar.setBackgroundColor(VeloTheme.surface(ui, inc));
+        VeloGlass.room(ui.findBar, inc).from(0f, 180f).plain(VeloTheme.surface(ui, inc));
         ui.translate.styleTranslateBar();
         ui.findInput.setTextColor(pri);
         ui.findInput.setHintTextColor(sec);
@@ -173,12 +171,13 @@ final class BrowserBarColors {
         ui.omniboxText.setTextColor(cur == null || cur.isNtp() ? sec : fg);
         boolean split = ui.tabCounterBtn.getParent() == ui.tabSplitBtn;
         if (split) {
-            // the split button is the bar's ink colour with the bar colour cut out of it
-            int solid = bar | 0xFF000000;
-            ui.tabSplitShape.setColor(fg);
-            ui.tabCounterBox.setTextColor(solid);
-            tintIcon(ui.newTabBtn, solid);
-            ui.tabSplitDivider.setBackgroundColor(CapsuleBar.alpha(solid, 0x40));
+            // default look: the split button is the bar's ink colour with the bar colour cut out of it
+            boolean liquid = VeloGlass.on(ui);
+            int ink = liquid ? fg : bar | 0xFF000000;
+            ui.tabSplitShape.setTint(liquid ? BarChip.glassTint(fg) : fg);
+            ui.tabCounterBox.setTextColor(ink);
+            tintIcon(ui.newTabBtn, ink);
+            ui.tabSplitDivider.setBackgroundColor(CapsuleBar.alpha(ink, 0x40));
         } else {
             ui.tabCounterBox.setTextColor(fg);
             tintIcon(ui.newTabBtn, fg);
@@ -192,15 +191,17 @@ final class BrowserBarColors {
         if (ui.omniboxGhostText != null) {
             ui.omniboxGhostText.setTextColor(fg);
         }
-        ui.topToolbar.setBackgroundColor(bar);
-        if (ui.bottomNavToolbar != null) {
-            ui.bottomNavToolbar.setBackgroundColor(bar);
+        for (VeloGlass.Backdrop b : barGlass) {
+            if (b != null) {
+                b.plain(bar).setTone(barTone(bar, b.mode == VeloGlass.INCOGNITO ? VeloTheme.INCOGNITO_TOOLBAR
+                        : b.mode == VeloGlass.DARK ? VeloTheme.DARK_TOOLBAR : VeloTheme.LIGHT_TOOLBAR));
+            }
         }
         if (!ui.ytModeApplied && ui.ytStatusSpacer != null) {
             ui.ytStatusSpacer.setBackgroundColor(bar);
         }
         if (ui.omniboxPillShape != null) {
-            ui.omniboxPillShape.setColor(pill);
+            ui.omniboxPillShape.setTint(pillFill(pill));
         }
         int hairline = (divider & 0x00FFFFFF) | 0x99000000;
         ui.toolbarBottomDivider.setBackgroundColor(hairline);
@@ -242,9 +243,39 @@ final class BrowserBarColors {
         VeloMotion.pressFeedback(b); // same listener each time: a soft press-in
     }
 
+    /** Top and bottom bar: flat in the page colour like the status bar, with a picture only their buttons show. */
+    private final VeloGlass.Backdrop[] barGlass = new VeloGlass.Backdrop[2];
+    BarWaves waves;
+
+    /** The bars stand on the dark or the pale picture, whichever their icons read on. */
+    private void layBarGlass(boolean dark) {
+        int mode = ui.isIncognitoMode() ? VeloGlass.INCOGNITO : dark ? VeloGlass.DARK : VeloGlass.LIGHT;
+        if (barGlass[0] != null && barGlass[0].mode == mode) {
+            return;
+        }
+        barGlass[0] = VeloGlass.room(ui.topToolbar, mode, 0f).from(0f, 36f);
+        barGlass[1] = VeloGlass.room(ui.bottomNavToolbar, mode, 0f)
+                .from(0f, ui.getResources().getConfiguration().screenHeightDp - 24f);
+    }
+
+    /**
+     * Pure rule (unit-tested): the page colour laid over the picture in the bars' buttons. A plain white or dark bar leaves the
+     * picture as it is, a colour far from it takes over fully, so a page's colour fades in without a jump.
+     */
+    static int barTone(int bar, int themeBar) {
+        int far = Math.max(Math.abs((bar >> 16 & 255) - (themeBar >> 16 & 255)),
+                Math.max(Math.abs((bar >> 8 & 255) - (themeBar >> 8 & 255)), Math.abs((bar & 255) - (themeBar & 255))));
+        return (bar & 0x00FFFFFF) | Math.min(255, far * 6) << 24;
+    }
+
+    private int pillFill(int pill) {
+        return VeloGlass.on(ui) ? (pill & 0x00FFFFFF) | 0x7A000000 : pill;
+    }
+
+    /** Default look: a hairline round the address pill (the glass one has its own lit rim). */
     private void applyPillStroke() {
-        if (ui.omniboxPillShape != null) {
-            ui.omniboxPillShape.setStroke(Math.max(1, ui.dp(0.8f)), pageTint().barDark() ? 0x1FFFFFFF : 0x14000000);
+        if (ui.omniboxPillShape != null && !VeloGlass.on(ui)) {
+            ui.omniboxPillShape.outline(Math.max(1, ui.dp(0.8f)), pageTint().barDark() ? 0x1FFFFFFF : 0x14000000);
         }
     }
 
@@ -254,6 +285,23 @@ final class BrowserBarColors {
         boolean dark = t.barDark();
         int pri = t.foreground();
         applyPillStroke();
+        layBarGlass(dark);
+        if (waves == null) {
+            waves = new BarWaves(ui.rootStack, barGlass, new BarWaves.Stage() {
+                @Override
+                public boolean inFront() {
+                    return ui.activityResumed && ui.hasWindowFocus() && ui.activeCustomVideoView == null;
+                }
+
+                @Override
+                public boolean hold() {
+                    // the split layout keeps its top bar; a page being scrolled gets every frame
+                    return ui.barsHider().isHidden() && VeloConfig.getToolbarLayout(ui) != VeloConfig.LAYOUT_SPLIT
+                            || android.os.SystemClock.uptimeMillis() - ui.lastPageTouchMs <= 500L;
+                }
+            });
+        }
+        waves.wake();
         ui.siteInfoBtn.setBackground(VeloTheme.ripple(ui, Color.TRANSPARENT, 16f, dark));
         ui.pillReloadBtn.setBackground(VeloTheme.ripple(ui, Color.TRANSPARENT, 17f, dark));
         // 1.3.0 look: every bar button sits on a frosted disc in the bar's ink colour (it follows the page
@@ -285,10 +333,10 @@ final class BrowserBarColors {
             ui.tabCounterBox.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             ui.tabCounterBox.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13.5f);
-            ui.tabCounterBtn.setBackground(VeloTheme.ripple(ui, Color.TRANSPARENT, 20f, !dark));
+            ui.tabCounterBtn.setBackground(VeloTheme.ripple(ui, Color.TRANSPARENT, 20f, dark == VeloGlass.on(ui)));
             ui.newTabBtn.setScaleType(ImageView.ScaleType.FIT_CENTER);
             ui.newTabBtn.setImageDrawable(VeloIcons.stroke(ui, VeloIcons.PLUS, 20, Color.WHITE));
-            ui.newTabBtn.setBackground(VeloTheme.ripple(ui, Color.TRANSPARENT, 20f, !dark));
+            ui.newTabBtn.setBackground(VeloTheme.ripple(ui, Color.TRANSPARENT, 20f, dark == VeloGlass.on(ui)));
         } else {
             tabCounterFrame = VeloTheme.rounded(ui, Color.TRANSPARENT, 6.5f, Math.max(2, ui.dp(1.9f)), pri);
             ui.tabCounterBox.setBackground(tabCounterFrame);

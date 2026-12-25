@@ -312,7 +312,7 @@ final class BrowserPageClient extends WebViewClient {
             }
             ui.pageScripts.injectShieldsAndMediaScripts(view, url);
             if (tab == ui.activeTab()) {
-                ui.barsHider().pageSettled();
+                ui.barsHider().pageArrived();
             }
             ui.barColors.probePageTint(tab, view, 0L);
             ui.barColors.probePageTint(tab, view, 350L);

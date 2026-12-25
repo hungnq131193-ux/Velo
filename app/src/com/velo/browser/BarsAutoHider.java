@@ -49,6 +49,12 @@ final class BarsAutoHider {
 
         /** The bars finished hiding (true) or start showing again (false): the reading island follows. */
         void onBarsHidden(boolean hidden);
+
+        /** 1.3.7: runs {@link PageBottomFit} in the shown page, then {@code done}. */
+        void fitPageBottom(int stripPx, int fullPx, int widePx, Runnable done);
+
+        /** 1.3.7: what the page keeps at its bottom edge goes up / down with the bottom toolbar. */
+        void liftPageBottom(boolean lift, long ms);
     }
 
     private final Context ctx;
@@ -94,7 +100,7 @@ final class BarsAutoHider {
     private boolean layoutWatch = false;
     /** Bumped by each stretch(): a queued column-height fix from an older stretch is dropped. */
     private int stretchGen = 0;
-    private static final long SETTLE_MS = 700L;
+    private static final long SETTLE_MS = 300L;
 
     /**
      * Page still (no finger, no scroll for a moment, bars shown): the only moment the page box changes size.
@@ -114,13 +120,54 @@ final class BarsAutoHider {
                 return;
             }
             boolean want = host.autoHideAllowed() && host.pageAllowsHiding();
-            if (want && !stretched) {
-                stretch();
-            } else if (!want && stretched) {
-                unstretch();
+            int strip = stretched ? stretchBottom : bottomContentHeight();
+            View box = pageBox();
+            if (!want || strip <= 0 || box == null) {
+                sizeBox(want);
+                return;
+            }
+            // 1.3.7: the page makes room for the bottom toolbar first; a busy page is not waited for
+            int full = box.getHeight() + (stretched ? 0 : strip);
+            host.fitPageBottom(strip, full, box.getWidth(), stretched ? null : growBox);
+            if (!stretched) {
+                host.column().removeCallbacks(growBox);
+                host.column().postDelayed(growBox, PAGE_ANSWER_MS);
             }
         }
     };
+
+    private static final long PAGE_ANSWER_MS = 150L;
+
+    private final Runnable growBox = new Runnable() {
+        @Override
+        public void run() {
+            if (host.column() == null) {
+                return;
+            }
+            host.column().removeCallbacks(this);
+            if (hidden || stretched) {
+                return;
+            }
+            if (fingerDown || animating || SystemClock.uptimeMillis() - lastMoveMs < SETTLE_MS) {
+                scheduleSettle();
+                return;
+            }
+            sizeBox(host.autoHideAllowed() && host.pageAllowsHiding());
+        }
+    };
+
+    /** 1.3.7: a swipe down came before the box was sized; the bars go as soon as it is. */
+    private boolean hideWanted = false;
+
+    private void sizeBox(boolean want) {
+        if (want && !stretched) {
+            if (stretch() && hideWanted) {
+                hide();
+            }
+        } else if (!want && stretched) {
+            unstretch();
+        }
+    }
 
     private final Runnable hideEnd = new Runnable() {
         @Override
@@ -329,6 +376,16 @@ final class BarsAutoHider {
         scheduleSettle();
     }
 
+    /** 1.3.7: a new page just appeared: sized at once, so that the very first swipe hides the bars. */
+    void pageArrived() {
+        hideWanted = false;
+        lastMoveMs = 0L;
+        if (!hidden && host.column() != null) {
+            host.column().removeCallbacks(settle);
+            host.column().post(settle);
+        }
+    }
+
     private void scheduleSettle() {
         if (!hidden && host.column() != null) {
             host.column().removeCallbacks(settle);
@@ -394,6 +451,8 @@ final class BarsAutoHider {
         int threshold = VeloTheme.dp(ctx, 28);
         if (!hidden && scrollAccum > threshold && y > VeloTheme.dp(ctx, 64)) {
             hide();
+        } else if (!hidden && scrollAccum < -threshold) {
+            hideWanted = false;
         } else if (hidden && scrollAccum < -threshold) {
             show(true);
         }
@@ -452,11 +511,13 @@ final class BarsAutoHider {
         if (!stretched) {
             // 1.3.6: scrolled before the page box was sized (right after loading): the bars stay for this swipe.
             // Resizing now would lay the page out again mid-scroll; settle does it once the page is still.
+            hideWanted = true;
             return;
         }
         host.column().removeCallbacks(settle);
         host.column().removeCallbacks(showEnd);
         hidden = true;
+        hideWanted = false;
         scrollAccum = 0;
         final LinearLayout topBar = host.topBar();
         final LinearLayout bottomBar = host.bottomBar();
@@ -495,6 +556,7 @@ final class BarsAutoHider {
             }
         }
         if (bottom) {
+            host.liftPageBottom(false, d);
             if (d <= 0) {
                 bottomBar.animate().cancel();
                 bottomBar.setTranslationY(botH);
@@ -523,6 +585,7 @@ final class BarsAutoHider {
         if (host.column() == null) {
             return;
         }
+        hideWanted = false;
         if (!hidden) {
             if (!animate && stretched) {
                 unstretch(); // mode change (address editor, video, new tab page): plain layout right away
@@ -597,6 +660,7 @@ final class BarsAutoHider {
             }
         }
         if (bottom) {
+            host.liftPageBottom(true, d);
             VeloMotion.animate(bottomBar, d, curve, false).translationY(0f).start();
             if (divider != null) {
                 VeloMotion.animate(divider, d, curve, false).translationY(0f).start();
