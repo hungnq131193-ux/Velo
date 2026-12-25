@@ -489,6 +489,8 @@ final class CapsuleBar {
         private final RectF arcRect = new RectF();
         /** A drop of glass floating over the page. */
         private final VeloGlass.Pane bg;
+        private final BarWaves waves;
+        private long movedMs;
         private String host = "";
         private String position = "";
         private String appliedDesc = "";
@@ -523,6 +525,17 @@ final class CapsuleBar {
             dim.setTextSize(12f * density);
             dim.setFontFeatureSettings("tnum");
             bg = VeloGlass.pane(ctx, 99f, 0);
+            waves = new BarWaves(this, new BarWaves.Water[]{bg}, BarWaves.CALM_FRAME_MS, new BarWaves.Stage() {
+                @Override
+                public boolean inFront() {
+                    return isShown() && hasWindowFocus();
+                }
+
+                @Override
+                public boolean hold() {
+                    return SystemClock.uptimeMillis() - movedMs <= 500L; // the page is scrolling: it gets every frame
+                }
+            });
             setBackground(bg);
             setElevation(3f * density);
             setClickable(true);
@@ -538,6 +551,7 @@ final class CapsuleBar {
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             motionMode = VeloMotion.mode(getContext());
+            waves.wake();
         }
 
         /** Reading progress of the page (0..1), or a negative value to hide the rim light. */
@@ -545,6 +559,8 @@ final class CapsuleBar {
             float v = p < 0f ? -1f : Math.min(1f, p);
             if (Math.abs(v - progress) >= 0.004f || (v < 0f) != (progress < 0f)) {
                 progress = v;
+                movedMs = SystemClock.uptimeMillis();
+                waves.wake();
                 rimDirty = true;
                 invalidate();
             }

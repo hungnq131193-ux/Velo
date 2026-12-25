@@ -253,9 +253,9 @@ final class BrowserBarColors {
         if (barGlass[0] != null && barGlass[0].mode == mode) {
             return;
         }
-        barGlass[0] = VeloGlass.room(ui.topToolbar, mode, 0f).from(0f, 36f);
+        barGlass[0] = VeloGlass.room(ui.topToolbar, mode, 0f).from(0f, 36f).lively();
         barGlass[1] = VeloGlass.room(ui.bottomNavToolbar, mode, 0f)
-                .from(0f, ui.getResources().getConfiguration().screenHeightDp - 24f);
+                .from(0f, ui.getResources().getConfiguration().screenHeightDp - 24f).lively();
     }
 
     /**
@@ -287,7 +287,7 @@ final class BrowserBarColors {
         applyPillStroke();
         layBarGlass(dark);
         if (waves == null) {
-            waves = new BarWaves(ui.rootStack, barGlass, new BarWaves.Stage() {
+            waves = new BarWaves(ui.rootStack, barGlass, BarWaves.FRAME_MS, new BarWaves.Stage() {
                 @Override
                 public boolean inFront() {
                     return ui.activityResumed && ui.hasWindowFocus() && ui.activeCustomVideoView == null;
@@ -296,7 +296,8 @@ final class BrowserBarColors {
                 @Override
                 public boolean hold() {
                     // the split layout keeps its top bar; a page being scrolled gets every frame
-                    return ui.barsHider().isHidden() && VeloConfig.getToolbarLayout(ui) != VeloConfig.LAYOUT_SPLIT
+                    return ui.barsHider().isHidden() && (VeloConfig.getToolbarLayout(ui) != VeloConfig.LAYOUT_SPLIT
+                            || VeloConfig.isHideBarsFully(ui))
                             || android.os.SystemClock.uptimeMillis() - ui.lastPageTouchMs <= 500L;
                 }
             });

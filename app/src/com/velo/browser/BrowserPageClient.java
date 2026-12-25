@@ -294,7 +294,9 @@ final class BrowserPageClient extends WebViewClient {
             }
         }
         if (tab == ui.activeTab()) {
-            ui.showBars(true);
+            if (!ui.barsHider().staysHidden()) {
+                ui.showBars(true);
+            }
             VeloMotion.progressTo(ui.loadProgressBar, 12);
             ui.tabMotion.playGleam();
             ui.bars.refreshToolbarForActiveTab();

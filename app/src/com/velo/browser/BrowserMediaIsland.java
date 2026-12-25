@@ -308,11 +308,18 @@ final class BrowserMediaIsland {
         boolean bgMedia = CapsuleBar.shouldShowMediaIsland(hasBackgroundMedia(),
                 ui.activeCustomVideoView != null, ui.pip.isInPipCompat() || ui.pipSessionFromFullscreen,
                 ui.imeKeyboardVisible, ui.thumbs.overlayCoversPage());
+        boolean covered = ui.activeCustomVideoView != null || ui.pip.isInPipCompat()
+                || ui.imeKeyboardVisible || ui.thumbs.overlayCoversPage();
+        boolean fully = shown && VeloConfig.isHideBarsFully(ui);
+        // the only way back to the bars: a tab grid or a page still being uncovered lies over it, never removes it
+        showBarsHandle(fully && ui.activeCustomVideoView == null && !ui.pip.isInPipCompat() && !ui.imeKeyboardVisible);
+        if (fully) {
+            shown = false; // 1.3.8 "Ẩn hẳn": the page keeps the whole screen, no pill either
+        }
         if (bgMedia) {
             shown = true;
         }
-        if (shown && (ui.activeCustomVideoView != null || ui.pip.isInPipCompat()
-                || ui.imeKeyboardVisible || ui.thumbs.overlayCoversPage())) {
+        if (shown && covered) {
             shown = false; // 1.2.0: the "host · 2/3" pill floated over fullscreen video and the PiP window
         }
         if (!shown) {
@@ -402,6 +409,32 @@ final class BrowserMediaIsland {
                         .setStartDelay(barsAutoHiddenForIsland ? d / 3 : 0L)
                         .alpha(1f).scaleX(1f).scaleY(1f).start();
             }
+        }
+    }
+
+    private BarsHandle barsHandle;
+
+    /** 1.3.8 "Ẩn hẳn": the small handle at the screen edge that brings the bars back. */
+    private void showBarsHandle(boolean show) {
+        if (!show) {
+            if (barsHandle != null) {
+                ui.rootStack.removeView(barsHandle);
+            }
+            return;
+        }
+        if (barsHandle == null) {
+            barsHandle = new BarsHandle(ui, new Runnable() {
+                @Override
+                public void run() {
+                    ui.barsHider().callUp();
+                }
+            });
+        }
+        barsHandle.style(VeloTheme.isDark(ui, ui.isIncognitoMode()), VeloConfig.isLeftHanded(ui));
+        if (barsHandle.getParent() == null) {
+            // above the page, under the full-screen layers, like the island
+            ui.rootStack.addView(barsHandle, ui.rootStack.indexOfChild(ui.mainBarsColumn) + 1, barsHandle.place());
+            barsHandle.comeIn();
         }
     }
 

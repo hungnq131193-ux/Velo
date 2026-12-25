@@ -288,7 +288,7 @@ public final class SiteCardMenu {
     // ------------------------------------------------------------------ sheet
 
     public static VeloSheet show(Context ctx, final State st, final Host host) {
-        final VeloSheet sheet = new VeloSheet(ctx, st.incognito).flowing();
+        final VeloSheet sheet = new VeloSheet(ctx, st.incognito);
         new Builder(ctx, sheet, st, host).build();
         sheet.show();
         return sheet;

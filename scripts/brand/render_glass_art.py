@@ -13,23 +13,22 @@ from PIL import Image
 W, H, SS = 720, 1600, 2
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "app", "res", "drawable-nodpi")
 
+# One calm family of colours per picture (1.3.8): neighbours differ in depth, hardly in hue, and only the thin
+# lit lips are crisp, so the eye rests while a lens still has lines to bend.
 # sheet colours from back to front: (hollow, body, lip)
 MODES = {
     "dark": dict(
-        back=0x050814, shade=0.72, lip=0.62, glow=0.55,
-        sheets=[(0x070C22, 0x14256E, 0x5C8DFF), (0x060B1F, 0x0F3A78, 0x58D0FF), (0x0B0A26, 0x2C2390, 0x9A8BFF),
-                (0x070D26, 0x173AA6, 0x7DB2FF), (0x140815, 0x7A2A3C, 0xFFB08A), (0x080B22, 0x1B2A8C, 0x86A0FF),
-                (0x05101F, 0x0E4C7E, 0x74E4FF), (0x0C0A28, 0x35279C, 0xB09CFF)]),
+        back=0x0A0F1B, shade=0.46, lip=0.58, glow=0.34,
+        sheets=[(0x0C1322, 0x1A2B4C, 0x86A9E8), (0x0D1525, 0x20345A, 0x93B6F0), (0x0C1424, 0x1B3050, 0x86B4E4),
+                (0x0E1528, 0x232F58, 0x9BADEE), (0x0C1322, 0x182A48, 0x84A8E2)]),
     "light": dict(
-        back=0xDCE6FB, shade=0.17, lip=0.95, glow=0.75,
-        sheets=[(0xC2D3F8, 0xDFE8FD, 0xFFFFFF), (0xB4DDF3, 0xD9F0FB, 0xFFFFFF), (0xCBC8F6, 0xE5E4FC, 0xFFFFFF),
-                (0xB3CBFA, 0xD9E5FE, 0xFFFFFF), (0xF6C7B4, 0xFDE6DC, 0xFFFFFF), (0xBFD0FA, 0xE0E9FE, 0xFFFFFF),
-                (0xACDDF0, 0xD6F0FA, 0xFFFFFF), (0xC8C6F7, 0xE6E5FD, 0xFFFFFF)]),
+        back=0xE6EDF9, shade=0.105, lip=0.95, glow=0.70,
+        sheets=[(0xD3DEF3, 0xECF2FC, 0xFFFFFF), (0xCBD9F2, 0xE6EEFB, 0xFFFFFF), (0xD0E0F2, 0xEAF3FB, 0xFFFFFF),
+                (0xD2DAF3, 0xEBEFFC, 0xFFFFFF), (0xCDDBF1, 0xE8F0FB, 0xFFFFFF)]),
     "incognito": dict(
-        back=0x0C0A11, shade=0.70, lip=0.50, glow=0.50,
-        sheets=[(0x110E18, 0x342B47, 0xA996D8), (0x100E16, 0x2B2A44, 0x9AA3DA), (0x140E19, 0x432C52, 0xC79BE0),
-                (0x100D17, 0x302A49, 0xA39ADC), (0x160D14, 0x55303F, 0xE6A5B4), (0x110E18, 0x352C50, 0xB2A2E6),
-                (0x0E0F17, 0x293247, 0x9FBAD8), (0x140F1C, 0x40305A, 0xC5ABEE)]),
+        back=0x0E0C14, shade=0.46, lip=0.46, glow=0.32,
+        sheets=[(0x13111B, 0x2A2539, 0xA79CCB), (0x14121D, 0x302B42, 0xB1A6D6), (0x12111A, 0x272638, 0x9F9FCB),
+                (0x15121D, 0x322A41, 0xB4A4D2), (0x13111B, 0x282437, 0xA69BCA)]),
 }
 
 
@@ -49,17 +48,17 @@ def paint(mode):
     v = -x * np.sin(a) + y * np.cos(a)
     img = np.empty((h, w, 3), np.float32)
     img[:] = rgb(m["back"])
-    n = 15
+    n = 10
     for i in range(n):
         hollow, body, lip = (rgb(c) for c in m["sheets"][i % len(m["sheets"])])
-        edge = (-0.14 + i * 0.178 + 0.085 * np.sin(u * (3.1 + 0.35 * np.sin(i * 1.7)) + i * 1.9)
-                + 0.032 * np.sin(u * 7.3 + i * 2.6))
+        edge = (-0.16 + i * 0.262 + 0.105 * np.sin(u * (3.1 + 0.35 * np.sin(i * 1.7)) + i * 1.9)
+                + 0.022 * np.sin(u * 6.1 + i * 2.6))
         # distance below the lip, corrected for the slope so that lines keep their width
         slope = np.gradient(edge, axis=1) * w * np.cos(a)
         d = (v - edge) / np.sqrt(1 + (slope * 1.1) ** 2)
         # the sheet's shadow on what lies behind it
-        img *= (1 - m["shade"] * np.exp(np.minimum(d, 0) / 0.036))[..., None]
-        depth = np.clip(d / 0.27, 0, 1)
+        img *= (1 - m["shade"] * np.exp(np.minimum(d, 0) / 0.050))[..., None]
+        depth = np.clip(d / 0.40, 0, 1)
         run = 0.5 + 0.5 * np.sin(u * 2.4 + i * 1.15)
         col = body + (hollow - body) * (depth ** 0.62)[..., None]
         # light gathers under the lip, then a crisp line runs along it

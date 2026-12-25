@@ -28,6 +28,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.BooleanSupplier;
 
 /**
  * Liquid glass (1.3.7). A {@link Backdrop} is the picture a screen, a sheet or a toolbar stands on; every
@@ -179,8 +180,14 @@ final class VeloGlass {
             + "  return mix(c, clamp(uTone.rgb + (c - uMean) * uSwing, 0.0, 1.0), uTone.a);"
             + "}";
 
-    private static final String FLOOR = "uniform shader art; uniform float2 uAt;" + TONE
-            + "half4 main(float2 p) { return half4(half3(toned(float3(art.eval(p + uAt).rgb))), 1.0); }";
+    /** Slow waves in the picture: phase, height, waves per pixel. The floor and the lenses on it use the same ones. */
+    private static final String WAVE = "uniform float3 uWave;"
+            + "float2 wavy(float2 q) {"
+            + "  return q + uWave.y * float2(sin(q.y * uWave.z + uWave.x * 1.7), cos(q.x * uWave.z * 0.8 + uWave.x * 1.3));"
+            + "}";
+
+    private static final String FLOOR = "uniform shader art; uniform float2 uAt;" + TONE + WAVE
+            + "half4 main(float2 p) { return half4(half3(toned(float3(art.eval(wavy(p + uAt)).rgb))), 1.0); }";
 
     private static final String LENS =
             "uniform shader art;"
@@ -195,9 +202,9 @@ final class VeloGlass {
             + "uniform float uShade;"
             + "uniform float uHaze;"
             + "uniform float4 uTint;"
-            + "uniform float3 uWave;"
             + "uniform float uZoom;"
             + TONE
+            + WAVE
             + "float edge(float2 p) {"
             + "  float2 h = (uBox.zw - uBox.xy) * 0.5;"
             + "  float2 a = abs(p - (uBox.xy + uBox.zw) * 0.5) - h + uCorner;"
@@ -210,10 +217,8 @@ final class VeloGlass {
             + "  float t = clamp(1.0 + d / uEdge, 0.0, 1.0);"
             // the body of the pane is a weak magnifier, so lines behind it break at the edge
             + "  float2 q = p - (p - (uBox.xy + uBox.zw) * 0.5) * 0.10 + uAt;"
-            // toolbar only: a smaller picture, so that folds pass through every button, with slow waves in it
-            // (phase, height, waves per pixel)
-            + "  q *= uZoom;"
-            + "  q += uWave.y * float2(sin(q.y * uWave.z + uWave.x * 1.7), cos(q.x * uWave.z * 0.8 + uWave.x * 1.3));"
+            // toolbar only: a smaller picture, so that folds pass through every button
+            + "  q = wavy(q * uZoom);"
             + "  float3 c;"
             + "  float shine = 0.0;"
             + "  float dim = 0.0;"
@@ -270,6 +275,9 @@ final class VeloGlass {
             b.plain(mode == LIGHT ? VeloTheme.LIGHT_BG : mode == DARK ? VeloTheme.DARK_BG : VeloTheme.INCOGNITO_BG);
         }
         boolean first = !(v.getBackground() instanceof Backdrop);
+        if (!first) {
+            b.drift.set((Backdrop) v.getBackground()); // rebuilt in place: the waves go on from where they were
+        }
         int l = v.getPaddingLeft();
         int t = v.getPaddingTop();
         int r = v.getPaddingRight();
@@ -308,13 +316,81 @@ final class VeloGlass {
 
     private static final int TAG_SYNC = 0x7f5e0137;
 
-    /** Before each frame: panes that moved over their backdrop have something else behind them. */
-    private static final class Sync implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener {
+    /** How far the picture has flowed. */
+    private static final class Drift {
+        float phase;
+        float x;
+        float y;
+
+        /** The gentle pace: a third of the toolbar's. */
+        void calm(float seconds, float dp) {
+            phase = seconds * 0.45f;
+            x = seconds * 4f * dp;
+            y = seconds * 1.5f * dp;
+        }
+
+        void set(Backdrop b) {
+            phase = b.drift.phase;
+            x = b.drift.x;
+            y = b.drift.y;
+        }
+    }
+
+    /**
+     * Before each frame: panes that moved over their backdrop have something else behind them. Also keeps the gentle
+     * waves of a room going while it is looked at (1.3.8); a {@link Backdrop#lively} one is moved by its owner.
+     */
+    private static final class Sync implements View.OnAttachStateChangeListener, ViewTreeObserver.OnPreDrawListener,
+            ViewTreeObserver.OnScrollChangedListener, ViewTreeObserver.OnWindowFocusChangeListener,
+            BarWaves.Water, BarWaves.Stage {
         private final View v;
         private ViewTreeObserver on;
+        private BarWaves waves;
+        private boolean seen;
 
         Sync(View v) {
             this.v = v;
+        }
+
+        private void wake() {
+            if (on(v.getContext()) && v.getBackground() instanceof Backdrop && !((Backdrop) v.getBackground()).lively) {
+                if (waves == null) {
+                    waves = new BarWaves(v, new BarWaves.Water[]{this}, BarWaves.CALM_FRAME_MS, this);
+                }
+                waves.wake();
+            }
+        }
+
+        @Override
+        public void flow(float phase) {
+            if (v.getBackground() instanceof Backdrop) {
+                ((Backdrop) v.getBackground()).calm(phase);
+            }
+        }
+
+        @Override
+        public boolean inFront() {
+            return v.isShown() && v.hasWindowFocus() && v.getBackground() instanceof Backdrop;
+        }
+
+        @Override
+        public boolean hold() {
+            BooleanSupplier c = ((Backdrop) v.getBackground()).covered;
+            return v.getTranslationY() != 0f || c != null && c.getAsBoolean(); // sliding, or nothing of it to see
+        }
+
+        @Override
+        public void onScrollChanged() {
+            if (seen) {
+                wake();
+            }
+        }
+
+        @Override
+        public void onWindowFocusChanged(boolean hasFocus) {
+            if (hasFocus && seen) {
+                wake();
+            }
         }
 
         @Override
@@ -322,6 +398,8 @@ final class VeloGlass {
             if (on == null) {
                 on = v.getViewTreeObserver();
                 on.addOnPreDrawListener(this);
+                on.addOnScrollChangedListener(this);
+                on.addOnWindowFocusChangeListener(this);
             }
         }
 
@@ -329,20 +407,30 @@ final class VeloGlass {
         public void onViewDetachedFromWindow(View view) {
             ViewTreeObserver o = on != null && on.isAlive() ? on : v.getViewTreeObserver();
             o.removeOnPreDrawListener(this);
+            o.removeOnScrollChangedListener(this);
+            o.removeOnWindowFocusChangeListener(this);
             on = null;
+            seen = false;
         }
 
         @Override
         public boolean onPreDraw() {
             Drawable bg = v.getBackground();
-            if (bg instanceof Backdrop && v.isShown()) {
+            boolean shown = bg instanceof Backdrop && v.isShown();
+            if (shown) {
                 ((Backdrop) bg).sync();
+            }
+            if (shown != seen) {
+                seen = shown;
+                if (shown) {
+                    wake();
+                }
             }
             return true;
         }
     }
 
-    static final class Backdrop extends Drawable {
+    static final class Backdrop extends Drawable implements BarWaves.Water {
         final int mode;
         private final Resources res;
         private final float corner;
@@ -359,10 +447,12 @@ final class VeloGlass {
         private int tone;
         private int solidEdge;
         private int flat;
-        private float phase;
-        private float flowX;
-        private float flowY;
+        private final Drift drift = new Drift();
+        private boolean lively;
+        private BooleanSupplier covered;
         private boolean grounded;
+        private Shader rim;
+        private float rimH;
         private Drawable over;
         private int version;
 
@@ -406,10 +496,36 @@ final class VeloGlass {
         }
 
         /** Moves the picture inside the panes, not the bar: a slow drift with waves; {@code phase} in seconds. */
-        void flow(float phase) {
-            this.phase = phase;
-            flowX = phase * 15f * dp;
-            flowY = phase * 5f * dp;
+        @Override
+        public void flow(float phase) {
+            drift.phase = phase;
+            drift.x = phase * 15f * dp;
+            drift.y = phase * 5f * dp;
+            moved();
+        }
+
+        /** The gentle waves: the picture and the glass on it move as one, so lenses keep fitting it. */
+        private void calm(float phase) {
+            drift.calm(phase, dp);
+            if (flat == 0) {
+                invalidateSelf();
+            }
+            moved();
+        }
+
+        /** The owner moves this one with {@link #flow}. */
+        Backdrop lively() {
+            lively = true;
+            return this;
+        }
+
+        /** True while something else lies over the whole room: its waves wait. */
+        Backdrop restWhile(BooleanSupplier covered) {
+            this.covered = covered;
+            return this;
+        }
+
+        private void moved() {
             scratch.addAll(panes);
             for (int i = 0; i < scratch.size(); i++) {
                 Pane p = scratch.get(i);
@@ -507,15 +623,18 @@ final class VeloGlass {
             if (gpu) {
                 RuntimeShader s = (RuntimeShader) floor;
                 s.setInputShader("art", a.sharpShader);
-                s.setFloatUniform("uAt", atX - box.left, atY - box.top);
+                s.setFloatUniform("uAt", atX + drift.x - box.left, atY + drift.y - box.top);
+                s.setFloatUniform("uWave", drift.phase, ROOM_WAVE * dp, ROOM_WAVES / dp);
                 VeloGlass.setTone(s, a, tone, mode);
                 paint.setShader(s);
                 canvas.drawRoundRect(box, corner, corner, paint);
             } else {
                 int save = canvas.save();
                 paint.setShader(a.sharpShader);
-                canvas.translate(box.left - atX, box.top - atY);
-                canvas.drawRoundRect(atX, atY, atX + box.width(), atY + box.height(), corner, corner, paint);
+                float x = atX + drift.x;
+                float y = atY + drift.y;
+                canvas.translate(box.left - x, box.top - y);
+                canvas.drawRoundRect(x, y, x + box.width(), y + box.height(), corner, corner, paint);
                 canvas.restoreToCount(save);
                 if (Color.alpha(tone) != 0) {
                     paint.setShader(null);
@@ -540,8 +659,13 @@ final class VeloGlass {
         private void drawRim(Canvas canvas) {
             if (corner > 0) {
                 float in = edge.getStrokeWidth() * 0.5f;
-                edge.setShader(new LinearGradient(0, box.top, 0, box.top + Math.min(box.height(), 120 * dp),
-                        mode == LIGHT ? 0xFFFFFFFF : 0x80FFFFFF, 0x0FFFFFFF, Shader.TileMode.CLAMP));
+                float h = Math.min(box.height(), 120 * dp);
+                if (rim == null || rimH != h) { // the waves draw this often
+                    rimH = h;
+                    rim = new LinearGradient(0, box.top, 0, box.top + h,
+                            mode == LIGHT ? 0xFFFFFFFF : 0x80FFFFFF, 0x0FFFFFFF, Shader.TileMode.CLAMP);
+                }
+                edge.setShader(rim);
                 canvas.drawRoundRect(box.left + in, box.top + in, box.right - in, box.bottom - in, corner, corner, edge);
             }
         }
@@ -576,6 +700,9 @@ final class VeloGlass {
     // ================================================================== panes
 
     private static final float BAR_ZOOM = 2.6f;
+    /** Waves in a whole picture: lower and longer than in the small buttons (dp, radians per dp). */
+    private static final float ROOM_WAVE = 7f;
+    private static final float ROOM_WAVES = 0.022f;
 
     /** Glass standing in for a neutral surface colour; {@code cornerDp} above half the height gives a capsule. */
     static Pane pane(Context ctx, float cornerDp, int tint) {
@@ -637,7 +764,7 @@ final class VeloGlass {
         }
     }
 
-    static class Pane extends Drawable {
+    static class Pane extends Drawable implements BarWaves.Water {
         private final Resources res;
         private final float dp;
         private final float cornerDp;
@@ -655,6 +782,8 @@ final class VeloGlass {
         private int tint;
         private int stroke;
         private float strokePx;
+        /** Glass floating over a web page: no room below, its picture flows by itself. */
+        private Drift own;
         private float haze = 0.75f;
         private float discDp;
         private int alpha = 255;
@@ -690,6 +819,15 @@ final class VeloGlass {
         Pane clear() {
             haze = 0.12f;
             return this;
+        }
+
+        @Override
+        public void flow(float phase) {
+            if (own == null) {
+                own = new Drift();
+            }
+            own.calm(phase, dp);
+            invalidateSelf();
         }
 
         /** A round button of this diameter in the middle of the view, whatever the view's size. */
@@ -838,10 +976,12 @@ final class VeloGlass {
             float small = Math.min(box.width(), box.height());
             s.setInputShader("art", a.sharpShader);
             s.setInputShader("soft", a.softShader);
-            boolean bar = room != null && room.flat != 0;
-            s.setFloatUniform("uAt", bar ? atX + room.flowX : atX, bar ? atY + room.flowY : atY);
+            Drift f = room != null ? room.drift : own;
+            boolean bar = room != null ? room.flat != 0 : own != null;
+            s.setFloatUniform("uAt", f != null ? atX + f.x : atX, f != null ? atY + f.y : atY);
             s.setFloatUniform("uZoom", bar ? BAR_ZOOM : 1f);
-            s.setFloatUniform("uWave", bar ? room.phase : 0f, bar ? 9f * dp : 0f, 0.045f / dp);
+            s.setFloatUniform("uWave", f != null ? f.phase : 0f, f == null ? 0f : (bar ? 9f : ROOM_WAVE) * dp,
+                    (bar ? 0.045f : ROOM_WAVES) / dp);
             s.setFloatUniform("uBox", box.left, box.top, box.right, box.bottom);
             s.setFloatUniform("uCorner", corner);
             s.setFloatUniform("uDp", dp);
@@ -868,8 +1008,9 @@ final class VeloGlass {
                 float cx = box.centerX();
                 float cy = box.centerY();
                 matrix.setScale(k, k);
-                float x = room != null ? atX + room.flowX : atX;
-                float y = room != null ? atY + room.flowY : atY;
+                Drift f = room != null ? room.drift : own;
+                float x = f != null ? atX + f.x : atX;
+                float y = f != null ? atY + f.y : atY;
                 matrix.postTranslate(cx - (cx + x) * 1.25f, cy - (cy + y) * 1.25f);
                 still.setLocalMatrix(matrix);
                 paint.setShader(still);

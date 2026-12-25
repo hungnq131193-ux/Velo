@@ -767,8 +767,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 }
 
                 @Override
+                public boolean hideFully() {
+                    return VeloConfig.isHideBarsFully(VeloBrowserActivity.this);
+                }
+
+                @Override
                 public boolean keepTopBar() {
-                    return VeloConfig.getToolbarLayout(VeloBrowserActivity.this) == VeloConfig.LAYOUT_SPLIT
+                    return !hideFully() && VeloConfig.getToolbarLayout(VeloBrowserActivity.this) == VeloConfig.LAYOUT_SPLIT
                             && bottomNavToolbar != null && bottomNavToolbar.getParent() == mainBarsColumn
                             && bottomNavToolbar.getVisibility() == View.VISIBLE;
                 }
@@ -1165,7 +1170,8 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             }
         }
         if (ev != null) {
-            barsHider().onTouch(ev.getActionMasked()); // 1.2.5: the page box never shrinks under a finger
+            barsHider().onTouch(ev.getActionMasked(), isTouchOnView(viewportContainer, ev)
+                    && !isTouchOnView(topToolbar, ev) && !isTouchOnView(bottomNavToolbar, ev)); // 1.2.5: the page box never shrinks under a finger
         }
         if (ev != null && tabGestures.toolbarSwipe().onTouch(ev)) {
             return true;
@@ -2795,6 +2801,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 rootStack.requestApplyInsets();
             }
         });
+        island.refreshIslandVisibility(); // 1.3.8: back from video: the handle (or the island) of hidden bars returns
     }
 
     @Override

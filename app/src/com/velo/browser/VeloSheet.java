@@ -35,7 +35,6 @@ public final class VeloSheet {
     private boolean dismissing = false;
     private OnDismiss onDismiss;
     private final android.app.Activity host;
-    private BarWaves waves;
 
     public VeloSheet(Context ctx, boolean incognito) {
         this.incognito = incognito;
@@ -49,9 +48,6 @@ public final class VeloSheet {
         frame = new FrameLayout(ctx) {
             @Override
             public boolean onInterceptTouchEvent(MotionEvent ev) {
-                if (waves != null) {
-                    waves.wake();
-                }
                 return dragHelper.intercept(ev) || super.onInterceptTouchEvent(ev);
             }
 
@@ -125,27 +121,6 @@ public final class VeloSheet {
 
     public VeloSheet setOnDismiss(OnDismiss d) {
         this.onDismiss = d;
-        return this;
-    }
-
-    /** Liquid look: the sheet itself is flat like the toolbar; the picture lives and moves only inside its buttons. */
-    VeloSheet flowing() {
-        if (VeloGlass.on(getContext())) {
-            VeloGlass.Backdrop b = VeloGlass.liquidSheet(card, incognito)
-                    .plain(VeloTheme.surfaceElevated(getContext(), incognito));
-            b.setTone(0);
-            waves = new BarWaves(card, new VeloGlass.Backdrop[]{b}, new BarWaves.Stage() {
-                @Override
-                public boolean inFront() {
-                    return dialog.isShowing() && card.getWindowVisibility() == View.VISIBLE;
-                }
-
-                @Override
-                public boolean hold() {
-                    return card.getTranslationY() != 0f; // sliding in or out, or under the finger
-                }
-            });
-        }
         return this;
     }
 
@@ -251,9 +226,6 @@ public final class VeloSheet {
         });
         animateIn(card);
         pushBack(true);
-        if (waves != null) {
-            waves.wake();
-        }
     }
 
     /**

@@ -720,6 +720,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         st.layout = clamp(VeloConfig.getToolbarPositionIndex(this), 3);
         st.showBack = VeloConfig.isShowBackButton(this);
         st.autoHide = VeloConfig.isAutoHideBars(this);
+        st.hideFully = VeloConfig.isHideBarsFully(this);
         st.pageTint = VeloConfig.isPageTint(this) && !incognito;
         st.webDark = VeloConfig.isWebDarkForced(this);
         st.dark = VeloTheme.isDark(this, incognito);
@@ -738,7 +739,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         }
         SettingsMirror.State st = mirrorState();
         boolean same = mirrorShown != null && mirrorShown.layout == st.layout && mirrorShown.showBack == st.showBack
-                && mirrorShown.autoHide == st.autoHide && mirrorShown.pageTint == st.pageTint
+                && mirrorShown.autoHide == st.autoHide && mirrorShown.hideFully == st.hideFully
+                && mirrorShown.pageTint == st.pageTint
                 && mirrorShown.webDark == st.webDark && mirrorShown.dark == st.dark;
         if (same) {
             return;
@@ -1046,13 +1048,17 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                                 refreshSummaries();
                             }
                         }));
-        toggle(gBars, "Tự ẩn thanh khi đọc", "Cuộn xuống chỉ còn một đảo nhỏ; chạm đảo hoặc vuốt lên để hiện lại.",
-                VeloConfig.isAutoHideBars(this), new CompoundButton.OnCheckedChangeListener() {
+        choice(gBars, "Thanh công cụ khi xem trang", "Tự ẩn: cuộn xuống chỉ còn một đảo nhỏ, vuốt lên để hiện lại. "
+                        + "Ẩn hẳn: trang chiếm trọn màn hình; chạm tay nắm nhỏ ở mép để gọi thanh, chạm vào trang để cất đi. "
+                        + "Kéo tay nắm lên xuống để đổi chỗ.",
+                VeloConfig.BARS_HIDING_LABELS, new SettingsKit.Segmented(this, incognito, VeloConfig.BARS_HIDING_LABELS,
+                        VeloConfig.getBarsHiding(this), new SettingsKit.OnPick() {
                     @Override
-                    public void onCheckedChanged(CompoundButton b, boolean checked) {
-                        VeloConfig.setAutoHideBars(a, checked);
+                    public void pick(int i) {
+                        VeloConfig.setBarsHiding(a, i);
+                        refreshSummaries();
                     }
-                });
+                }));
         toggle(gBars, "Chế độ tay trái", "Các nút trên thanh đảo chiều: nút 3 chấm ở góc trái, dễ bấm bằng ngón cái trái (mọi bố cục thanh).",
                 VeloConfig.isLeftHanded(this), new CompoundButton.OnCheckedChangeListener() {
                     @Override
@@ -1485,7 +1491,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                 "Chuyển động " + VeloConfig.MOTION_LABELS[clamp(VeloConfig.getMotionMode(this), 3)].toLowerCase()));
         gBars.setSummary(SettingsSpec.summary(3,
                 "Thanh " + BAR_SHORT[clamp(VeloConfig.getToolbarPositionIndex(this), 3)].toLowerCase(),
-                VeloConfig.isAutoHideBars(this) ? "Tự ẩn" : null,
+                VeloConfig.getBarsHiding(this) > 0 ? VeloConfig.BARS_HIDING_LABELS[VeloConfig.getBarsHiding(this)] : null,
                 VeloConfig.isShowBackButton(this) ? "Có nút Trang chủ" : null));
         gSearch.setSummary(SettingsSpec.summary(3,
                 VeloConfig.SEARCH_LABELS[clamp(VeloConfig.getSearchEngineIndex(this), VeloConfig.SEARCH_LABELS.length)],

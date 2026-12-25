@@ -4,12 +4,17 @@ import android.os.SystemClock;
 import android.view.View;
 
 /**
- * The slow waves inside the glass of the toolbar and of the menu sheet (1.3.7, liquid look only): the picture behind
- * the buttons drifts and bends, the surface around them stays flat. About 30 frames a second, only while the glass is
- * in front and in use: the waves come to rest {@link #REST_MS} after the last touch and never run with motion reduced
- * or off.
+ * The slow waves in the liquid look: inside the glass of the toolbar (1.3.7) and, gentler, in every
+ * other picture and the glass on it (1.3.8, {@link VeloGlass.Backdrop#calm}). Only while the glass is in front
+ * and in use: the waves come to rest {@link #REST_MS} after the last touch or scroll and never run with motion
+ * reduced or off.
  */
 final class BarWaves implements Runnable {
+
+    /** What moves: {@code phase} in seconds. */
+    interface Water {
+        void flow(float phase);
+    }
 
     /** Where the glass stands. */
     interface Stage {
@@ -21,11 +26,14 @@ final class BarWaves implements Runnable {
     }
 
     static final long REST_MS = 20_000L;
-    private static final long FRAME_MS = 33L;
+    static final long FRAME_MS = 33L;
+    /** The gentle waves move less than a pixel a frame at this rate: smooth, and lighter on the battery. */
+    static final long CALM_FRAME_MS = 50L;
     private static final float EASE_S = 0.9f;
 
     private final View host;
-    private final VeloGlass.Backdrop[] bars;
+    private final Water[] waters;
+    private final long frameMs;
     private final Stage stage;
     private long activeUntil;
     private long last;
@@ -33,9 +41,11 @@ final class BarWaves implements Runnable {
     private float speed;
     private float phase;
 
-    BarWaves(View host, VeloGlass.Backdrop[] bars, Stage stage) {
+    /** {@code waters} is read each frame: its entries may be replaced. */
+    BarWaves(View host, Water[] waters, long frameMs, Stage stage) {
         this.host = host;
-        this.bars = bars;
+        this.waters = waters;
+        this.frameMs = frameMs;
         this.stage = stage;
     }
 
@@ -51,7 +61,7 @@ final class BarWaves implements Runnable {
         if (!running && VeloGlass.on(host.getContext()) && VeloMotion.spatial(host.getContext())) {
             running = true;
             last = SystemClock.uptimeMillis();
-            host.postDelayed(this, FRAME_MS);
+            host.postDelayed(this, frameMs);
         }
     }
 
@@ -69,12 +79,12 @@ final class BarWaves implements Runnable {
         }
         if (!stage.hold()) {
             phase += dt * speed;
-            for (VeloGlass.Backdrop b : bars) {
-                if (b != null) {
-                    b.flow(phase);
+            for (Water w : waters) {
+                if (w != null) {
+                    w.flow(phase);
                 }
             }
         }
-        host.postDelayed(this, FRAME_MS);
+        host.postDelayed(this, frameMs);
     }
 }

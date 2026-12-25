@@ -313,8 +313,30 @@ public final class VeloConfig {
         return prefs(ctx).getBoolean(KEY_AUTO_HIDE_BARS, true);
     }
 
-    public static void setAutoHideBars(Context ctx, boolean on) {
-        prefs(ctx).edit().putBoolean(KEY_AUTO_HIDE_BARS, on).apply();
+    private static final String KEY_HIDE_BARS_FULLY = "hide_bars_fully_v138";
+    static final String[] BARS_HIDING_LABELS = {"Luôn hiện", "Tự ẩn", "Ẩn hẳn"};
+
+    /** 1.3.8: 0 = bars always shown, 1 = they go on a swipe down (small island), 2 = no bars on web pages. */
+    static int getBarsHiding(Context ctx) {
+        return !isAutoHideBars(ctx) ? 0 : isHideBarsFully(ctx) ? 2 : 1;
+    }
+
+    static void setBarsHiding(Context ctx, int how) {
+        prefs(ctx).edit().putBoolean(KEY_AUTO_HIDE_BARS, how != 0).putBoolean(KEY_HIDE_BARS_FULLY, how == 2).apply();
+    }
+
+    /** Web pages have the whole screen; a small handle at the edge ({@link BarsHandle}) brings the bars back. */
+    static boolean isHideBarsFully(Context ctx) {
+        return isAutoHideBars(ctx) && prefs(ctx).getBoolean(KEY_HIDE_BARS_FULLY, false);
+    }
+
+    /** Where the handle sits, 0 (top) .. 1 (bottom). */
+    static float getBarsHandleY(Context ctx) {
+        return prefs(ctx).getFloat("bars_handle_y_v138", 0.72f);
+    }
+
+    static void setBarsHandleY(Context ctx, float y) {
+        prefs(ctx).edit().putFloat("bars_handle_y_v138", y).apply();
     }
 
     private static final String KEY_YT_QUALITY = "yt_quality_v111";

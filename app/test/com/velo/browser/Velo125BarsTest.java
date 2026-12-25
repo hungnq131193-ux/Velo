@@ -59,7 +59,7 @@ public class Velo125BarsTest {
         assert hide.indexOf("host.onBarsHidden(true);") < hide.indexOf("VeloMotion.animate(");
         String act = Velo113FeaturesTest.browserSrc();
         assert act.contains(".setStartDelay(barsAutoHiddenForIsland ? d / 3 : 0L)");
-        assert act.contains("barsHider().onTouch(ev.getActionMasked());");
+        assert act.contains("barsHider().onTouch(ev.getActionMasked(), ");
         // top / split layouts: the capsule slides on its own layer like the bottom bar (no plain alpha fade)
         assert hide.contains("VeloMotion.animate(c, d, curve, true).alpha(0f).translationY(-stretchTop)");
         assert h.contains("VeloMotion.animate(c, d, curve, true).alpha(restAlpha(c)).translationY(0f)");

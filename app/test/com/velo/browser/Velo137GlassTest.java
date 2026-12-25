@@ -49,7 +49,7 @@ public final class Velo137GlassTest {
         String follow = Velo113FeaturesTest.body(glass, glass.indexOf("private void follow("));
         assert follow.indexOf("drawnX = atX") > 0 && follow.indexOf("drawnX = atX") < follow.indexOf("invalidateSelf()")
                 : "one redraw per move, no endless frames";
-        // the default look is Velo's own; liquid is a choice, and only its menu sheet lets the buttons move
+        // the default look is Velo's own; liquid is a choice
         assert !VeloGlass.on(null) && VeloGlass.pick(null, 1, 2) == 2 && VeloTheme.lit(null, 0xFF000000) == 0 : "default look";
         VeloGlass.setOn(true);
         assert VeloGlass.on(null) && VeloGlass.pick(null, 1f, 2f) == 1f && VeloTheme.lit(null, 5) == 5
@@ -57,10 +57,7 @@ public final class Velo137GlassTest {
         VeloGlass.setOn(false);
         assert VeloTheme.accent(null, true) == VeloTheme.DARK_ACCENT : "back to the default look";
         assert Velo113FeaturesTest.src("VeloConfig.java").contains("getBoolean(\"velo_liquid_look\", false)") : "off by default";
-        assert Velo113FeaturesTest.src("SiteCardMenu.java").contains(".flowing()") : "menu buttons flow";
-        String sheet = Velo113FeaturesTest.src("VeloSheet.java");
-        assert sheet.contains(".plain(VeloTheme.surfaceElevated(") && sheet.contains("dialog.isShowing()")
-                : "the menu sheet stays flat, waves stop with it";
+        assert Velo113FeaturesTest.src("VeloSheet.java").contains("VeloGlass.sheet(card, incognito);") : "every sheet stands on the picture";
         String theme = Velo113FeaturesTest.src("VeloTheme.java");
         assert Velo113FeaturesTest.body(theme, theme.indexOf("static void header(")).contains("if (line != null)")
                 : "an overlay built in the liquid look has no header line; switching the look back must not crash";

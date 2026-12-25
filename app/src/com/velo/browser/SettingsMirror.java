@@ -22,6 +22,7 @@ final class SettingsMirror extends View {
         int layout;          // 0 merged top, 1 merged bottom, 2 split
         boolean showBack;
         boolean autoHide;
+        boolean hideFully;
         boolean pageTint;
         boolean webDark;
         boolean dark;
@@ -31,6 +32,7 @@ final class SettingsMirror extends View {
             s.layout = layout;
             s.showBack = showBack;
             s.autoHide = autoHide;
+            s.hideFully = hideFully;
             s.pageTint = pageTint;
             s.webDark = webDark;
             s.dark = dark;
@@ -439,7 +441,14 @@ final class SettingsMirror extends View {
             }
         }
         // island (auto-hide)
-        if (island > 0.01f) {
+        if (island > 0.01f && state.hideFully) { // 1.3.8: only the handle at the edge
+            float hy = top + (bottom - top) * 0.68f;
+            r.set(right - 4f * d, hy - 9f * d, right, hy + 9f * d);
+            fill.setColor(accent);
+            fill.setAlpha(Math.round(255 * island));
+            c.drawRoundRect(r, 2f * d, 2f * d, fill);
+            fill.setAlpha(255);
+        } else if (island > 0.01f) {
             float iw = (right - left) * 0.5f;
             float ih = 9f * d;
             float cx = (left + right) / 2f;

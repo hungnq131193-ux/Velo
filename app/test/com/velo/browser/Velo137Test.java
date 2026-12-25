@@ -19,7 +19,7 @@ public class Velo137Test {
         assert grow.indexOf("fingerDown || animating") < grow.indexOf("sizeBox(") : "never resized during a scroll";
         String hide = h.substring(h.indexOf("    void hide() {"), h.indexOf("    /** Shows the bars again"));
         String show = h.substring(h.indexOf("    /** Shows the bars again"), h.indexOf("    /** Layout changes"));
-        assert hide.contains("hideWanted = true;") && h.contains("if (stretch() && hideWanted) {")
+        assert hide.contains("hideWanted = true;") && h.contains("if (stretch()) {\n                if (hideWanted) {\n                    hide();")
                 : "a swipe before the box is sized is remembered, not dropped";
         assert show.contains("hideWanted = false;");
         assert hide.contains("host.liftPageBottom(false, d);") && show.contains("host.liftPageBottom(true, d);");

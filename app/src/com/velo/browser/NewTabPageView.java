@@ -76,6 +76,13 @@ public final class NewTabPageView extends ScrollView {
     }
 
     private String builtSignature = null;
+    /** Search or the tab grid lies over the page: its waves wait. */
+    private final java.util.function.BooleanSupplier covered = new java.util.function.BooleanSupplier() {
+        @Override
+        public boolean getAsBoolean() {
+            return listener != null && listener.isSearchOverlayOpen();
+        }
+    };
     private VeloWarpBackdrop backdrop;
     private View logoView;
     private float logoContentX = -1f;
@@ -167,7 +174,7 @@ public final class NewTabPageView extends ScrollView {
             // Stealth violet aura: still the incognito background colour, only a quiet light on top.
             backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true).on(ctx);
             backdrop.setMidnight(playFx);
-            VeloGlass.room(this, incognito).from(0f, VeloConfig.isBottomToolbar(ctx) ? 36f : 92f).over(backdrop);
+            VeloGlass.room(this, incognito).from(0f, VeloConfig.isBottomToolbar(ctx) ? 36f : 92f).over(backdrop).restWhile(covered);
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(null);
             }
@@ -176,10 +183,10 @@ public final class NewTabPageView extends ScrollView {
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(null);
             }
-            VeloGlass.room(this, true).from(0f, 92f);
+            VeloGlass.room(this, true).from(0f, 92f).restWhile(covered);
         } else {
             backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, dark).on(ctx);
-            VeloGlass.room(this, incognito).from(0f, VeloConfig.isBottomToolbar(ctx) ? 36f : 92f).over(backdrop);
+            VeloGlass.room(this, incognito).from(0f, VeloConfig.isBottomToolbar(ctx) ? 36f : 92f).over(backdrop).restWhile(covered);
             if (android.os.Build.VERSION.SDK_INT >= 23) {
                 setForeground(backdrop.meteorLayer());
             }

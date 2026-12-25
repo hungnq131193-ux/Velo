@@ -34,6 +34,9 @@ final class BarsAutoHider {
 
         LinearLayout column();
 
+        /** 1.3.8: "Ẩn hẳn": pages are read without bars; only the handle at the edge brings them up. */
+        boolean hideFully();
+
         /** 1.2.5: split layout keeps the address bar on screen; only the bottom toolbar hides. */
         boolean keepTopBar();
 
@@ -72,6 +75,27 @@ final class BarsAutoHider {
     BarsAutoHider(Context ctx, Host host) {
         this.ctx = ctx;
         this.host = host;
+    }
+
+    /** 1.3.8, "Ẩn hẳn": called up with the handle; they stay until the page is touched again. */
+    private boolean called = false;
+    private boolean putAway = false;
+
+    /** The handle at the edge was used. */
+    void callUp() {
+        called = true;
+        show(true);
+    }
+
+    /** "Ẩn hẳn": a page that starts to load does not bring the bars back. */
+    boolean staysHidden() {
+        return hidden && host.hideFully() && host.autoHideAllowed();
+    }
+
+    private void hideIfFully() {
+        if (!called && !hidden && !fingerDown && host.hideFully() && host.autoHideAllowed()) {
+            hide();
+        }
     }
 
     boolean isHidden() {
@@ -132,6 +156,8 @@ final class BarsAutoHider {
             if (!stretched) {
                 host.column().removeCallbacks(growBox);
                 host.column().postDelayed(growBox, PAGE_ANSWER_MS);
+            } else {
+                hideIfFully();
             }
         }
     };
@@ -161,10 +187,16 @@ final class BarsAutoHider {
 
     private void sizeBox(boolean want) {
         if (want && !stretched) {
-            if (stretch() && hideWanted) {
-                hide();
+            if (stretch()) {
+                if (hideWanted) {
+                    hide();
+                } else {
+                    hideIfFully();
+                }
             }
-        } else if (!want && stretched) {
+        } else if (want) {
+            hideIfFully();
+        } else if (stretched) {
             unstretch();
         }
     }
@@ -379,6 +411,7 @@ final class BarsAutoHider {
     /** 1.3.7: a new page just appeared: sized at once, so that the very first swipe hides the bars. */
     void pageArrived() {
         hideWanted = false;
+        called = false;
         lastMoveMs = 0L;
         if (!hidden && host.column() != null) {
             host.column().removeCallbacks(settle);
@@ -413,12 +446,17 @@ final class BarsAutoHider {
     }
 
     /** Finger on the screen (from the activity's touch dispatch): the box never shrinks under a finger. */
-    void onTouch(int actionMasked) {
+    void onTouch(int actionMasked, boolean onPage) {
         if (actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             fingerDown = true;
+            putAway = called && onPage && !hidden; // not the pull on the handle that calls the bars
         } else if (actionMasked == android.view.MotionEvent.ACTION_UP
                 || actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
             fingerDown = false;
+            if (putAway) {
+                putAway = false;
+                called = false; // back to reading: settle takes the bars away
+            }
             lastMoveMs = SystemClock.uptimeMillis();
             scheduleSettle();
         }
@@ -434,6 +472,10 @@ final class BarsAutoHider {
         }
         int dy = y - oldY;
         if (dy == 0) {
+            return;
+        }
+        if (host.hideFully()) {
+            hideOnMove(dy);
             return;
         }
         if (y <= VeloTheme.dp(ctx, 8)) {
@@ -458,13 +500,29 @@ final class BarsAutoHider {
         }
     }
 
+    /** 1.3.8, "Ẩn hẳn": any scrolling, up or down, sends the bars away; none brings them back. */
+    private void hideOnMove(int dy) {
+        if (hidden || SystemClock.uptimeMillis() < ignoreScrollUntil) {
+            scrollAccum = 0;
+            return;
+        }
+        scrollAccum += Math.abs(dy);
+        if (scrollAccum > VeloTheme.dp(ctx, 28)) {
+            hide();
+        }
+    }
+
     /** Scroll inside an element of the page (reported by the page script, already thresholded). */
     void onInnerScroll(int dy, int top) {
         lastMoveMs = SystemClock.uptimeMillis();
         if (!host.autoHideAllowed() || SystemClock.uptimeMillis() < ignoreScrollUntil) {
             return;
         }
-        if (dy < 0) {
+        if (host.hideFully()) {
+            if (!hidden) {
+                hide();
+            }
+        } else if (dy < 0) {
             show(true);
         } else if (dy > 0 && top > 48 && !hidden) {
             hide();
@@ -517,6 +575,7 @@ final class BarsAutoHider {
         host.column().removeCallbacks(settle);
         host.column().removeCallbacks(showEnd);
         hidden = true;
+        called = false;
         hideWanted = false;
         scrollAccum = 0;
         final LinearLayout topBar = host.topBar();
@@ -676,6 +735,7 @@ final class BarsAutoHider {
         if (hidden) {
             show(false);
         }
+        called = false;
         unstretch();
         animating = false;
     }

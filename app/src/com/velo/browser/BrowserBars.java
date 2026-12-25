@@ -795,7 +795,8 @@ final class BrowserBars {
         boolean merged = VeloConfig.isMergedBottomToolbar(ui);
         boolean yt = computeYoutubeMode();
         int target = (bottom ? 1 : 0) | (yt ? 2 : 0) | (merged ? 4 : 0)
-                | (VeloConfig.isShowBackButton(ui) ? 8 : 0) | (VeloConfig.isLeftHanded(ui) ? 16 : 0);
+                | (VeloConfig.isShowBackButton(ui) ? 8 : 0) | (VeloConfig.isLeftHanded(ui) ? 16 : 0)
+                | (VeloConfig.isHideBarsFully(ui) ? 32 : 0); // other bars leave the page: sized anew
         if (appliedToolbarBottomState == target) {
             return;
         }

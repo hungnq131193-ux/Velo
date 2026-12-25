@@ -82,7 +82,7 @@ public class Velo115FeaturesTest {
         // Every setting of 1.1.4 is still reachable.
         for (String call : new String[]{"VeloConfig.setThemeMode(", "VeloConfig.setPageTint(", "VeloConfig.setWebDarkForced(",
                 "VeloConfig.setMotionMode(", "VeloConfig.setPhotonFx(", "VeloConfig.setToolbarLayout(",
-                "VeloConfig.setAutoHideBars(", "VeloConfig.setShowBackButton(", "VeloConfig.setSearchEngineIndex(",
+                "VeloConfig.setBarsHiding(", "VeloConfig.setShowBackButton(", "VeloConfig.setSearchEngineIndex(",
                 "VeloConfig.setTranslateTarget(", "VeloConfig.setDesktopDefault(", "VeloConfig.setYoutubeQuality(",
                 "VeloConfig.setYoutubeAppMode(", "VeloConfig.setVideoBarEnabled(", "VeloConfig.setBgPlayEnabled(",
                 "VeloConfig.setBlockPopupsEnabled(", "VeloConfig.setBlockAutoRedirectsEnabled(",
