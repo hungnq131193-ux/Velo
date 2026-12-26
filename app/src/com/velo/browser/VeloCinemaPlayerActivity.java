@@ -1139,13 +1139,18 @@ public class VeloCinemaPlayerActivity extends Activity {
                 VeloLog.w(TAG, "Cookie attach skipped", e);
             }
         }
+        if (VeloVideoSniffer.isDashManifest(url)) {
+            VeloQuality.download(ctx, url, referer, ua, incognito ? null : (cookie != null ? cookie : ""),
+                    title, incognito);
+            return;
+        }
         if (VeloVideoBridge.isKnownHlsStream(url)) {
             ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
-            if (cm != null) {
+            if (cm != null && !VeloHlsDownloader.isInline(url)) {
                 cm.setPrimaryClip(ClipData.newPlainText("HLS Stream URL", url));
             }
             // "" = not incognito: the HLS fetcher attaches each host's own cookies; null = send none
-            VeloHlsDownloader.startDownload(ctx, url, referer, ua, incognito ? null : (cookie != null ? cookie : ""),
+            VeloQuality.download(ctx, url, referer, ua, incognito ? null : (cookie != null ? cookie : ""),
                     title, incognito);
             return;
         }
@@ -1153,13 +1158,8 @@ public class VeloCinemaPlayerActivity extends Activity {
             VeloYoutubeExtractor.promptAndDownload(ctx, url, title, incognito);
             return;
         }
-        if (VeloVideoSniffer.isDashManifest(url)) {
-            Toast.makeText(ctx, "Trang phát video dạng DASH (.mpd): Velo chưa tải được dạng này",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
         if (url.startsWith("https://") || url.startsWith("http://")) {
-            VeloYoutubeExtractor.startDirectVideoDownload(ctx, url, referer, ua, cookie, title, incognito);
+            VeloFileDownloader.startVideo(ctx, url, ua, referer, cookie, title, incognito);
             return;
         }
         String fileName = VeloVideoSniffer.suggestFileName(url, title);

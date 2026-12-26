@@ -69,7 +69,6 @@ public final class VeloYoutubeExtractor {
     private static final long RANGE_CHUNK_BYTES = 4L * 1024L * 1024L;
     private static final long MIN_PARALLEL_PART_BYTES = 1536L * 1024L;
     private static final int MAX_PARALLEL_CONNECTIONS = 4;
-    private static final int MAX_CHUNK_RETRIES = 4;
 
     /** 5xx, 408 and 429 are transient; 403/404/410 mean the signed URL is no longer valid. */
     public static boolean isRetryableHttp(int code) {
@@ -84,6 +83,8 @@ public final class VeloYoutubeExtractor {
         public final int height;
         public final long totalBytes;
         public final boolean audioOnly;
+        /** (1.3.9) Shown while downloading; other sites also send picture and sound as two files. */
+        String site = "YouTube";
 
         public DownloadOption(String label, String videoUrl, String audioUrl,
                               String clientUserAgent, int height, long totalBytes, boolean audioOnly) {
@@ -1369,7 +1370,7 @@ public final class VeloYoutubeExtractor {
         }
     }
 
-    private static void startYoutubeDownloadTask(final Context appCtx, final String sourcePageUrl,
+    static void startYoutubeDownloadTask(final Context appCtx, final String sourcePageUrl,
                                                  String rawTitle, final DownloadOption opt,
                                                  final boolean incognito) {
         final String ext = opt.audioOnly ? ".m4a" : ".mp4";
@@ -1378,9 +1379,9 @@ public final class VeloYoutubeExtractor {
             safeBase = safeBase.substring(0, 54);
         }
         if (safeBase.isEmpty()) {
-            safeBase = "youtube_video";
+            safeBase = "video";
         }
-        final String qSuffix = opt.audioOnly ? "_audio" : ("_" + opt.height + "p");
+        final String qSuffix = opt.audioOnly ? "_audio" : (opt.height > 0 ? "_" + opt.height + "p" : "");
         final String fileName = safeBase + qSuffix + ext;
         final long ts = System.currentTimeMillis();
         final long taskId = VeloHlsDownloader.allocateCustomTaskId();
@@ -1392,7 +1393,7 @@ public final class VeloYoutubeExtractor {
         storage.recordDownload(new BrowserStorage.DownloadItem(
                 fileName, sourcePageUrl, ts, taskId, opt.totalBytes, ""), incognito);
         VeloDownloadNotifier.notifyProgress(appCtx, notifId, fileName, 0, 0L, opt.totalBytes,
-                "Đang tải YouTube", incognito);
+                "Đang tải " + opt.site, incognito);
         Toast.makeText(appCtx, "Đang tải xuống: " + fileName, Toast.LENGTH_SHORT).show();
 
         final Handler ui = new Handler(Looper.getMainLooper());
@@ -1436,106 +1437,6 @@ public final class VeloYoutubeExtractor {
         return out;
     }
 
-    /**
-     * Fast 4-thread parallel Range HTTP accelerator for direct MP4/WebM/MKV/CDN video downloads.
-     */
-    public static void startDirectVideoDownload(final Context ctx, final String videoUrl,
-                                                final String referer, final String ua,
-                                                final String cookie, final String title,
-                                                final boolean incognito) {
-        if (ctx == null || TextUtils.isEmpty(videoUrl)) {
-            return;
-        }
-        VeloDownloadNotifier.ensureNotificationPermissionIfNeeded(ctx);
-        final Context appCtx = ctx.getApplicationContext();
-        final String fileName = VeloVideoSniffer.suggestFileName(videoUrl, title);
-        final long ts = System.currentTimeMillis();
-        final long taskId = VeloHlsDownloader.allocateCustomTaskId();
-        final VeloHlsDownloader.TaskStatus status = VeloHlsDownloader.registerCustomTask(taskId);
-        status.totalSegments = 100;
-        final int notifId = VeloDownloadNotifier.notifIdForTask(taskId);
-
-        final BrowserStorage storage = new BrowserStorage(appCtx.getFilesDir());
-        storage.recordDownload(new BrowserStorage.DownloadItem(
-                fileName, videoUrl, ts, taskId, -1L, ""), incognito);
-        VeloDownloadNotifier.notifyProgress(appCtx, notifId, fileName, 0, 0L, -1L,
-                "Đang tăng tốc tải video", incognito);
-        Toast.makeText(ctx, "Đang tải nhanh: " + fileName, Toast.LENGTH_SHORT).show();
-
-        final Handler ui = new Handler(Looper.getMainLooper());
-        Thread worker = VeloExecutors.newThread("VeloFastVideoDl", new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-                } catch (RuntimeException e) {
-                    VeloLog.w(TAG, "Direct video priority skipped", e);
-                }
-                File tmp = new File(appCtx.getCacheDir(), "velo_fast_" + ts + ".tmp");
-                try {
-                    final AtomicLong progressBytes = new AtomicLong(0L);
-                    downloadStreamAccelerated(videoUrl, referer, ua, cookie, tmp,
-                            progressBytes, -1L, appCtx, notifId, fileName, status,
-                            "Đang tải video", incognito, MAX_PARALLEL_CONNECTIONS, new ProgressGate());
-                    long finalBytes = tmp.length();
-                    VeloDownloadNotifier.notifyStage(appCtx, notifId, fileName, status, "Đang lưu vào máy", incognito);
-                    // 1.2.6: the bytes decide the extension (an image / audio / webm link is not saved as .mp4)
-                    final String savedName = VeloFileType.fixNameForFile(fileName, tmp);
-                    String mime = VeloFileType.mimeOr(savedName, "video/mp4");
-                    String savedUri = saveFileToDownloads(appCtx, tmp, savedName, mime);
-                    status.downloadedBytes = finalBytes;
-                    status.completedSegments = 100;
-                    status.localUri = savedUri;
-                    status.running = false;
-                    storage.updateDownloadCompletion(ts, fileName, savedName, finalBytes, savedUri, incognito);
-                    VeloDownloadNotifier.notifyCompleted(appCtx, notifId, savedName, finalBytes, incognito);
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            Toast.makeText(appCtx, "Đã tải xong: " + savedName, Toast.LENGTH_SHORT).show();
-                        }
-                    });
-                } catch (DisguisedHlsException hls) {
-                    // the HLS download makes its own row and notification; it shows a toast, so main thread only
-                    status.running = false;
-                    storage.deleteDownloadItem(ts, fileName, incognito);
-                    VeloDownloadNotifier.cancelProgress(appCtx, notifId);
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            VeloHlsDownloader.startDownload(appCtx, videoUrl, referer, ua,
-                                    incognito ? null : (cookie != null ? cookie : ""), title, incognito);
-                        }
-                    });
-                } catch (IOException | RuntimeException e) {
-                    VeloLog.w(TAG, "Direct accelerated download failed", e);
-                    status.failed = true;
-                    status.running = false;
-                    final String why = directFailureText(e.getMessage());
-                    VeloDownloadNotifier.notifyFailed(appCtx, notifId, fileName, why, incognito);
-                    ui.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            Toast.makeText(appCtx, why, Toast.LENGTH_LONG).show();
-                        }
-                    });
-                } finally {
-                    if (tmp.exists() && !tmp.delete()) {
-                        VeloLog.i(TAG, "Temp direct video cleanup pending");
-                    }
-                }
-            }
-        });
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-    private static final class DisguisedHlsException extends IOException {
-        DisguisedHlsException() {
-            super("disguised HLS playlist");
-        }
-    }
-
     /** True when downloaded bytes are actually an #EXTM3U HLS playlist disguised behind a non-.m3u8 URL. */
     static boolean looksLikeHlsPlaylist(byte[] b) {
         return looksLikeHlsPlaylist(b, b != null ? b.length : 0);
@@ -1567,18 +1468,24 @@ public final class VeloYoutubeExtractor {
         return "Tải video thất bại: mạng bị ngắt hoặc máy chủ từ chối";
     }
 
+    private static final String TOO_BIG_TO_MERGE =
+            "Video này quá lớn để ghép hình và tiếng (trên 3,9 GB). Hãy chọn chất lượng thấp hơn.";
+
     private static void executeYoutubeDownload(final Context appCtx, Handler ui, BrowserStorage storage,
                                                final VeloHlsDownloader.TaskStatus status, final int notifId,
                                                final String fileName, final DownloadOption opt,
                                                long ts, final boolean incognito) {
-        File cacheDir = appCtx.getCacheDir();
+        File cacheDir = VeloHlsDownloader.workDir(appCtx);
         final File tmpVideo = new File(cacheDir, "yt_v_" + ts + ".mp4");
         final File tmpAudio = new File(cacheDir, "yt_a_" + ts + ".m4a");
-        File tmpMuxed = new File(cacheDir, "yt_mux_" + ts + ".mp4");
+        VeloDownloadTarget target = null;
         final ProgressGate gate = new ProgressGate(); // one for picture and sound: half the notification updates
         try {
             final AtomicLong sharedProgress = new AtomicLong(0L);
-            File readyFile;
+            File readyFile = null;
+            if (opt.needsMux() && opt.totalBytes >= VeloHlsDownloader.MAX_MUX_BYTES) {
+                throw new VeloNetRetry.Told(TOO_BIG_TO_MERGE); // said now, not after gigabytes of data
+            }
             if (opt.audioOnly) {
                 downloadStreamAccelerated(opt.audioUrl, null, opt.clientUserAgent, null, tmpAudio,
                         sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
@@ -1587,7 +1494,7 @@ public final class VeloYoutubeExtractor {
             } else if (!opt.needsMux()) {
                 downloadStreamAccelerated(opt.videoUrl, null, opt.clientUserAgent, null, tmpVideo,
                         sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
-                        "Đang tải YouTube", incognito, MAX_PARALLEL_CONNECTIONS, gate);
+                        "Đang tải " + opt.site, incognito, MAX_PARALLEL_CONNECTIONS, gate);
                 readyFile = tmpVideo;
             } else {
                 // Download HD video (4 parallel sockets) AND M4A audio CONCURRENTLY!
@@ -1599,7 +1506,7 @@ public final class VeloYoutubeExtractor {
                             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
                             downloadStreamAccelerated(opt.audioUrl, null, opt.clientUserAgent, null, tmpAudio,
                                     sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
-                                    "Đang tải YouTube HD", incognito, 2, gate);
+                                    "Đang tải " + opt.site + " HD", incognito, 2, gate);
                         } catch (Throwable t) {
                             audioErr.set(t);
                             gate.stop(); // without sound the picture is not worth the rest of the data
@@ -1611,7 +1518,7 @@ public final class VeloYoutubeExtractor {
 
                 downloadStreamAccelerated(opt.videoUrl, null, opt.clientUserAgent, null, tmpVideo,
                         sharedProgress, opt.totalBytes, appCtx, notifId, fileName, status,
-                        "Đang tải YouTube HD", incognito, MAX_PARALLEL_CONNECTIONS, gate);
+                        "Đang tải " + opt.site + " HD", incognito, MAX_PARALLEL_CONNECTIONS, gate);
                 try {
                     audioThread.join();
                 } catch (InterruptedException ie) {
@@ -1622,19 +1529,32 @@ public final class VeloYoutubeExtractor {
                     throw new IOException("Audio stream failed", audioErr.get());
                 }
                 VeloDownloadNotifier.notifyStage(appCtx, notifId, fileName, status, "Đang ghép hình và tiếng", incognito);
-                muxMp4VideoAndAudio(tmpVideo, tmpAudio, tmpMuxed);
-                readyFile = tmpMuxed;
+                long raw = tmpVideo.length() + tmpAudio.length();
+                if (raw >= VeloHlsDownloader.MAX_MUX_BYTES) {
+                    throw new VeloNetRetry.Told(TOO_BIG_TO_MERGE);
+                }
+                VeloFileDownloader.requireSpace(raw, VeloFileDownloader.freeSpace(appCtx));
+                VeloNetRetry.check(status);
+                // (1.3.9) merged straight into Download: a third copy of a long video needs no room
+                target = VeloDownloadTarget.create(appCtx, fileName, "video/mp4");
+                muxMp4VideoAndAudio(tmpVideo, tmpAudio, target);
+                if (target.length() < raw / 100L * 60L) {
+                    throw new IOException("Merged file is too short: " + target.length() + " of " + raw);
+                }
+                VeloNetRetry.check(status);
             }
 
-            long finalBytes = readyFile.length();
+            long finalBytes = target != null ? target.length() : readyFile.length();
             VeloDownloadNotifier.notifyStage(appCtx, notifId, fileName, status, "Đang lưu vào máy", incognito);
             // 1.2.6: an audio-only WebM/Opus stream is saved as .webm/.opus, not as .m4a
-            final String savedName = VeloFileType.fixNameForFile(fileName, readyFile);
+            final String savedName = target != null ? fileName : VeloFileType.fixNameForFile(fileName, readyFile);
             String mime = VeloFileType.mimeOr(savedName, opt.audioOnly ? "audio/mp4" : "video/mp4");
             if (opt.audioOnly && "video/webm".equals(mime)) {
                 mime = "audio/webm";
             }
-            String savedUri = saveFileToDownloads(appCtx, readyFile, savedName, mime);
+            String savedUri = target != null ? target.finish()
+                    : saveFileToDownloads(appCtx, readyFile, savedName, mime);
+            target = null;
             status.downloadedBytes = finalBytes;
             status.completedSegments = 100;
             status.localUri = savedUri;
@@ -1647,22 +1567,31 @@ public final class VeloYoutubeExtractor {
                     Toast.makeText(appCtx, "Đã tải xong: " + savedName, Toast.LENGTH_SHORT).show();
                 }
             });
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
             VeloLog.w(TAG, "YouTube download/mux failed", e);
             gate.stop(); // the other stream may still be running
+            if (target != null) {
+                target.discard();
+            }
+            if (status.cancelled) {
+                VeloHlsDownloader.forget(appCtx, storage, status, notifId, ts, fileName, incognito);
+                return;
+            }
+            String told = VeloFileDownloader.failureText(e, true);
+            final String why = e instanceof VeloNetRetry.Told || told.startsWith("Bộ nhớ") ? told
+                    : "Tải video " + opt.site + " thất bại";
             status.failed = true;
             status.running = false;
             VeloDownloadNotifier.notifyFailed(appCtx, notifId, fileName,
-                    "Tải video YouTube thất bại", incognito);
+                    why, incognito);
             ui.post(new Runnable() {
                 @Override
                 public void run() {
-                    Toast.makeText(appCtx, "Tải video YouTube thất bại, vui lòng thử lại",
-                            Toast.LENGTH_SHORT).show();
+                    Toast.makeText(appCtx, why, Toast.LENGTH_LONG).show();
                 }
             });
         } finally {
-            for (File f : new File[]{tmpVideo, tmpAudio, tmpMuxed}) {
+            for (File f : new File[]{tmpVideo, tmpAudio}) {
                 if (f.exists() && !f.delete()) {
                     VeloLog.i(TAG, "Temp YT file cleanup pending: " + f.getName());
                 }
@@ -1700,6 +1629,7 @@ public final class VeloYoutubeExtractor {
             if (stopped) {
                 throw new IOException("Đã dừng tải");
             }
+            VeloNetRetry.check(status);
             status.downloadedBytes = overallCur;
             int pct = percentOf(overallCur, overallTot);
             status.stage = pct < 0 ? "Đang tải" : "";
@@ -1809,25 +1739,18 @@ public final class VeloYoutubeExtractor {
         final boolean useOrigin = originMode;
         if (code != 206 && code != 200) {
             probe.disconnect();
-            throw new IOException("HTTP " + code + " during video stream start");
+            throw new VeloNetRetry.HttpError(code);
         }
 
         if (code == 200) {
             // Server ignores Range -> stream entire response in one smooth 64 KB buffered pass
             long cl = probe.getContentLengthLong();
             long overallTot = grandTotalExpected > 0L ? grandTotalExpected : cl;
-            boolean checkedMagic = false;
             try (InputStream in = new BufferedInputStream(probe.getInputStream(), 65536);
                  OutputStream fos = new BufferedOutputStream(new FileOutputStream(outFile, false), 131072)) {
                 byte[] buf = new byte[65536];
                 int r;
                 while ((r = in.read(buf)) != -1) {
-                    if (!checkedMagic) {
-                        checkedMagic = true;
-                        if (looksLikeHlsPlaylist(buf, r)) {
-                            throw new DisguisedHlsException();
-                        }
-                    }
                     fos.write(buf, 0, r);
                     initialWritten += r;
                     long cur = sharedProgress.addAndGet(r);
@@ -1840,19 +1763,13 @@ public final class VeloYoutubeExtractor {
 
         // HTTP 206 Partial Content supported!
         streamTotal = parseTotalFromContentRange(probe.getHeaderField("Content-Range"));
+        VeloFileDownloader.requireSpace(Math.max(streamTotal, grandTotalExpected), outFile.getParentFile().getUsableSpace());
         final long resolvedGrandTotal = grandTotalExpected > 0L ? grandTotalExpected : streamTotal;
-        boolean checkedMagic206 = false;
         try (InputStream in = new BufferedInputStream(probe.getInputStream(), 65536);
              FileOutputStream fos = new FileOutputStream(outFile, false)) {
             byte[] buf = new byte[65536];
             int r;
             while ((r = in.read(buf)) != -1) {
-                if (!checkedMagic206) {
-                    checkedMagic206 = true;
-                    if (looksLikeHlsPlaylist(buf, r)) {
-                        throw new DisguisedHlsException();
-                    }
-                }
                 fos.write(buf, 0, r);
                 initialWritten += r;
                 long cur = sharedProgress.addAndGet(r);
@@ -1926,7 +1843,7 @@ public final class VeloYoutubeExtractor {
                     try (RandomAccessFile raf = new RandomAccessFile(outFile, "rw")) {
                         byte[] buf = new byte[65536];
                         long pos = partStart;
-                        int failures = 0;
+                        final VeloNetRetry retry = new VeloNetRetry(); // one per slice, resumes from `pos`
                         while (pos <= partEnd && !cancelled.get()) {
                             long chunkEnd = Math.min(partEnd, pos + RANGE_CHUNK_BYTES - 1L);
                             HttpURLConnection c = null;
@@ -1936,11 +1853,7 @@ public final class VeloYoutubeExtractor {
                                 c.setRequestProperty("Range", "bytes=" + pos + "-" + chunkEnd);
                                 int rc = c.getResponseCode();
                                 if (rc != 206) {
-                                    IOException httpErr = new IOException("HTTP " + rc + " in parallel range worker");
-                                    if (!isRetryableHttp(rc)) {
-                                        failures = MAX_CHUNK_RETRIES; // 403/404/410: the URL is dead, retrying is pointless
-                                    }
-                                    throw httpErr;
+                                    throw new VeloNetRetry.HttpError(rc);
                                 }
                                 long readInChunk = 0L;
                                 raf.seek(pos);
@@ -1953,6 +1866,7 @@ public final class VeloYoutubeExtractor {
                                         raf.write(buf, 0, toWrite);
                                         pos += toWrite;
                                         readInChunk += toWrite;
+                                        retry.gained(toWrite);
                                         long cur = sharedProgress.addAndGet(toWrite);
                                         gate.onBytesAdded(cur, resolvedGrandTotal, appCtx, notifId,
                                                 fileName, status, phaseLabel, incognito);
@@ -1962,20 +1876,20 @@ public final class VeloYoutubeExtractor {
                                 if (readInChunk <= 0L && !cancelled.get()) {
                                     throw new IOException("Zero bytes received in range chunk");
                                 }
-                                failures = 0; // progress made: reset the retry budget
+                                retry.fresh();
                             } catch (IOException chunkErr) {
                                 // Mobile networks drop sockets all the time; resume this slice from `pos`
                                 // instead of failing the whole multi-hundred-MB download.
-                                if (++failures > MAX_CHUNK_RETRIES || cancelled.get() || gate.isStopped()) {
+                                if (cancelled.get() || gate.isStopped()) {
                                     throw chunkErr;
                                 }
-                                VeloLog.w(TAG, "Range chunk retry " + failures + " at " + pos, chunkErr);
-                                try {
-                                    Thread.sleep(700L * failures);
-                                } catch (InterruptedException ie) {
-                                    Thread.currentThread().interrupt();
-                                    throw new IOException("Interrupted during retry", ie);
-                                }
+                                VeloLog.w(TAG, "Range chunk retry at " + pos, chunkErr);
+                                retry.waitOrThrow(chunkErr, new VeloNetRetry.Stop() {
+                                    @Override
+                                    public boolean stopped() {
+                                        return status.cancelled || cancelled.get() || gate.isStopped();
+                                    }
+                                });
                             } finally {
                                 if (c != null) {
                                     c.disconnect();
@@ -2012,7 +1926,7 @@ public final class VeloYoutubeExtractor {
         return streamTotal;
     }
 
-    private static void muxMp4VideoAndAudio(File videoFile, File audioFile, File outFile) throws IOException {
+    private static void muxMp4VideoAndAudio(File videoFile, File audioFile, VeloDownloadTarget target) throws IOException {
         MediaExtractor vExt = new MediaExtractor();
         MediaExtractor aExt = new MediaExtractor();
         MediaMuxer muxer = null;
@@ -2031,7 +1945,7 @@ public final class VeloYoutubeExtractor {
             MediaFormat vFmt = vExt.getTrackFormat(vSrcTrack);
             MediaFormat aFmt = aExt.getTrackFormat(aSrcTrack);
 
-            muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            muxer = target.muxer();
             int vDstTrack = muxer.addTrack(vFmt);
             int aDstTrack = muxer.addTrack(aFmt);
             muxer.start();

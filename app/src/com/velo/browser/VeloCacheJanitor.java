@@ -284,6 +284,10 @@ final class VeloCacheJanitor {
                 candidates.add(f);
             }
         }
+        File[] pieces = VeloHlsDownloader.workDir(ctx).listFiles(); // since 1.3.9 downloads work there
+        if (pieces != null) {
+            candidates.addAll(java.util.Arrays.asList(pieces));
+        }
         File ota = new File(c, "ota");
         File[] otaFiles = ota.listFiles();
         if (otaFiles != null) {

@@ -10,6 +10,40 @@ package com.velo.browser;
  */
 public final class VeloVideoScriptBuilder {
 
+    /**
+     * (1.3.9) Which video is meant when the user presses "Tải": the one on screen that plays, not the last one the
+     * page loaded (feeds load the next videos ahead). Answers JSON: s = its own http address or "", b = plays from
+     * a blob (Media Source), d = seconds, u = page address, i = video ids around it, m = addresses in the page's
+     * data (Facebook and Instagram only, read at this moment and not while scrolling).
+     */
+    static final String NOW_PLAYING_JS = "var IS_META=/(^|\\.)(facebook|instagram|threads)\\.(com|net)$/.test(location.hostname),metaTxt=[],metaLen=0;"
+            + "function keepMeta(t){if(t.length>6e6||t.indexOf('.mp4')<0)return;metaTxt.push(t);metaLen+=t.length;while(metaTxt.length>1&&metaLen>6e6)metaLen-=metaTxt.shift().length;}"
+            + ""
+            // ids[i]: the video id written just before address i; the phone page's files do not name their video
+            + "function metaUrls(ids){var out=[],seen={};function eat(t){if(!t||t.indexOf('.mp4')<0)return;"
+            + "var re=/https:(?:\\\\*\\/){2}[^\"'<>\\s]*?\\.mp4[^\"'<>\\s]*/g,m;"
+            + "while((m=re.exec(t))&&out.length<160){var u=m[0].split(/\\\\+u003c/i)[0].replace(/\\\\+u0026/g,'&').replace(/\\\\+u0025/g,'%').replace(/&amp;/g,'&').replace(/\\\\/g,'');"
+            + "if(!/(fbcdn\\.net|cdninstagram\\.com)\\//.test(u))continue;var k=u.split('?')[0];if(!(k in seen)){seen[k]=out.length;out.push(u);ids.push('');}"
+            + "if(!ids[seen[k]]){var b=t.slice(Math.max(0,m.index-4000),m.index),n=b.lastIndexOf('video_id'),d=n<0?null:/^video_id[\\\\\"]*:[\\\\\"]*(\\d{9,20})/.exec(b.slice(n));if(d)ids[seen[k]]=d[1];}}}"
+            + "for(var i=metaTxt.length-1;i>=0;i--)eat(metaTxt[i]);var sc=document.scripts;for(var j=0;j<sc.length;j++)if(!sc[j].src)eat(sc[j].textContent);return out;}"
+            + "function idsNear(v){var out=[],el=v,n=0;function add(s){var m=String(s||'').match(/(?:reel|reels|videos|v=|^)\\/?(\\d{9,20})(?:\\D|$)/);if(m&&out.indexOf(m[1])<0)out.push(m[1]);}"
+            + "add((location.pathname+location.search).replace(/^.*?(reel|videos|v=)/,'$1'));"
+            + "while(el&&el.getAttribute&&n++<14){add(el.getAttribute('data-video-id'));"
+            + "if(el.querySelectorAll){if(el.querySelectorAll('video').length>1)break;var as=el.querySelectorAll('a[href*=\"/reel/\"],a[href*=\"/videos/\"]');if(as.length===1)add((as[0].getAttribute('href')||'').replace(/^.*?(reel|videos)/,'$1'));}"
+            + "el=el.parentElement;}return out;}"
+            + "function nowPlaying(){var all=collectAllVideos(),best=null,bs=0,W=innerWidth,H=innerHeight;"
+            + "for(var i=0;i<all.length;i++){var v=all[i].v,r=v.getBoundingClientRect(),x=r.left+all[i].ox,y=r.top+all[i].oy;"
+            + "var a=Math.max(0,Math.min(W,x+r.width)-Math.max(0,x))*Math.max(0,Math.min(H,y+r.height)-Math.max(0,y));"
+            + "if(a<400||!(v.currentSrc||v.src||v.srcObject||v.readyState))continue;if(!v.paused&&!v.ended)a+=1e8;if(v===miniVid)a+=1e9;if(a>bs){bs=a;best=v;}}"
+            + "return best||miniVid||activeVid;}"
+            + "window.__veloNowPlaying=function(){var o={s:'',b:0,d:0,u:location.href,i:[],m:[],n:[],q:[]};try{var v=nowPlaying();if(v){"
+            + "var s=v.currentSrc||v.src||'';if(!s&&v.querySelector){var q=v.querySelector('source');s=q&&q.src||'';}"
+            + "o.s=isHttpMedia(s)?s:'';o.b=/^(blob|mediastream):/.test(s)||v.srcObject?1:0;o.d=isFinite(v.duration)?v.duration||0:0;o.i=idsNear(v);"
+            // the same film in several sizes, listed by the page for its player
+            + "var qs=v.querySelectorAll?v.querySelectorAll('source'):[];for(var k=0;k<qs.length&&k<12;k++)"
+            + "if(isHttpMedia(qs[k].src)&&!/\\.(webm|ogv|ogg)(\\?|$)/i.test(qs[k].src))o.q.push(qs[k].src);}"
+            + "if(IS_META)o.m=metaUrls(o.n);if(!v)o.s=scanMetaSrc();}catch(e){}return JSON.stringify(o);};";
+
     private VeloVideoScriptBuilder() {
     }
 
@@ -47,11 +81,12 @@ public final class VeloVideoScriptBuilder {
                 + "var BRIDGE=window.__veloBridge;"
                 + "var TOKEN='" + tok + "';"
                 // Sub-frames talk to the app through the top frame (relay below).
-                + "function absU(u){try{return new URL(String(u||''),location.href).href;}catch(e){return String(u||'');}}"
+                + "function absU(u){if(!u)return '';try{return new URL(String(u||''),location.href).href;}catch(e){return String(u||'');}}"
                 + "if(!IS_TOP){var _rp=function(m,a){try{window.top.postMessage({__veloRelay:1,m:m,a:a,f:location.href},'*');}catch(e){}};"
                 + "BRIDGE={onVideoDetected:function(t,s){_rp('det',[absU(s)]);},"
                 + "onMediaState:function(t,p,s){_rp('state',[p?'1':'0',absU(s)]);},"
                 + "onHlsPlaylist:function(t,u){_rp('hls',[absU(u)]);},"
+                + "onHlsText:function(t,x){_rp('hlst',[String(x||'')]);},"
                 + "onAction:function(t,a,s){_rp('act',[String(a||''),absU(s)]);},"
                 + "onAudioState:function(t,u,p){_rp('audio',[p?'1':'0']);},"
                 + "setOrientation:function(t,u,m){_rp('orient',[String(m)]);},"
@@ -103,7 +138,7 @@ public final class VeloVideoScriptBuilder {
                 + "function bestSrc0(v){var s='';if(v){s=v.currentSrc||v.src||'';if(!isHttpMedia(s)){var q=v.querySelector&&v.querySelector('source');if(q&&isHttpMedia(q.src))s=q.src;}}"
                 + "if(!isHttpMedia(s)){var all=videosForTouch();for(var i=0;i<all.length;i++){var s2=all[i].v.currentSrc||all[i].v.src||'';if(isHttpMedia(s2)){s=s2;break;}}}"
                 + "return isHttpMedia(s)?s:(scanPerfSrc()||scanMetaSrc());}"
-                + "window.__veloProbeStream=function(){return bestSrc(activeVid||findBestDomVideo());};"
+                + NOW_PLAYING_JS
                 // 1.1.9: Velo's fullscreen player reaches an embedded player's video through this frame
                 + "if(!IS_TOP){" + FullscreenVideoLayer.FS_FRAME_JS + "}"
                 + "function reportRect(v){if(!v||fsPipActive||pipHold||!BRIDGE)return;try{var r=v.getBoundingClientRect();"
@@ -131,15 +166,22 @@ public final class VeloVideoScriptBuilder {
                 + "BRIDGE.onVideoDetected(TOKEN,v?bestSrc(v):'',location.href,document.title||'');"
                 + "if(v)reportRect(v);}}catch(e){}}"
                 + "try{var _xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){this.__vU=u;"
-                + "this.addEventListener('load',function(){try{if((!this.responseType||this.responseType==='text')&&this.responseText&&this.responseText.slice(0,7)==='#EXTM3U'&&BRIDGE){"
-                + "BRIDGE.onHlsPlaylist(TOKEN,this.responseURL||String(this.__vU||''),location.href);}}catch(e){}});"
+                + "this.addEventListener('load',function(){try{if(this.responseType&&this.responseType!=='text')return;var t=this.responseText;if(!t||!BRIDGE)return;"
+                + "if(t.slice(0,7)==='#EXTM3U'){var ru=this.responseURL||String(this.__vU||'');if(ru.slice(0,5)==='blob:')BRIDGE.onHlsText(TOKEN,t,location.href);else BRIDGE.onHlsPlaylist(TOKEN,ru,location.href);}"
+                + "else if(IS_META)keepMeta(t);}catch(e){}});"
                 + "return _xo.apply(this,arguments);};}catch(e){}"
                 + "try{if(window.fetch){var _ft=window.fetch;window.fetch=function(inp,init){return _ft.apply(this,arguments).then(function(res){"
                 + "try{var u=res&&res.url||(typeof inp==='string'?inp:(inp&&inp.url||''));"
                 + "var ct=(res&&res.headers&&res.headers.get('content-type')||'').toLowerCase();"
                 + "if(u&&(ct.indexOf('mpegurl')>=0||/(\\.m3u8|\\/hls\\/|playlist|master|\\.txt)(\\?|$)/i.test(u))){"
-                + "res.clone().text().then(function(t){if(t&&t.slice(0,7)==='#EXTM3U'&&BRIDGE)BRIDGE.onHlsPlaylist(TOKEN,u,location.href);}).catch(function(){});}}catch(e){}"
+                + "res.clone().text().then(function(t){if(t&&t.slice(0,7)==='#EXTM3U'&&BRIDGE)BRIDGE.onHlsPlaylist(TOKEN,u,location.href);}).catch(function(){});}"
+                + "else if(IS_META&&/json|javascript|text\\/(html|plain)/.test(ct))res.clone().text().then(keepMeta).catch(function(){});}catch(e){}"
                 + "return res;});};}}catch(e){}"
+                // 1.3.9: a playlist the page writes itself and plays from a blob: address has no link of its own
+                + "try{var _cou=URL.createObjectURL;URL.createObjectURL=function(b){var u=_cou.apply(this,arguments);"
+                + "try{if(BRIDGE&&b instanceof Blob&&b.size>20&&b.size<4e6&&(!b.type||/mpegurl|text/i.test(b.type))&&b.text)"
+                + "b.slice(0,7).text().then(function(h){if(h==='#EXTM3U')b.text().then(function(t){BRIDGE.onHlsText(TOKEN,t,location.href);});}).catch(function(){});}catch(e){}"
+                + "return u;};}catch(e){}"
                 + "var _vh=Object.getOwnPropertyDescriptor(Document.prototype,'hidden');"
                 + "var _vhg=_vh&&_vh.get;"
                 + "var _vv=Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState');"

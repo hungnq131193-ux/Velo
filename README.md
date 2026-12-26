@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XEQ Equalizer — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.8-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.3.9-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~3.68_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,7 +11,7 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **3,68 MB** (đã bao gồm c�
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.3.8` (`versionCode = 10308`) |
+| **Phiên bản hiện tại** | `1.3.9` (`versionCode = 10309`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
 | **Dung lượng APK** | ~3,68 MB (169 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.3.8](#điểm-mới-nổi-bật-trên-bản-v138)
+1. [Điểm mới nổi bật trên bản v1.3.9](#điểm-mới-nổi-bật-trên-bản-v139)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,8 +42,11 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.3.8
+## Điểm mới nổi bật trên bản v1.3.9
 
+- **Tải video nặng hàng GB:** bỏ giới hạn 1,6 GB của video dạng luồng, ghi thẳng vào thư mục Tải xuống, tự tải tiếp khi đổi mạng hoặc mất sóng ngắn, tải tiếp khi rời Velo, có nút Hủy và báo sớm khi máy không đủ chỗ.
+- **Bắt link video chính xác hơn:** Reels và video Facebook, Instagram lấy đúng video đang xem; trang có nhiều luồng thì danh sách ghi rõ dung lượng, thời lượng, độ phân giải; tải được thêm luồng DASH (.mpd).
+- **Báo bản mới trên thanh thông báo**, kể cả khi Velo đang đóng: kiểm tra khoảng 12 giờ một lần, mỗi phiên bản báo đúng một lần.
 - **Ẩn hẳn thanh công cụ khi xem trang** (Cài đặt → Thanh địa chỉ & cử chỉ): trang chiếm trọn màn hình; tay nắm nhỏ ở mép gọi thanh lại bằng một chạm, chạm vào trang hoặc cuộn là cất đi, kéo lên xuống để đổi chỗ.
 - **Hai kiểu giao diện, *Mặc định* và *Liquid*** (Cài đặt → Giao diện): Liquid phủ kính lỏng lên toàn bộ Velo với nền dải lụa một tông dịu mắt, có sóng trôi nhẹ, ở cả sáng, tối và ẩn danh; ô địa chỉ, từng nút, công tắc và từng lựa chọn là một miếng kính riêng, bẻ cong nền ở viền và trôi theo khi cuộn (Android 13 trở lên; máy cũ hơn dùng kính mờ).
 - **Thanh công cụ ở dưới không che nội dung:** ô nhập tin nhắn, thanh menu, nút mua hàng ghim ở đáy trang, trang ngắn và đoạn cuối trang dài đều nằm trọn phía trên thanh công cụ.
@@ -118,7 +121,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.8-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.3.9-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ (hoặc cập nhật ngay trong mục *Cài đặt › Kiểm tra cập nhật* có đối chiếu `SHA-256`) mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -142,7 +145,7 @@ python3 -B build_velo_apk.py
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.3.8-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.3.9-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).

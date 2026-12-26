@@ -151,7 +151,7 @@ public final class VeloApp extends Application implements Application.ActivityLi
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (!assistantFirst) {
+                if (!assistantFirst && !backgroundStart) {
                     ShieldsEngine.init(VeloApp.this);
                 }
             }
@@ -243,6 +243,13 @@ public final class VeloApp extends Application implements Application.ActivityLi
     }
 
     private boolean anyActivity;
+    private static volatile boolean backgroundStart;
+
+    /** The process was started for a background job; the browser activity loads what it needs itself. */
+    static void startedInBackground() {
+        backgroundStart = true;
+    }
+
     private boolean assistantFirst;
 
     @Override

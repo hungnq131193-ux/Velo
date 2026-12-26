@@ -229,7 +229,7 @@ public final class VeloVideoSniffer {
             return false;
         }
         String path = stripQueryAndFragment(lower);
-        return !path.endsWith(".ts") && !path.endsWith(".m4s")
+        return !path.endsWith(".ts") && !path.endsWith(".m4s") && !path.isEmpty()
                 && !path.endsWith(".html") && !path.endsWith(".htm")
                 && !isMseByteRangeFragment(lower);
     }
@@ -258,7 +258,7 @@ public final class VeloVideoSniffer {
     }
 
     /**
-     * (1.1.8) Download choices: valid http(s) media only (no segments, no DASH), {@code preferred} first, then
+     * (1.1.8) Download choices: valid http(s) media only (no segments), {@code preferred} first, then
      * higher priority, then newest. Duplicates removed.
      */
     public static java.util.List<String> orderCandidates(java.util.List<String> urls, java.util.List<Integer> prios,
@@ -268,7 +268,7 @@ public final class VeloVideoSniffer {
         final java.util.Map<String, Integer> age = new java.util.HashMap<String, Integer>();
         for (int i = 0; urls != null && i < urls.size(); i++) {
             String u = urls.get(i);
-            if (!isDirectHttpMediaUrl(u) || isDashManifest(u) || keep.contains(u)) {
+            if (!isDirectHttpMediaUrl(u) || keep.contains(u)) {
                 continue;
             }
             keep.add(u);
@@ -282,7 +282,7 @@ public final class VeloVideoSniffer {
                 return d != 0 ? d : age.get(b) - age.get(a);
             }
         });
-        if (preferred != null && isDirectHttpMediaUrl(preferred) && !isDashManifest(preferred)) {
+        if (preferred != null && isDirectHttpMediaUrl(preferred)) {
             keep.remove(preferred);
             keep.add(0, preferred);
         }
@@ -297,7 +297,7 @@ public final class VeloVideoSniffer {
             name = name.substring(0, 31) + "…";
         }
         String lower = name.toLowerCase(Locale.ROOT);
-        String kind = hls || lower.endsWith(".m3u8") ? "HLS"
+        String kind = lower.endsWith(".mpd") ? "DASH" : hls || lower.endsWith(".m3u8") ? "HLS"
                 : lower.endsWith(".webm") ? "WEBM" : lower.endsWith(".mkv") ? "MKV" : "MP4";
         String host = UrlClassifier.extractHost(url == null ? "" : url);
         return kind + " • " + (name.isEmpty() ? "video" : name) + (host.isEmpty() ? "" : " • " + host);
@@ -324,7 +324,7 @@ public final class VeloVideoSniffer {
                 ext = ".m3u8";
             }
         }
-        if (forceMergedVideoExt && ".m3u8".equals(ext)) {
+        if (forceMergedVideoExt && (".m3u8".equals(ext) || ".mpd".equals(ext))) {
             ext = ".ts";
         }
         String base = null;
@@ -349,7 +349,7 @@ public final class VeloVideoSniffer {
                 base = "velo_video_" + (System.currentTimeMillis() % 100000);
             }
         }
-        for (String oldExt : new String[]{".m3u8", ".txt"}) {
+        for (String oldExt : new String[]{".m3u8", ".mpd", ".txt"}) {
             if (forceMergedVideoExt && base.toLowerCase(Locale.ROOT).endsWith(oldExt)) {
                 base = base.substring(0, base.length() - oldExt.length());
             }

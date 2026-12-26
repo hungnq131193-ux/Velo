@@ -67,7 +67,7 @@ public class VeloDownloadsActivity extends Activity {
             if (!resumed) {
                 return;
             }
-            boolean stillRunning = renderDownloadsList();
+            boolean stillRunning = refreshRunningRows();
             if (stillRunning && resumed) {
                 uiHandler.postDelayed(this, 1500L);
             }
@@ -304,8 +304,50 @@ public class VeloDownloadsActivity extends Activity {
         return root;
     }
 
+    /** Rows as shown: which item, and whether it was still downloading. */
+    private final List<String> shownKeys = new java.util.ArrayList<String>();
+    private final java.util.Set<Integer> runningRows = new java.util.HashSet<Integer>();
+
+    private static String keyOf(BrowserStorage.DownloadItem it) {
+        return it.timestampMs + "|" + it.fileName;
+    }
+
+    /** (1.3.9) Every 1.5 s only the rows that move are made again, not a list of a hundred finished files. */
+    private boolean refreshRunningRows() {
+        List<BrowserStorage.DownloadItem> items = storage.loadDownloads(incognito);
+        if (items.size() != shownKeys.size() || listContainer.getChildCount() != items.size()) {
+            return renderDownloadsList();
+        }
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        for (int i = 0; i < items.size(); i++) {
+            BrowserStorage.DownloadItem it = items.get(i);
+            if (!keyOf(it).equals(shownKeys.get(i))) {
+                return renderDownloadsList();
+            }
+            if (!runningRows.contains(i)) {
+                continue;
+            }
+            ResolvedRowMeta meta = resolveRowMetadata(dm, it);
+            if (!meta.activelyRunning) {
+                return renderDownloadsList();
+            }
+            listContainer.removeViewAt(i);
+            listContainer.addView(rowFor(it, meta, i), i);
+        }
+        return !runningRows.isEmpty();
+    }
+
+    private View rowFor(BrowserStorage.DownloadItem it, ResolvedRowMeta meta, int index) {
+        String date = it.timestampMs > 0L
+                ? new SimpleDateFormat("HH:mm dd/MM", Locale.ROOT).format(new Date(it.timestampMs)) : "";
+        return buildDownloadCard(it, meta, buildItemSubtitle(meta.sizeBytes, meta.statusText, it.sourceUrl, date),
+                VeloTheme.isDark(this, incognito), index > 0);
+    }
+
     private boolean renderDownloadsList() {
         listContainer.removeAllViews();
+        shownKeys.clear();
+        runningRows.clear();
         List<BrowserStorage.DownloadItem> items = storage.loadDownloads(incognito);
         clearAllBtn.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
 
@@ -338,19 +380,17 @@ public class VeloDownloadsActivity extends Activity {
         }
 
         boolean anyRunning = false;
-        SimpleDateFormat fmt = new SimpleDateFormat("HH:mm dd/MM", Locale.ROOT);
         DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-        boolean dark = VeloTheme.isDark(this, incognito);
 
         for (int i = 0; i < items.size(); i++) {
             final BrowserStorage.DownloadItem it = items.get(i);
             final ResolvedRowMeta meta = resolveRowMetadata(dm, it);
             if (meta.activelyRunning) {
                 anyRunning = true;
+                runningRows.add(i);
             }
-            String dateStr = it.timestampMs > 0L ? fmt.format(new Date(it.timestampMs)) : "";
-            String subtitle = buildItemSubtitle(meta.sizeBytes, meta.statusText, it.sourceUrl, dateStr);
-            listContainer.addView(buildDownloadCard(it, meta, subtitle, dark, i > 0));
+            shownKeys.add(keyOf(it));
+            listContainer.addView(rowFor(it, meta, i));
         }
         return anyRunning;
     }
@@ -395,11 +435,15 @@ public class VeloDownloadsActivity extends Activity {
                 VeloTheme.textSecondary(this, incognito)));
         int p = dp(9);
         delBtn.setPadding(p, p, p, p);
-        delBtn.setContentDescription("Xóa khỏi danh sách");
+        delBtn.setContentDescription(meta.activelyRunning ? "Hủy tải" : "Xóa khỏi danh sách");
         delBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 18f, dark));
         delBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (meta.activelyRunning && VeloHlsDownloader.isHlsTaskId(it.systemDownloadId)) {
+                    confirmCancel(it);
+                    return;
+                }
                 storage.deleteDownloadItem(it.timestampMs, it.fileName, incognito);
                 renderDownloadsList();
             }
@@ -444,6 +488,23 @@ public class VeloDownloadsActivity extends Activity {
         }
         card.setLayoutParams(lp);
         return card;
+    }
+
+    /** (1.3.9) The cross used to remove only the row: the download went on unseen. */
+    private void confirmCancel(final BrowserStorage.DownloadItem it) {
+        new AlertDialog.Builder(this)
+                .setTitle("Hủy tải tệp này?")
+                .setMessage(it.fileName)
+                .setPositiveButton("Hủy tải", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        VeloHlsDownloader.cancelByNotification(VeloDownloadNotifier.notifIdForTask(it.systemDownloadId));
+                        uiHandler.removeCallbacks(liveProgressPoll);
+                        uiHandler.postDelayed(liveProgressPoll, 600L);
+                    }
+                })
+                .setNegativeButton("Tải tiếp", null)
+                .show();
     }
 
     private ResolvedRowMeta resolveRowMetadata(DownloadManager dm, BrowserStorage.DownloadItem it) {

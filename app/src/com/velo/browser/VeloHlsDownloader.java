@@ -49,7 +49,15 @@ public final class VeloHlsDownloader {
 
     private static final String TAG = "VeloHlsDl";
     private static final int MAX_SEGMENTS = 20_000; // 1.3.5: 2400 cut a film in 2-second pieces at 80 minutes
-    private static final long MAX_TOTAL_BYTES = 1_600L * 1024L * 1024L;
+    /** One piece is held in memory; the pieces in flight together stay near {@link #WINDOW_BYTES}. */
+    private static final int MAX_SEGMENT_BYTES = 64 * 1024 * 1024;
+    private static final long WINDOW_BYTES = 40L * 1024L * 1024L;
+    /**
+     * MediaMuxer writes 32-bit offsets on many phones: past this it would stop without an error.
+     * ponytail: above it an HLS film is kept as .ts/.mp4 pieces as they came; an own MP4 writer would lift that.
+     */
+    static final long MAX_MUX_BYTES = 3_900L * 1024L * 1024L;
+    private static final long WHOLE_FILE_STEP = 4L * 1024L * 1024L;
 
     public static final class SegmentSpec {
         public final String url;
@@ -81,6 +89,14 @@ public final class VeloHlsDownloader {
         public final List<SegmentSpec> segments;
         /** (1.1.8) BYTERANGE of the init map, {start, length} or null. */
         public long[] initMapRange;
+        /** (1.3.9) MP4 pieces even without an init map (one whole file, from a DASH manifest). */
+        boolean fragmentedMp4;
+        double seconds;
+        int height;
+
+        boolean isMp4() {
+            return fragmentedMp4 || (initMapUrl != null && !initMapUrl.isEmpty());
+        }
 
         ParsedMediaPlaylist(String initMapUrl, long mediaSequence, List<SegmentSpec> segments) {
             this.initMapUrl = initMapUrl;
@@ -89,7 +105,9 @@ public final class VeloHlsDownloader {
         }
     }
 
-    public static final class TaskStatus {
+    public static final class TaskStatus implements VeloNetRetry.Stop {
+        /** (1.3.9) "Hủy" was pressed; the download ends at its next step and leaves nothing behind. */
+        volatile boolean cancelled = false;
         public volatile boolean running = true;
         public volatile boolean failed = false;
         public volatile int totalSegments = 0;
@@ -98,6 +116,11 @@ public final class VeloHlsDownloader {
         public volatile String localUri = "";
         /** (1.3.5) What happens now when there is no percentage ("Đang ghép hình và tiếng"); "" while downloading. */
         public volatile String stage = "";
+
+        @Override
+        public boolean stopped() {
+            return cancelled;
+        }
     }
 
     /** (1.3.5) Starts at the clock: ids are saved with the list, and a new run must not reuse those of the last. */
@@ -121,11 +144,77 @@ public final class VeloHlsDownloader {
         return st;
     }
 
+    static boolean isRunning(int notifId) {
+        for (Map.Entry<Long, TaskStatus> e : TASKS.entrySet()) {
+            if (e.getValue().running && VeloDownloadNotifier.notifIdForTask(e.getKey()) == notifId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Stops the running download with this notification; false when there is none. */
+    static boolean cancelByNotification(int notifId) {
+        for (Map.Entry<Long, TaskStatus> e : TASKS.entrySet()) {
+            if (e.getValue().running && VeloDownloadNotifier.notifIdForTask(e.getKey()) == notifId) {
+                e.getValue().cancelled = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A cancelled download, or one that goes on as another task: no row, no notification. */
+    static void forget(Context appCtx, BrowserStorage storage, TaskStatus status, int notifId, long ts, String name,
+                       boolean incognito) {
+        status.running = false;
+        storage.deleteDownloadItem(ts, name, incognito);
+        VeloDownloadNotifier.cancelProgress(appCtx, notifId);
+    }
+
+    /**
+     * (1.3.9) Unfinished pieces live outside the cache folder: Android empties that folder when space is short and
+     * "Xóa dữ liệu" empties it too, both in the middle of a download.
+     */
+    static File workDir(Context ctx) {
+        File d = new File(ctx.getNoBackupFilesDir(), "downloads");
+        return d.isDirectory() || d.mkdirs() ? d : ctx.getCacheDir();
+    }
+
+    private static final String INLINE_PREFIX = "https://inline.velo.invalid/";
+    private static final Map<String, String> INLINE = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<String, String>() {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, String> e) {
+                    return size() > 6;
+                }
+            });
+
+    /** (1.3.9) A playlist a page builds itself and plays from a blob: address has no link; its text is kept here. */
+    static String keepInline(String text) {
+        String t = text == null ? "" : text.trim();
+        if (!t.startsWith("#EXTM3U") || t.length() > 4 * 1024 * 1024) {
+            return null;
+        }
+        String url = INLINE_PREFIX + Integer.toHexString(t.hashCode()) + ".m3u8";
+        INLINE.put(url, t);
+        return url;
+    }
+
+    static boolean isInline(String url) {
+        return url != null && url.startsWith(INLINE_PREFIX);
+    }
+
     public static TaskStatus getTaskStatus(long systemDownloadId) {
         return TASKS.get(Long.valueOf(systemDownloadId));
     }
 
     public static String selectBestVariantUrl(String basePlaylistUrl, String masterText) {
+        return selectVariantUrl(basePlaylistUrl, masterText, Long.MAX_VALUE);
+    }
+
+    /** The best variant of at most {@code limit} bits per second. */
+    private static String selectVariantUrl(String basePlaylistUrl, String masterText, long limit) {
         if (masterText == null || !masterText.contains("#EXT-X-STREAM-INF")) {
             return null;
         }
@@ -148,7 +237,7 @@ public final class VeloHlsDownloader {
                 expectVariantLine = true;
             } else if (expectVariantLine && line.charAt(0) != '#') {
                 String resolved = resolveUri(basePlaylistUrl, line);
-                if (resolved != null && pendingBw >= bestBandwidth) {
+                if (resolved != null && pendingBw >= bestBandwidth && pendingBw <= limit) {
                     bestBandwidth = pendingBw;
                     bestUri = resolved;
                 }
@@ -165,29 +254,36 @@ public final class VeloHlsDownloader {
      * null for a media playlist. Without the audio playlist such streams downloaded silent.
      */
     public static String[] selectBestVariantWithAudio(String basePlaylistUrl, String masterText) {
-        String video = selectBestVariantUrl(basePlaylistUrl, masterText);
+        return selectVariantWithAudio(basePlaylistUrl, masterText, 0L);
+    }
+
+    /** {@code wanted}: the rate the user chose, 0 for the best. */
+    static String[] selectVariantWithAudio(String basePlaylistUrl, String masterText, long wanted) {
+        String video = wanted > 0L ? selectVariantUrl(basePlaylistUrl, masterText, wanted) : null;
+        if (video == null) {
+            video = selectBestVariantUrl(basePlaylistUrl, masterText);
+        }
         if (video == null) {
             return null;
         }
         String[] lines = masterText.split("\r?\n");
         String group = null;
-        boolean nextIsUri = false;
-        String pendingGroup = null;
-        long bestBw = -1L;
+        boolean plainSound = false;
+        String variant = null;
         for (String raw : lines) {
             String line = raw.trim();
             if (line.startsWith("#EXT-X-STREAM-INF:")) {
-                long bw = parseLongAttr(line, "BANDWIDTH");
-                pendingGroup = bw >= bestBw ? parseAttrToken(line, "AUDIO") : null;
-                nextIsUri = bw >= bestBw;
-                if (bw >= bestBw) {
-                    bestBw = bw;
+                variant = line;
+            } else if (variant != null && !line.isEmpty() && line.charAt(0) != '#') {
+                // (1.3.9) the same picture is often listed with AAC and with Dolby sound: phones cannot put the
+                // latter into an MP4, and the film was saved without sound
+                String codecs = String.valueOf(parseQuotedAttr(variant, "CODECS"));
+                boolean plain = !codecs.contains("ac-3") && !codecs.contains("ec-3");
+                if (!plainSound && video.equals(resolveUri(basePlaylistUrl, line)) && (group == null || plain)) {
+                    group = parseAttrToken(variant, "AUDIO");
+                    plainSound = plain;
                 }
-            } else if (nextIsUri && !line.isEmpty() && line.charAt(0) != '#') {
-                if (video.equals(resolveUri(basePlaylistUrl, line))) {
-                    group = pendingGroup;
-                }
-                nextIsUri = false;
+                variant = null;
             }
         }
         String audio = null;
@@ -231,6 +327,7 @@ public final class VeloHlsDownloader {
         byte[] activeKeyIv = null;
         List<SegmentSpec> segs = new ArrayList<SegmentSpec>();
         long segIndex = 0L;
+        double seconds = 0;
         long pendingRangeLen = -1L;
         long pendingRangeStart = -1L;
         String lastRangeUrl = null;
@@ -246,6 +343,13 @@ public final class VeloHlsDownloader {
                     mediaSeq = Long.parseLong(line.substring(22).trim());
                 } catch (NumberFormatException e) {
                     VeloLog.w(TAG, "Invalid EXT-X-MEDIA-SEQUENCE", e);
+                }
+            } else if (line.startsWith("#EXTINF:")) {
+                int comma = line.indexOf(',');
+                try {
+                    seconds += Double.parseDouble(line.substring(8, comma > 8 ? comma : line.length()).trim());
+                } catch (NumberFormatException e) {
+                    VeloLog.i(TAG, "unreadable " + line);
                 }
             } else if (line.startsWith("#EXT-X-MAP:")) {
                 String mapUri = parseQuotedAttr(line, "URI");
@@ -298,6 +402,7 @@ public final class VeloHlsDownloader {
         }
         ParsedMediaPlaylist out = new ParsedMediaPlaylist(initMapUrl, mediaSeq, segs);
         out.initMapRange = initMapRange;
+        out.seconds = seconds;
         return out;
     }
 
@@ -356,13 +461,14 @@ public final class VeloHlsDownloader {
         final long taskId = ID_SEQ.decrementAndGet();
         final int notifId = VeloDownloadNotifier.notifIdForTask(taskId);
         final long ts = System.currentTimeMillis();
-        final String initialName = VeloVideoSniffer.suggestFileName(playlistUrl, suggestedTitle, true);
+        final String shownUrl = VeloQuality.address(playlistUrl);
+        final String initialName = VeloVideoSniffer.suggestFileName(shownUrl, suggestedTitle, true);
         final TaskStatus status = new TaskStatus();
         TASKS.put(Long.valueOf(taskId), status);
 
         final BrowserStorage storage = new BrowserStorage(appCtx.getFilesDir());
         storage.recordDownload(new BrowserStorage.DownloadItem(
-                initialName, playlistUrl, ts, taskId, -1L, ""), incognito);
+                initialName, shownUrl, ts, taskId, -1L, ""), incognito);
         VeloDownloadNotifier.notifyProgress(appCtx, notifId, initialName, -1, 0L, -1L,
                 "Đang chuẩn bị luồng video", incognito);
         Toast.makeText(ctx, "Đang tải & ghép luồng video: " + initialName, Toast.LENGTH_SHORT).show();
@@ -387,36 +493,14 @@ public final class VeloHlsDownloader {
                                         final TaskStatus status, int notifId, String playlistUrl, String referer,
                                         String ua, String cookie, final String initialName,
                                         long ts, boolean incognito) {
-        File cache = appCtx.getCacheDir();
-        File tmpVideo = new File(cache, "hls_v_" + ts + ".bin");
-        File tmpAudio = new File(cache, "hls_a_" + ts + ".bin");
-        File tmpMp4 = new File(cache, "hls_mux_" + ts + ".mp4");
+        File work = workDir(appCtx);
+        File tmpVideo = new File(work, "hls_v_" + ts + ".bin");
+        File tmpAudio = new File(work, "hls_a_" + ts + ".bin");
         String finalName = initialName;
         try {
-            String m3u8Text = new String(fetchBytes(playlistUrl, referer, ua, cookie, 2 * 1024 * 1024, -1L, -1L),
-                    StandardCharsets.UTF_8);
-            String videoPlaylist = playlistUrl;
-            String audioPlaylist = null;
-            String[] variant = selectBestVariantWithAudio(playlistUrl, m3u8Text);
-            if (variant != null) {
-                videoPlaylist = variant[0];
-                audioPlaylist = variant[1];
-                m3u8Text = new String(fetchBytes(videoPlaylist, referer, ua, cookie, 2 * 1024 * 1024, -1L, -1L),
-                        StandardCharsets.UTF_8);
-            }
-            ParsedMediaPlaylist media = parseMediaPlaylist(videoPlaylist, m3u8Text);
-            if (media == null || media.segments.isEmpty()) {
-                throw new IOException("Unsupported or empty HLS playlist");
-            }
-            ParsedMediaPlaylist audio = null;
-            if (audioPlaylist != null && !audioPlaylist.equals(videoPlaylist)) {
-                try {
-                    audio = parseMediaPlaylist(audioPlaylist, new String(fetchBytes(audioPlaylist, referer, ua,
-                            cookie, 2 * 1024 * 1024, -1L, -1L), StandardCharsets.UTF_8));
-                } catch (IOException e) {
-                    VeloLog.w(TAG, "HLS audio rendition unavailable", e);
-                }
-            }
+            ParsedMediaPlaylist[] both = loadPlaylists(playlistUrl, referer, ua, cookie, status);
+            ParsedMediaPlaylist media = both[0];
+            ParsedMediaPlaylist audio = both[1];
             status.totalSegments = media.segments.size() + (audio != null ? audio.segments.size() : 0);
             String base = stripExtension(initialName);
 
@@ -429,17 +513,27 @@ public final class VeloHlsDownloader {
             VeloDownloadNotifier.notifyStage(appCtx, notifId, base + ".mp4", status, "Đang tạo tệp MP4", incognito);
 
             // MP4 plays everywhere (gallery, share). Keep the raw stream when the phone cannot remux it.
-            File ready;
-            String mime;
-            if (remuxToMp4(tmpVideo, audio != null ? tmpAudio : tmpVideo, tmpMp4)) {
-                ready = tmpMp4;
-                finalName = base + ".mp4";
-                mime = "video/mp4";
+            // (1.3.9) written straight into Download: a film no longer needs its size three times over
+            long raw = tmpVideo.length() + tmpAudio.length();
+            VeloDownloadTarget target = null;
+            if (raw < MAX_MUX_BYTES && VeloFileDownloader.freeSpace(appCtx) > raw) {
+                target = VeloDownloadTarget.create(appCtx, base + ".mp4", "video/mp4");
+                if (remuxToMp4(tmpVideo, audio != null ? tmpAudio : tmpVideo, target, status, raw)) {
+                    finalName = base + ".mp4";
+                } else {
+                    target.discard();
+                    target = null;
+                }
+            }
+            VeloNetRetry.check(status);
+            long bytes;
+            String savedUri;
+            if (target != null) {
+                bytes = target.length();
+                savedUri = target.finish();
             } else {
-                boolean fmp4 = media.initMapUrl != null && !media.initMapUrl.isEmpty();
-                ready = tmpVideo;
+                boolean fmp4 = media.isMp4();
                 finalName = base + (fmp4 ? ".mp4" : ".ts");
-                mime = fmp4 ? "video/mp4" : "video/mp2t";
                 if (audio != null) {
                     final String n = finalName;
                     ui.post(new Runnable() {
@@ -450,10 +544,12 @@ public final class VeloHlsDownloader {
                         }
                     });
                 }
+                bytes = tmpVideo.length();
+                VeloFileDownloader.requireSpace(bytes, VeloFileDownloader.freeSpace(appCtx));
+                VeloDownloadNotifier.notifyStage(appCtx, notifId, finalName, status, "Đang lưu vào máy", incognito);
+                savedUri = VeloYoutubeExtractor.saveFileToDownloads(appCtx, tmpVideo, finalName,
+                        fmp4 ? "video/mp4" : "video/mp2t");
             }
-            long bytes = ready.length();
-            VeloDownloadNotifier.notifyStage(appCtx, notifId, finalName, status, "Đang lưu vào máy", incognito);
-            String savedUri = VeloYoutubeExtractor.saveFileToDownloads(appCtx, ready, finalName, mime);
             status.downloadedBytes = bytes;
             status.completedSegments = status.totalSegments;
             status.localUri = savedUri;
@@ -467,28 +563,159 @@ public final class VeloHlsDownloader {
                     Toast.makeText(appCtx, "Đã tải xong video: " + toastName, Toast.LENGTH_SHORT).show();
                 }
             });
-        } catch (IOException | GeneralSecurityException | RuntimeException e) {
+        } catch (IOException | GeneralSecurityException | RuntimeException | OutOfMemoryError e) {
+            if (status.cancelled) {
+                forget(appCtx, storage, status, notifId, ts, initialName, incognito);
+                return;
+            }
             VeloLog.w(TAG, "HLS download failed", e);
             status.failed = true;
             status.running = false;
-            final boolean blocked = e instanceof HttpStatusException
-                    && (((HttpStatusException) e).code == 403 || ((HttpStatusException) e).code == 401);
-            VeloDownloadNotifier.notifyFailed(appCtx, notifId, initialName,
-                    blocked ? "Trang chặn tải luồng video (403)" : "Tải luồng video HLS thất bại", incognito);
+            final String why = streamFailureText(e);
+            VeloDownloadNotifier.notifyFailed(appCtx, notifId, initialName, why, incognito);
             ui.post(new Runnable() {
                 @Override
                 public void run() {
-                    Toast.makeText(appCtx, blocked ? "Trang không cho tải luồng này (bị chặn 403)"
-                            : "Tải luồng HLS thất bại (mạng ngắt, DRM hoặc playlist lạ)", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(appCtx, why, Toast.LENGTH_LONG).show();
                 }
             });
         } finally {
-            for (File f : new File[]{tmpVideo, tmpAudio, tmpMp4}) {
+            for (File f : new File[]{tmpVideo, tmpAudio}) {
                 if (f.exists() && !f.delete()) {
                     VeloLog.i(TAG, "HLS temp cleanup pending: " + f.getName());
                 }
             }
         }
+    }
+
+    static String streamFailureText(Throwable e) {
+        if (e instanceof VeloNetRetry.HttpError) {
+            int code = ((VeloNetRetry.HttpError) e).code;
+            if (code == 403 || code == 401) {
+                return "Trang chặn tải luồng video này (403)";
+            }
+            return "Máy chủ video báo lỗi " + code + ". Tải lại trang rồi thử lại.";
+        }
+        String told = VeloFileDownloader.failureText(e, true);
+        return e instanceof VeloNetRetry.Told || told.startsWith("Bộ nhớ") ? told
+                : "Tải luồng video thất bại (mạng ngắt, DRM hoặc playlist lạ)";
+    }
+
+    /** Fills {@code out} with the resolutions of a stream and returns its length in seconds, 0 when unknown. */
+    static double readQualities(String playlistUrl, String referer, String ua, String cookie,
+                                VeloNetRetry.Stop stop, List<VeloQuality> out) throws IOException {
+        String text = fetchText(playlistUrl, referer, ua, cookie, stop);
+        if (VeloDash.looksLike(text)) {
+            out.addAll(VeloDash.qualities(text));
+            return VeloDash.parse(playlistUrl, text)[0].seconds;
+        }
+        out.addAll(hlsQualities(text));
+        if (out.size() < 2) {
+            return 0;
+        }
+        try {
+            String first = selectBestVariantUrl(playlistUrl, text);
+            ParsedMediaPlaylist m = parseMediaPlaylist(first, fetchText(first, referer, ua, cookie, stop));
+            return m == null ? 0 : m.seconds;
+        } catch (IOException e) {
+            return 0; // the sizes stay unknown, the choice does not
+        }
+    }
+
+    static List<VeloQuality> hlsQualities(String master) {
+        List<VeloQuality> all = new ArrayList<VeloQuality>();
+        for (String raw : master.split("\r?\n")) {
+            String line = raw.trim();
+            if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                long average = parseLongAttr(line, "AVERAGE-BANDWIDTH");
+                long peak = parseLongAttr(line, "BANDWIDTH");
+                all.add(new VeloQuality(heightOf(line), peak > 0L ? peak : average, average,
+                        parseQuotedAttr(line, "CODECS")));
+            }
+        }
+        return VeloQuality.tidy(all);
+    }
+
+    /** RESOLUTION=1920x1080 → 1080; the short side, so an upright 1080x1920 is 1080p too. */
+    private static int heightOf(String streamInf) {
+        String res = parseAttrToken(streamInf, "RESOLUTION");
+        int x = res == null ? -1 : res.toLowerCase(java.util.Locale.ROOT).indexOf('x');
+        try {
+            return x > 0 ? Math.min(Integer.parseInt(res.substring(0, x).trim()),
+                    Integer.parseInt(res.substring(x + 1).trim())) : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    /** {video, audio or null} of an HLS or DASH address, in the quality marked there or else the best. */
+    static ParsedMediaPlaylist[] loadPlaylists(String markedUrl, String referer, String ua, String cookie,
+                                               VeloNetRetry.Stop stop) throws IOException {
+        String playlistUrl = VeloQuality.address(markedUrl);
+        long wanted = VeloQuality.wanted(markedUrl);
+        String text = fetchText(playlistUrl, referer, ua, cookie, stop);
+        if (VeloDash.looksLike(text)) {
+            return VeloDash.parse(playlistUrl, text, wanted);
+        }
+        String videoPlaylist = playlistUrl;
+        String audioPlaylist = null;
+        int height = 0;
+        String[] variant = selectVariantWithAudio(playlistUrl, text, wanted);
+        if (variant != null) {
+            height = variantHeight(playlistUrl, text, variant[0]);
+            videoPlaylist = variant[0];
+            audioPlaylist = variant[1];
+            text = fetchText(videoPlaylist, referer, ua, cookie, stop);
+        }
+        ParsedMediaPlaylist media = parseMediaPlaylist(videoPlaylist, text);
+        if (media == null || media.segments.isEmpty()) {
+            throw new IOException("Unsupported or empty HLS playlist");
+        }
+        media.height = height;
+        ParsedMediaPlaylist audio = null;
+        if (audioPlaylist != null && !audioPlaylist.equals(videoPlaylist)) {
+            try {
+                audio = parseMediaPlaylist(audioPlaylist, fetchText(audioPlaylist, referer, ua, cookie, stop));
+            } catch (IOException e) {
+                VeloNetRetry.check(stop);
+                VeloLog.w(TAG, "HLS audio rendition unavailable", e);
+            }
+        }
+        return new ParsedMediaPlaylist[]{media, audio};
+    }
+
+    static String fetchText(String url, String referer, String ua, String cookie, VeloNetRetry.Stop stop)
+            throws IOException {
+        return new String(fetchBytes(url, referer, ua, cookie, 8 * 1024 * 1024, -1L, -1L, stop), StandardCharsets.UTF_8);
+    }
+
+    /** RESOLUTION=1920x1080 of the chosen variant → 1080; 0 when the playlist does not say. */
+    static int variantHeight(String base, String master, String variantUrl) {
+        int h = 0;
+        for (String raw : master.split("\r?\n")) {
+            String line = raw.trim();
+            if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                h = heightOf(line);
+            } else if (!line.isEmpty() && line.charAt(0) != '#' && variantUrl.equals(resolveUri(base, line))) {
+                return h;
+            }
+        }
+        return 0;
+    }
+
+    /** One file of unknown size as ranges, so that it can use several connections and resume. */
+    private static List<SegmentSpec> cutWholeFile(SegmentSpec whole, String referer, String ua, String cookie,
+                                                  VeloNetRetry.Stop stop) throws IOException {
+        long total = VeloMediaProbe.sizeOf(whole.url, referer, ua, cookie == null ? null : cookieFor(whole.url));
+        VeloNetRetry.check(stop);
+        List<SegmentSpec> out = new ArrayList<SegmentSpec>();
+        for (long at = 0L; at < total; at += WHOLE_FILE_STEP) {
+            out.add(new SegmentSpec(whole.url, null, null, out.size(), at, Math.min(WHOLE_FILE_STEP, total - at)));
+        }
+        if (out.isEmpty()) {
+            out.add(new SegmentSpec(whole.url, null, null, 0L));
+        }
+        return out;
     }
 
     static String stripExtension(String name) {
@@ -508,13 +735,20 @@ public final class VeloHlsDownloader {
                                       ParsedMediaPlaylist media, File outFile, String referer, String ua,
                                       String cookie, boolean incognito, int doneBefore)
             throws IOException, GeneralSecurityException {
-        final boolean isFmp4 = media.initMapUrl != null && !media.initMapUrl.isEmpty();
+        final boolean isFmp4 = media.isMp4();
+        final List<SegmentSpec> pieces;
+        if (media.segments.size() == 1 && media.segments.get(0).rangeStart == VeloDash.WHOLE_FILE) {
+            pieces = cutWholeFile(media.segments.get(0), referer, ua, cookie, status);
+            status.totalSegments += pieces.size() - 1;
+        } else {
+            pieces = media.segments;
+        }
         OutputStream out = new BufferedOutputStream(new FileOutputStream(outFile, false), 131072);
         try {
-            if (isFmp4) {
+            if (media.initMapUrl != null && !media.initMapUrl.isEmpty()) {
                 long[] mr = media.initMapRange;
                 byte[] initBytes = fetchBytes(media.initMapUrl, referer, ua, cookie, 16 * 1024 * 1024,
-                        mr != null ? mr[0] : -1L, mr != null ? mr[1] : -1L);
+                        mr != null ? mr[0] : -1L, mr != null ? mr[1] : -1L, status);
                 out.write(initBytes);
                 status.downloadedBytes += initBytes.length;
             }
@@ -522,7 +756,7 @@ public final class VeloHlsDownloader {
             final String fRef = referer;
             final String fUa = ua;
             final String fCk = cookie;
-            final int totalSegs = media.segments.size();
+            final int totalSegs = pieces.size();
             final int poolThreads = Math.min(4, Math.max(1, totalSegs));
             final int maxWindow = 8;
             ExecutorService pool = Executors.newFixedThreadPool(poolThreads, new ThreadFactory() {
@@ -541,19 +775,23 @@ public final class VeloHlsDownloader {
                 long speedStartBytes = status.downloadedBytes;
                 String speedText = "";
                 int lastNotifPct = -2;
+                long written = 0L;
 
                 for (int writeIdx = 0; writeIdx < totalSegs; writeIdx++) {
-                    while (nextSubmit < totalSegs && window.size() < maxWindow) {
-                        final SegmentSpec seg = media.segments.get(nextSubmit++);
+                    VeloNetRetry.check(status);
+                    // big pieces (4K, 10 s each): fewer at once, or a phone with little memory gives up
+                    long piece = writeIdx > 0 ? written / writeIdx : 0L;
+                    while (nextSubmit < totalSegs && window.size() < windowFor(piece, maxWindow)) {
+                        final SegmentSpec seg = pieces.get(nextSubmit++);
                         window.addLast(pool.submit(new Callable<byte[]>() {
                             @Override
                             public byte[] call() throws Exception {
-                                byte[] segBytes = fetchBytes(seg.url, fRef, fUa, fCk, 32 * 1024 * 1024,
-                                        seg.rangeStart, seg.rangeLength);
+                                byte[] segBytes = fetchBytes(seg.url, fRef, fUa, fCk, MAX_SEGMENT_BYTES,
+                                        seg.rangeStart, seg.rangeLength, status);
                                 if (seg.keyUrl != null) {
                                     byte[] key = keyCache.get(seg.keyUrl);
                                     if (key == null) {
-                                        key = fetchBytes(seg.keyUrl, fRef, fUa, fCk, 256, -1L, -1L);
+                                        key = fetchBytes(seg.keyUrl, fRef, fUa, fCk, 256, -1L, -1L, status);
                                         keyCache.put(seg.keyUrl, key);
                                     }
                                     segBytes = decryptAes128(segBytes, key, seg.explicitIv, seg.sequenceNumber);
@@ -562,8 +800,9 @@ public final class VeloHlsDownloader {
                             }
                         }));
                     }
-                    if (status.downloadedBytes > MAX_TOTAL_BYTES) {
-                        throw new IOException("HLS size exceeded safety cap");
+                    if (writeIdx % 40 == 12) { // enough pieces for an estimate, then keep an eye on the space
+                        // the rest of the pieces, and the finished file next to them
+                        VeloFileDownloader.requireSpace(piece * (2L * totalSegs - writeIdx), outFile.getUsableSpace());
                     }
                     byte[] readySeg;
                     try {
@@ -574,10 +813,12 @@ public final class VeloHlsDownloader {
                     } catch (ExecutionException ee) {
                         Throwable cause = ee.getCause();
                         if (cause instanceof IOException) throw (IOException) cause;
+                        if (cause instanceof OutOfMemoryError) throw (OutOfMemoryError) cause;
                         if (cause instanceof GeneralSecurityException) throw (GeneralSecurityException) cause;
                         throw new IOException("HLS segment worker error", cause);
                     }
                     out.write(readySeg);
+                    written += readySeg.length;
                     status.downloadedBytes += readySeg.length;
                     status.completedSegments = doneBefore + writeIdx + 1;
                     int pct = Math.min(99, (status.completedSegments * 100) / Math.max(1, status.totalSegments));
@@ -608,13 +849,18 @@ public final class VeloHlsDownloader {
         }
     }
 
+    static int windowFor(long pieceBytes, int max) {
+        return pieceBytes <= 0L ? 4 : (int) Math.max(2L, Math.min(max, WINDOW_BYTES / pieceBytes));
+    }
+
     /**
      * (1.1.8) Copies the video track of {@code videoSrc} and, when present, the audio track of
      * {@code audioSrc} (may be the same file) into a regular MP4. Timestamps start at 0 and jumps back of
      * more than a second (#EXT-X-DISCONTINUITY, inserted clips) are folded forward. Returns false when the
      * phone cannot read or write these codecs; the caller then keeps the raw stream.
      */
-    static boolean remuxToMp4(File videoSrc, File audioSrc, File outFile) {
+    private static boolean remuxToMp4(File videoSrc, File audioSrc, VeloDownloadTarget target,
+                                      VeloNetRetry.Stop stop, long rawBytes) {
         MediaExtractor v = new MediaExtractor();
         MediaExtractor a = null;
         MediaMuxer muxer = null;
@@ -632,7 +878,7 @@ public final class VeloHlsDownloader {
                 at = trackWithPrefix(a, "audio/");
             }
             v.selectTrack(vt);
-            muxer = new MediaMuxer(outFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+            muxer = target.muxer();
             MediaFormat vf = v.getTrackFormat(vt);
             int vd = muxer.addTrack(vf);
             int ad = -1;
@@ -657,6 +903,9 @@ public final class VeloHlsDownloader {
             boolean aDone = at < 0;
             long samples = 0;
             while (!vDone || !aDone) {
+                if (stop.stopped()) {
+                    return false;
+                }
                 long vtNext = vDone ? Long.MAX_VALUE : vFold.peek(v.getSampleTime());
                 long atNext = aDone ? Long.MAX_VALUE : aFold.peek(a.getSampleTime());
                 if (!vDone && v.getSampleTime() < 0) {
@@ -688,7 +937,8 @@ public final class VeloHlsDownloader {
             }
             muxer.stop();
             started = false;
-            return samples > 0 && outFile.length() > 1024;
+            // a muxer that ran out of room or offsets ends early without an error: the size tells
+            return samples > 0 && target.length() > Math.max(1024L, rawBytes / 100L * 60L);
         } catch (IOException | RuntimeException e) {
             VeloLog.w(TAG, "MP4 remux not possible, keeping the raw stream", e);
             return false;
@@ -778,49 +1028,28 @@ public final class VeloHlsDownloader {
         return cipher.doFinal(cipherBytes);
     }
 
-    private static final int MAX_FETCH_ATTEMPTS = 4;
-
-    /** Fetches with retries: a single dropped segment must not abort a download of hundreds of segments. */
+    /** Fetches with retries: a dropped piece must not end a download of thousands of pieces. */
     private static byte[] fetchBytes(String urlStr, String referer, String ua, String cookie, int maxBytes,
-                                     long rangeStart, long rangeLength) throws IOException {
-        IOException last = null;
+                                     long rangeStart, long rangeLength, VeloNetRetry.Stop stop) throws IOException {
+        String inline = INLINE.get(urlStr);
+        if (inline != null) {
+            return inline.getBytes(StandardCharsets.UTF_8);
+        }
+        VeloNetRetry retry = new VeloNetRetry();
         boolean withOrigin = true;
-        for (int attempt = 1; attempt <= MAX_FETCH_ATTEMPTS; attempt++) {
+        while (true) {
             try {
                 return fetchBytesOnce(urlStr, referer, ua, cookie, maxBytes, rangeStart, rangeLength, withOrigin);
-            } catch (HttpStatusException e) {
+            } catch (VeloNetRetry.HttpError e) {
                 if ((e.code == 403 || e.code == 401) && withOrigin && !TextUtils.isEmpty(referer)) {
                     // (1.1.8) some CDNs refuse an Origin header on media GETs: try once without it
                     withOrigin = false;
-                    last = e;
                     continue;
                 }
-                if (!VeloYoutubeExtractor.isRetryableHttp(e.code)) {
-                    throw e;
-                }
-                last = e;
+                retry.waitOrThrow(e, stop);
             } catch (IOException e) {
-                if (e.getMessage() != null && e.getMessage().startsWith("Segment exceeds")) {
-                    throw e;
-                }
-                last = e;
+                retry.waitOrThrow(e, stop);
             }
-            try {
-                Thread.sleep(600L * attempt);
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while retrying " + urlStr, ie);
-            }
-        }
-        throw last != null ? last : new IOException("Fetch failed: " + urlStr);
-    }
-
-    private static final class HttpStatusException extends IOException {
-        final int code;
-
-        HttpStatusException(int code, String url) {
-            super("HTTP " + code + " for " + url);
-            this.code = code;
         }
     }
 
@@ -855,18 +1084,33 @@ public final class VeloHlsDownloader {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
                 conn.disconnect();
-                throw new HttpStatusException(code, urlStr);
+                throw new VeloNetRetry.HttpError(code, "HTTP " + code + " for " + urlStr);
             }
+            boolean ranged = rangeStart >= 0L && rangeLength > 0L;
+            if (ranged && code != 206 && rangeStart > 0L) {
+                throw new VeloNetRetry.HttpError(416, "range ignored by " + urlStr);
+            }
+            long expect = ranged ? rangeLength : conn.getContentLengthLong();
             // Do NOT call conn.disconnect() on 2xx: closing InputStream cleanly returns the warm TLS socket to Android's keep-alive pool
             try (InputStream in = new BufferedInputStream(conn.getInputStream(), 32768)) {
-                ByteArrayOutputStream baos = new ByteArrayOutputStream(65536);
+                ByteArrayOutputStream baos = new ByteArrayOutputStream(
+                        expect > 0L && expect <= maxBytes ? (int) expect : 65536);
                 byte[] buf = new byte[16384];
                 int r;
                 while ((r = in.read(buf)) != -1) {
+                    if (ranged && baos.size() + r > rangeLength) {
+                        r = (int) (rangeLength - baos.size()); // the server sent more than asked for
+                    }
                     if (baos.size() + r > maxBytes) {
-                        throw new IOException("Segment exceeds maxBytes");
+                        throw new VeloNetRetry.Told("Luồng video này có đoạn quá lớn, không ghép được");
                     }
                     baos.write(buf, 0, r);
+                    if (ranged && baos.size() >= rangeLength) {
+                        break;
+                    }
+                }
+                if (ranged && baos.size() < rangeLength) {
+                    throw new IOException("Range cut short");
                 }
                 return baos.toByteArray();
             }
@@ -894,9 +1138,9 @@ public final class VeloHlsDownloader {
         return slash > 0 ? referer.substring(0, slash) : referer;
     }
 
-    private static String resolveUri(String baseUrl, String ref) {
+    static String resolveUri(String baseUrl, String ref) {
         if (ref == null || ref.isEmpty()) {
-            return null;
+            return ref == null ? null : baseUrl;
         }
         if (ref.startsWith("http://") || ref.startsWith("https://")) {
             return ref;
@@ -939,6 +1183,9 @@ public final class VeloHlsDownloader {
     private static String parseAttrToken(String tagLine, String key) {
         String needle = key + "=";
         int idx = tagLine.indexOf(needle);
+        while (idx > 0 && tagLine.charAt(idx - 1) == '-') {
+            idx = tagLine.indexOf(needle, idx + 1); // BANDWIDTH is also the end of AVERAGE-BANDWIDTH
+        }
         if (idx < 0) {
             return null;
         }

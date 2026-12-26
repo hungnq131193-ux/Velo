@@ -34,7 +34,7 @@ import java.util.zip.ZipFile;
 
 /**
  * Pure-Java GitHub Releases OTA updater for {@code hungnq131193-ux/Velo}.
- * Zero background polling (0% idle battery drain), depth-aware JSON parser, strict HTTPS GitHub
+ * No service and no polling loop (a check twice a day by {@link VeloUpdateJob}), depth-aware JSON parser, strict HTTPS GitHub
  * origin validation, ZIP/APK structure verification, and seamless Android 8+ install permission resume.
  */
 public final class VeloUpdateManager {
@@ -531,12 +531,89 @@ public final class VeloUpdateManager {
         return true;
     }
 
+    static final String CHANNEL_UPDATES = "velo_updates";
+    /** On the intent of the notification: show the update popup now. */
+    static final String EXTRA_SHOW_UPDATE = "velo_show_update";
+    private static final int NOTIF_UPDATE = 9139;
+    private static final String KEY_NOTIFIED_VERSION = "notified_version";
+    private static final String KEY_ASKED_PERMISSION = "asked_notification_permission";
+
+    /** One notification per version, none for a skipped one; unit tested. */
+    static boolean shouldNotify(String newVersion, String skippedVersion, String notifiedVersion) {
+        if (newVersion == null || newVersion.isEmpty()) {
+            return false;
+        }
+        String v = normalizeVersion(newVersion);
+        return !v.equals(normalizeVersion(skippedVersion)) && !v.equals(normalizeVersion(notifiedVersion));
+    }
+
+    /** (1.3.9) From {@link VeloUpdateJob}, on a background thread: Velo is usually closed now. */
+    static void checkInBackground(Context app) {
+        ReleaseInfo info = fetchLatestReleaseSync(getCurrentInstalledVersion(app));
+        android.content.SharedPreferences p = app.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+        if (info == null || !info.hasUpdate || TextUtils.isEmpty(info.downloadUrl)
+                || !shouldNotify(info.version, p.getString(KEY_SKIPPED_VERSION, ""), p.getString(KEY_NOTIFIED_VERSION, ""))) {
+            return;
+        }
+        android.app.NotificationManager nm =
+                (android.app.NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || !nm.areNotificationsEnabled()) {
+            return; // not marked as told: it comes once the user allows notifications
+        }
+        android.app.Notification.Builder b;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(CHANNEL_UPDATES,
+                    "Bản cập nhật Velo", android.app.NotificationManager.IMPORTANCE_DEFAULT);
+            ch.setDescription("Báo khi có phiên bản Velo mới");
+            nm.createNotificationChannel(ch);
+            b = new android.app.Notification.Builder(app, CHANNEL_UPDATES);
+        } else {
+            b = new android.app.Notification.Builder(app);
+        }
+        Intent open = new Intent(app, VeloBrowserActivity.class).putExtra(EXTRA_SHOW_UPDATE, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        String notes = releaseNotesToPlain(info.releaseNotes);
+        String text = "Chạm để xem và cập nhật";
+        b.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle("Đã có Velo " + info.version)
+                .setContentText(text)
+                .setStyle(new android.app.Notification.BigTextStyle().bigText(notes.isEmpty() ? text
+                        : (notes.length() > 400 ? notes.substring(0, 400) + "…" : notes)))
+                .setAutoCancel(true)
+                .setContentIntent(android.app.PendingIntent.getActivity(app, NOTIF_UPDATE, open,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE));
+        try {
+            nm.notify(NOTIF_UPDATE, b.build());
+            p.edit().putString(KEY_NOTIFIED_VERSION, info.version).apply();
+        } catch (RuntimeException e) {
+            VeloLog.w(TAG, "update notification skipped", e);
+        }
+    }
+
+    /** Android 13+: without this permission no update notification can appear. Asked once, never again. */
+    private static void askForNotificationsOnce(Activity act, android.content.SharedPreferences p) {
+        if (Build.VERSION.SDK_INT >= 33 && !p.getBoolean(KEY_ASKED_PERMISSION, false)) {
+            p.edit().putBoolean(KEY_ASKED_PERMISSION, true).apply();
+            VeloDownloadNotifier.ensureNotificationPermissionIfNeeded(act);
+        }
+    }
+
     /** Quietly checks GitHub (rate limited) and shows the update popup when a newer version exists. */
     public static void autoCheckForUpdates(final Activity act) {
         if (act == null || act.isFinishing()) {
             return;
         }
         final android.content.SharedPreferences p = act.getSharedPreferences(OTA_PREFS, Context.MODE_PRIVATE);
+        Intent why = act.getIntent();
+        if (why != null && why.getBooleanExtra(EXTRA_SHOW_UPDATE, false)) {
+            why.removeExtra(EXTRA_SHOW_UPDATE); // once: the same intent comes back when the activity is rebuilt
+            if ((why.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) { // nor from the recents list
+                checkForUpdatesInteractive(act);
+                return;
+            }
+        }
+        VeloUpdateJob.schedule(act.getApplicationContext());
+        askForNotificationsOnce(act, p);
         long now = System.currentTimeMillis();
         long last = p.getLong(KEY_LAST_AUTO_CHECK, 0L);
         if (now >= last && now - last < AUTO_CHECK_INTERVAL_MS) {

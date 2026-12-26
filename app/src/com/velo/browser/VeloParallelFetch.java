@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -14,7 +13,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>The first, plain GET is never thrown away: it keeps streaming part 0. A ranged request for part 1
  * is the probe; only when the server answers it with a correct 206 is the file split into 4–8 parts, each
  * fetched on its own connection and written at its offset. A part that breaks resumes from its last byte
- * (up to {@link #MAX_RETRIES} times). If the probe fails, the first connection simply downloads everything,
+ * for as long as {@link VeloNetRetry} allows. If the probe fails, the first connection simply downloads everything,
  * so one-time / signed links behave exactly like a single download.</p>
  */
 final class VeloParallelFetch {
@@ -29,7 +28,6 @@ final class VeloParallelFetch {
     }
 
     static final long MIN_SPLIT_BYTES = 4L * 1024 * 1024;
-    static final int MAX_RETRIES = 4;
     private static final int BUF = 64 * 1024;
 
     private VeloParallelFetch() {
@@ -75,24 +73,20 @@ final class VeloParallelFetch {
      * Downloads {@code total} bytes into {@code ch}. {@code first} is the body of the already-open plain GET.
      * Returns the number of bytes in the file (== total) or throws.
      */
-    static long run(final FileChannel ch, InputStream first, final long total, int parts,
-                    final RangeOpener opener, final Progress progress) throws IOException {
-        final AtomicLong done = new AtomicLong();
-        final AtomicBoolean cancel = new AtomicBoolean(false);
-        final AtomicReference<IOException> failure = new AtomicReference<IOException>();
-        final AtomicLong live = new AtomicLong(1);
+    static long run(FileChannel ch, InputStream first, long total, int parts, RangeOpener opener,
+                    Progress progress) throws IOException {
+        return run(ch, first, total, parts, opener, progress, null);
+    }
+
+    static long run(FileChannel ch, InputStream first, long total, int parts, RangeOpener opener,
+                    Progress progress, VeloNetRetry.Stop stop) throws IOException {
+        final Job job = new Job(ch, total, opener, progress, stop);
         final long[][] ranges = split(total, parts);
         // part 0: the plain GET, allowed to run to the end until the split is confirmed
         final AtomicLong part0End = new AtomicLong(total - 1);
-        final Part p0 = new Part(ch, 0L, part0End, first, opener, done, cancel, failure, total, progress, live);
-        final java.util.List<Part> all = new java.util.ArrayList<Part>();
-        all.add(p0);
-        Thread t0 = VeloExecutors.newThread("VeloDl-0", p0);
-        t0.setDaemon(true);
-        t0.setPriority(Thread.NORM_PRIORITY - 1);
-        t0.start();
+        final java.util.List<Thread> threads = new java.util.ArrayList<Thread>();
+        threads.add(startPart(0, new Part(job, 0L, part0End, first)));
 
-        Thread[] extra = new Thread[0];
         if (ranges.length > 1) {
             InputStream probe = null;
             try {
@@ -100,45 +94,97 @@ final class VeloParallelFetch {
             } catch (IOException | RuntimeException e) {
                 probe = null; // no ranges for this link: part 0 keeps the whole file
             }
-            if (probe != null && !cancel.get()) {
+            if (probe != null && !job.ended()) {
                 part0End.set(ranges[0][1]);
-                extra = new Thread[ranges.length - 1];
                 for (int i = 1; i < ranges.length; i++) {
-                    Part p = new Part(ch, ranges[i][0], new AtomicLong(ranges[i][1]), i == 1 ? probe : null,
-                            opener, done, cancel, failure, total, progress, live);
-                    live.incrementAndGet();
-                    all.add(p);
-                    extra[i - 1] = VeloExecutors.newThread("VeloDl-" + i, p);
-                    extra[i - 1].setDaemon(true);
-                    extra[i - 1].setPriority(Thread.NORM_PRIORITY - 1);
-                    extra[i - 1].start();
+                    threads.add(startPart(i, new Part(job, ranges[i][0], new AtomicLong(ranges[i][1]),
+                            i == 1 ? probe : null)));
                 }
-            } else if (probe != null) {
+            } else {
                 closeQuietly(probe);
             }
         }
-        joinAll(t0, extra);
-        IOException f = failure.get();
+        try {
+            for (Thread t : threads) {
+                t.join();
+            }
+        } catch (InterruptedException e) {
+            job.fail(new IOException("Đã dừng tải"));
+            Thread.currentThread().interrupt();
+        }
+        IOException f = job.failure.get();
         if (f != null) {
             throw f;
-        }
-        for (Part p : all) {
-            if (!p.complete) {
-                throw new IOException("Tải chưa đủ dữ liệu");
-            }
         }
         return total;
     }
 
-    private static void joinAll(Thread t0, Thread[] extra) throws IOException {
-        try {
-            t0.join();
-            for (Thread t : extra) {
-                t.join();
+    private static Thread startPart(int i, Part p) {
+        p.job.join();
+        Thread t = VeloExecutors.newThread("VeloDl-" + i, p);
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        t.start();
+        return t;
+    }
+
+    /**
+     * What the parts share. (1.3.9) A server that refuses one more connection (429, 503, 403) no longer ends the
+     * download: that part hands its rest back and leaves, and a part that is done takes it over. The last part
+     * alive never leaves work behind, so "no failure" means every byte was written.
+     */
+    private static final class Job {
+        final FileChannel ch;
+        final long total;
+        final RangeOpener opener;
+        final Progress progress;
+        final VeloNetRetry.Stop stop;
+        final AtomicLong done = new AtomicLong();
+        final AtomicReference<IOException> failure = new AtomicReference<IOException>();
+        private final java.util.ArrayDeque<long[]> left = new java.util.ArrayDeque<long[]>();
+        private int live;
+
+        Job(FileChannel ch, long total, RangeOpener opener, Progress progress, VeloNetRetry.Stop stop) {
+            this.ch = ch;
+            this.total = total;
+            this.opener = opener;
+            this.progress = progress;
+            this.stop = stop;
+        }
+
+        synchronized void join() {
+            live++;
+        }
+
+        synchronized int live() {
+            return live;
+        }
+
+        boolean ended() {
+            return failure.get() != null;
+        }
+
+        void fail(IOException e) {
+            failure.compareAndSet(null, e);
+        }
+
+        /** The next range for a part that is done, or null: then it has left. */
+        synchronized long[] next() {
+            long[] r = left.pollFirst();
+            if (r == null) {
+                live--;
             }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Đã dừng tải");
+            return r;
+        }
+
+        /** True: another part will fetch the rest, the caller has left. */
+        synchronized boolean handBack(long pos, long end) {
+            if (live <= 1) {
+                return false;
+            }
+            left.addLast(new long[]{pos, end});
+            live--;
+            return true;
         }
     }
 
@@ -153,101 +199,87 @@ final class VeloParallelFetch {
     }
 
     private static final class Part implements Runnable {
-        private final FileChannel ch;
-        private final AtomicLong end;
-        private final RangeOpener opener;
-        private final AtomicLong done;
-        private final AtomicBoolean cancel;
-        private final AtomicReference<IOException> failure;
-        private final long total;
-        private final Progress progress;
-        private final AtomicLong live;
+        private final Job job;
+        private AtomicLong end;
         private long pos;
         private InputStream in;
-        volatile boolean complete;
 
-        Part(FileChannel ch, long start, AtomicLong end, InputStream initial, RangeOpener opener, AtomicLong done,
-             AtomicBoolean cancel, AtomicReference<IOException> failure, long total, Progress progress,
-             AtomicLong live) {
-            this.ch = ch;
+        Part(Job job, long start, AtomicLong end, InputStream initial) {
+            this.job = job;
             this.pos = start;
             this.end = end;
             this.in = initial;
-            this.opener = opener;
-            this.done = done;
-            this.cancel = cancel;
-            this.failure = failure;
-            this.total = total;
-            this.progress = progress;
-            this.live = live;
         }
 
         @Override
         public void run() {
-            byte[] buf = new byte[BUF];
-            int attempts = 0;
-            long sinceFail = 0;
             try {
-                while (pos <= end.get() && !cancel.get()) {
-                    try {
-                        if (in == null) {
-                            in = opener.openRange(pos, end.get());
-                        }
-                        long want = end.get() - pos + 1;
-                        if (want <= 0) {
-                            break;
-                        }
-                        int n = in.read(buf, 0, (int) Math.min(buf.length, want));
-                        if (n < 0) {
-                            throw new IOException("Kết nối bị ngắt ở byte " + pos);
-                        }
-                        ByteBuffer bb = ByteBuffer.wrap(buf, 0, n);
-                        long at = pos;
-                        while (bb.hasRemaining()) {
-                            at += ch.write(bb, at);
-                        }
-                        pos += n;
-                        sinceFail += n;
-                        long d = Math.min(total, done.addAndGet(n));
-                        if (progress != null) {
-                            progress.onProgress(d, total, (int) live.get());
-                        }
-                    } catch (IOException e) {
-                        closeQuietly(in);
-                        in = null;
-                        if (cancel.get()) {
-                            return;
-                        }
-                        // real progress since the last break earns a fresh set of retries; trickles do not
-                        attempts = sinceFail >= 256L * 1024 ? 1 : attempts + 1;
-                        sinceFail = 0;
-                        if (attempts > MAX_RETRIES) {
-                            failure.compareAndSet(null, e);
-                            cancel.set(true);
-                            return;
-                        }
-                        try {
-                            Thread.sleep(400L * attempts);
-                        } catch (InterruptedException ie) {
-                            Thread.currentThread().interrupt();
-                            failure.compareAndSet(null, new IOException("Đã dừng tải"));
-                            cancel.set(true);
-                            return;
-                        }
+                byte[] buf = new byte[BUF];
+                while (fetch(buf)) {
+                    long[] r = job.next();
+                    if (r == null) {
+                        return;
                     }
+                    closeQuietly(in);
+                    in = null;
+                    pos = r[0];
+                    end = new AtomicLong(r[1]);
                 }
-                if (!cancel.get() && pos > end.get()) {
-                    complete = true;
-                }
+            } catch (IOException e) {
+                job.fail(e);
             } catch (RuntimeException | Error unexpected) {
                 // never let a part die silently: the whole download must then fail, not "finish" short
-                failure.compareAndSet(null, new IOException("Lỗi luồng tải: " + unexpected, unexpected));
-                cancel.set(true);
+                job.fail(new IOException("Lỗi luồng tải: " + unexpected, unexpected));
             } finally {
                 closeQuietly(in);
                 in = null;
-                live.decrementAndGet();
             }
+        }
+
+        /** True when the range is complete; false when this part is to stop. */
+        private boolean fetch(byte[] buf) throws IOException {
+            VeloNetRetry retry = new VeloNetRetry();
+            while (pos <= end.get()) {
+                if (job.ended()) {
+                    return false;
+                }
+                VeloNetRetry.check(job.stop);
+                int n;
+                try {
+                    if (in == null) {
+                        in = job.opener.openRange(pos, end.get());
+                    }
+                    long want = end.get() - pos + 1;
+                    if (want <= 0) {
+                        break;
+                    }
+                    n = in.read(buf, 0, (int) Math.min(buf.length, want));
+                    if (n < 0) {
+                        throw new IOException("Kết nối bị ngắt ở byte " + pos);
+                    }
+                } catch (IOException e) {
+                    closeQuietly(in);
+                    in = null;
+                    if (e instanceof VeloNetRetry.HttpError && job.handBack(pos, end.get())) {
+                        return false;
+                    }
+                    retry.waitOrThrow(e, job.stop);
+                    continue;
+                }
+                // outside the retry: a full disk is not a network break
+                ByteBuffer bb = ByteBuffer.wrap(buf, 0, n);
+                long at = pos;
+                while (bb.hasRemaining()) {
+                    at += job.ch.write(bb, at);
+                }
+                pos += n;
+                retry.gained(n);
+                long d = Math.min(job.total, job.done.addAndGet(n));
+                if (job.progress != null) {
+                    job.progress.onProgress(d, job.total, job.live());
+                }
+            }
+            return true;
         }
     }
 }

@@ -50,9 +50,30 @@ public final class VeloFileDownloader {
         if (ctx == null || TextUtils.isEmpty(url)) {
             return;
         }
+        begin(ctx, url, ua, referer, cookie, mimeType, contentLength, incognito,
+                sanitizeName(URLUtil.guessFileName(url, contentDisposition, mimeType)), null);
+    }
+
+    /**
+     * (1.3.9) A video file found on a page. It used to be collected in the cache folder and copied afterwards, which
+     * took twice the space and lost everything when that folder was cleared; now it is written in place like any
+     * other file. {@code title} names it.
+     */
+    static void startVideo(Context ctx, String url, String ua, String referer, String cookie, String title,
+                           boolean incognito) {
+        if (ctx == null || TextUtils.isEmpty(url)) {
+            return;
+        }
+        begin(ctx, url, ua, referer, cookie, null, -1L, incognito,
+                sanitizeName(VeloVideoSniffer.suggestFileName(url, title)), title == null ? "" : title);
+    }
+
+    /** {@code videoTitle} is null for an ordinary file. */
+    private static void begin(final Context ctx, final String url, final String ua, final String referer,
+                              final String cookie, final String mimeType, final long contentLength,
+                              final boolean incognito, final String guessedName, final String videoTitle) {
         VeloDownloadNotifier.ensureNotificationPermissionIfNeeded(ctx);
         final Context appCtx = ctx.getApplicationContext();
-        final String guessedName = sanitizeName(URLUtil.guessFileName(url, contentDisposition, mimeType));
         final long ts = System.currentTimeMillis();
         final long taskId = VeloHlsDownloader.allocateCustomTaskId();
         final VeloHlsDownloader.TaskStatus status = VeloHlsDownloader.registerCustomTask(taskId);
@@ -77,7 +98,7 @@ public final class VeloFileDownloader {
                 String error;
                 try {
                     Result r = download(appCtx, url, ua, referer, cookie, guessedName, mimeType,
-                            contentLength, notifId, status, incognito);
+                            contentLength, notifId, status, incognito, videoTitle != null);
                     status.downloadedBytes = r.bytes;
                     status.completedSegments = 100;
                     status.localUri = r.uri;
@@ -93,12 +114,23 @@ public final class VeloFileDownloader {
                         }
                     });
                     return;
-                } catch (HttpError e) {
-                    error = "Máy chủ trả về lỗi HTTP " + e.code;
-                    VeloLog.w(TAG, "download failed: HTTP " + e.code + " " + url, e);
-                } catch (IOException | RuntimeException e) {
-                    error = "Lỗi: " + e.getClass().getSimpleName()
-                            + (e.getMessage() != null ? " – " + e.getMessage() : "");
+                } catch (PlaylistException e) {
+                    // the stream download makes its own row and notification; it shows a toast, so main thread only
+                    VeloHlsDownloader.forget(appCtx, storage, status, notifId, ts, guessedName, incognito);
+                    ui.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            VeloHlsDownloader.startDownload(appCtx, url, referer, ua,
+                                    incognito ? null : (cookie != null ? cookie : ""), videoTitle, incognito);
+                        }
+                    });
+                    return;
+                } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                    if (status.cancelled) {
+                        VeloHlsDownloader.forget(appCtx, storage, status, notifId, ts, guessedName, incognito);
+                        return;
+                    }
+                    error = failureText(e, videoTitle != null);
                     VeloLog.w(TAG, "download failed " + url, e);
                 }
                 status.failed = true;
@@ -167,19 +199,51 @@ public final class VeloFileDownloader {
                 VeloFileType.sniff(head, head != null ? head.length : 0)));
     }
 
-    static final class HttpError extends IOException {
-        final int code;
-
-        HttpError(int code) {
-            super("HTTP " + code);
-            this.code = code;
+    /** The "video file" is a list of pieces (#EXTM3U or a DASH manifest behind an ordinary address). */
+    private static final class PlaylistException extends IOException {
+        PlaylistException() {
+            super("disguised playlist");
         }
+    }
+
+    /** What the user reads when a download fails. */
+    static String failureText(Throwable e, boolean video) {
+        if (e instanceof VeloNetRetry.Told) {
+            return e.getMessage();
+        }
+        String m = String.valueOf(e.getMessage());
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (String.valueOf(t.getMessage()).contains("ENOSPC")) {
+                return "Bộ nhớ máy đã đầy, hãy xóa bớt tệp rồi tải lại";
+            }
+        }
+        if (e instanceof VeloNetRetry.HttpError) {
+            return video ? VeloYoutubeExtractor.directFailureText(m)
+                    : "Máy chủ trả về lỗi HTTP " + ((VeloNetRetry.HttpError) e).code;
+        }
+        return video ? VeloYoutubeExtractor.directFailureText(null)
+                : "Lỗi: " + e.getClass().getSimpleName() + (e.getMessage() != null ? " – " + m : "");
+    }
+
+    /** Fails before the first byte when the file cannot fit ({@code need} <= 0: size unknown). */
+    static void requireSpace(long need, long free) throws VeloNetRetry.Told {
+        if (need > 0L && free > 0L && free < need + 32L * 1024L * 1024L) {
+            throw new VeloNetRetry.Told("Không đủ bộ nhớ: cần " + VeloDownloadsActivity.formatFileSize(need)
+                    + ", máy còn " + VeloDownloadsActivity.formatFileSize(free));
+        }
+    }
+
+    static long freeSpace(Context ctx) {
+        File dir = ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        return (dir != null ? dir : ctx.getFilesDir()).getUsableSpace();
     }
 
     private static Result download(Context appCtx, String url, String ua, String referer, String cookie,
                                    String fileName, String mimeHint, long lengthHint, int notifId,
-                                   VeloHlsDownloader.TaskStatus status, boolean incognito) throws IOException {
-        HttpURLConnection conn = open(url, ua, referer, cookie);
+                                   VeloHlsDownloader.TaskStatus status, boolean incognito, boolean video)
+            throws IOException {
+        final String[] way = {PLAIN};
+        HttpURLConnection conn = video ? openVideo(url, ua, referer, cookie, way) : open(url, ua, referer, cookie, PLAIN);
         try {
             long exactTotal = conn.getContentLengthLong();
             long total = exactTotal;
@@ -189,8 +253,13 @@ public final class VeloFileDownloader {
             InputStream body = new BufferedInputStream(conn.getInputStream(), 65536);
             String finalUrl = conn.getURL() != null ? conn.getURL().toString() : url;
             String headerType = conn.getContentType();
-            fileName = finalName(fileName, finalUrl, conn.getHeaderField("Content-Disposition"),
-                    headerType != null ? headerType : mimeHint, peek(body, 1024));
+            byte[] head = peek(body, 1024);
+            if (video) {
+                checkVideoHead(head);
+            }
+            requireSpace(exactTotal, freeSpace(appCtx));
+            fileName = finalName(fileName, finalUrl, video ? null : conn.getHeaderField("Content-Disposition"),
+                    headerType != null ? headerType : mimeHint, head);
             String mime = pickMime(headerType, mimeHint, fileName);
             int parts = exactTotal > 0L ? VeloParallelFetch.planParts(exactTotal,
                     conn.getHeaderField("Accept-Ranges"), conn.getHeaderField("Content-Encoding")) : 1;
@@ -207,7 +276,7 @@ public final class VeloFileDownloader {
             }
             if (parts > 1) {
                 Result pr = downloadParallel(appCtx, conn, body, url, ua, referer, cookie, fileName, exactTotal,
-                        parts, pendingUri, notifId, status, incognito);
+                        parts, pendingUri, notifId, status, incognito, way[0]);
                 if (pr.name == null) {
                     pr.name = fileName;
                 }
@@ -240,6 +309,7 @@ public final class VeloFileDownloader {
                     int lastPct = -2;
                     int r;
                     while ((r = in.read(buf)) != -1) {
+                        VeloNetRetry.check(status);
                         out.write(buf, 0, r);
                         written += r;
                         status.downloadedBytes = written;
@@ -302,9 +372,10 @@ public final class VeloFileDownloader {
                                            final String ua, final String referer, String cookie,
                                            final String fileName, final long total, int parts, Uri pendingUri,
                                            final int notifId, final VeloHlsDownloader.TaskStatus status,
-                                           final boolean incognito) throws IOException {
-        final String finalUrl = conn.getURL() != null ? conn.getURL().toString() : url;
-        final String rangeCookie = finalUrl.equals(url) ? cookie : cookieFor(finalUrl);
+                                           final boolean incognito, final String way) throws IOException {
+        // (1.3.9) the address behind the redirect can expire long before a file of several GB is complete
+        final LiveAddress address = new LiveAddress(url, conn.getURL() != null ? conn.getURL().toString() : url,
+                ua, referer, cookie, way, total);
         File plainFile = null;
         android.os.ParcelFileDescriptor pfd = null;
         java.io.RandomAccessFile raf = null;
@@ -340,7 +411,7 @@ public final class VeloFileDownloader {
                     new VeloParallelFetch.RangeOpener() {
                         @Override
                         public InputStream openRange(long start, long end) throws IOException {
-                            return openRangeStream(finalUrl, ua, referer, rangeCookie, start, end, total);
+                            return address.openRange(start, end);
                         }
                     },
                     new VeloParallelFetch.Progress() {
@@ -360,7 +431,7 @@ public final class VeloFileDownloader {
                             VeloDownloadNotifier.notifyProgress(appCtx, notifId, fileName, pct, done, all,
                                     "Đang tải • " + liveParts + " luồng", incognito);
                         }
-                    });
+                    }, status);
             ch.force(false);
             ok = true;
         } finally {
@@ -399,12 +470,68 @@ public final class VeloFileDownloader {
         return r;
     }
 
+    /** The real address of a file; asked again from the original link when it stops being valid. */
+    static final class LiveAddress {
+        private final String url;
+        private final String ua;
+        private final String referer;
+        private final String cookie;
+        private final String way;
+        private final long total;
+        private String current;
+
+        LiveAddress(String url, String current, String ua, String referer, String cookie, String way, long total) {
+            this.url = url;
+            this.current = current;
+            this.ua = ua;
+            this.referer = referer;
+            this.cookie = cookie;
+            this.way = way;
+            this.total = total;
+        }
+
+        private synchronized String current() {
+            return current;
+        }
+
+        private InputStream at(String address, long start, long end) throws IOException {
+            return openRangeStream(address, ua, referer, address.equals(url) ? cookie : cookieFor(address),
+                    start, end, total, way);
+        }
+
+        InputStream openRange(long start, long end) throws IOException {
+            String used = current();
+            try {
+                return at(used, start, end);
+            } catch (VeloNetRetry.HttpError e) {
+                if (used.equals(url) || !(e.code == 401 || e.code == 403 || e.code == 404 || e.code == 410)) {
+                    throw e;
+                }
+                return at(renew(used), start, end);
+            }
+        }
+
+        private synchronized String renew(String used) throws IOException {
+            if (current.equals(used)) { // else another part has just done it
+                HttpURLConnection c = open(url, ua, referer, cookie, way);
+                current = c.getURL().toString();
+                c.disconnect();
+            }
+            return current;
+        }
+    }
+
     /** A stalled part reconnects after this long (it resumes from its last byte). */
     static int rangeReadTimeoutMs = 15_000;
 
     /** One ranged GET on the final (post-redirect) URL; only an exact 206 for that range is accepted. */
     static InputStream openRangeStream(String url, String ua, String referer, String cookie,
                                        long start, long end, long total) throws IOException {
+        return openRangeStream(url, ua, referer, cookie, start, end, total, PLAIN);
+    }
+
+    private static InputStream openRangeStream(String url, String ua, String referer, String cookie,
+                                               long start, long end, long total, String way) throws IOException {
         final HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(20_000);
@@ -414,13 +541,14 @@ public final class VeloFileDownloader {
         if (ua != null && !ua.isEmpty()) c.setRequestProperty("User-Agent", ua);
         if (referer != null && (referer.startsWith("http://") || referer.startsWith("https://"))) {
             c.setRequestProperty("Referer", referer);
+            if (WITH_ORIGIN.equals(way)) c.setRequestProperty("Origin", originOf(referer));
         }
         if (cookie != null && !cookie.isEmpty()) c.setRequestProperty("Cookie", cookie);
         int code = c.getResponseCode();
         String cr = c.getHeaderField("Content-Range");
         if (code != 206 || !isExactRange(cr, start, end, total)) {
             c.disconnect();
-            throw new HttpError(code == 206 ? 416 : code);
+            throw new VeloNetRetry.HttpError(code == 206 ? 416 : code);
         }
         return new java.io.FilterInputStream(new BufferedInputStream(c.getInputStream(), 65536)) {
             @Override
@@ -443,8 +571,64 @@ public final class VeloFileDownloader {
         return v.equals("bytes " + start + "-" + end + "/" + total);
     }
 
+    private static final String PLAIN = "plain";
+    private static final String WITH_ORIGIN = "origin";
+    private static final String FROM_ZERO = "from-zero";
+
+    private static String originOf(String page) {
+        int slash = page.indexOf('/', page.indexOf("://") + 3);
+        return slash > 0 ? page.substring(0, slash) : page;
+    }
+
+    /**
+     * Video servers differ in what they accept: some refuse an Origin header, others want it, and some answer only
+     * to a request for a range, as a video element sends it. A short network break gets more tries.
+     */
+    static HttpURLConnection openVideo(String url, String ua, String referer, String cookie, String[] wayOut)
+            throws IOException {
+        String[] ways = {PLAIN, WITH_ORIGIN, FROM_ZERO};
+        IOException first = null;
+        int breaks = 0;
+        for (int i = 0; i < ways.length; ) {
+            try {
+                HttpURLConnection c = open(url, ua, referer, cookie, ways[i]);
+                wayOut[0] = ways[i];
+                return c;
+            } catch (VeloNetRetry.HttpError e) {
+                first = first == null ? e : first;
+                if (!VeloNetRetry.isFinal(e) || e.code == 404 || e.code == 410) {
+                    break;
+                }
+                i++;
+            } catch (IOException e) {
+                if (++breaks >= 3) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(2L * VeloNetRetry.stepMs * breaks);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
+        throw first;
+    }
+
+    /** The first bytes of a "video": a playlist goes to the stream downloader, a web page is an error page. */
+    static void checkVideoHead(byte[] head) throws IOException {
+        String t = new String(head, java.nio.charset.StandardCharsets.ISO_8859_1);
+        if (VeloYoutubeExtractor.looksLikeHlsPlaylist(head) || VeloDash.looksLike(t)) {
+            throw new PlaylistException();
+        }
+        if ("text/html".equals(VeloFileType.sniff(head, head.length))) {
+            throw new VeloNetRetry.Told("Link này là trang web, không phải tệp video. Phát video rồi tải lại.");
+        }
+    }
+
     /** GET with the page's headers; follows redirects itself (HttpURLConnection will not cross http/https). */
-    private static HttpURLConnection open(String url, String ua, String referer, String cookie) throws IOException {
+    private static HttpURLConnection open(String url, String ua, String referer, String cookie, String way)
+            throws IOException {
         String cur = url;
         String curCookie = cookie;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -453,17 +637,19 @@ public final class VeloFileDownloader {
             c.setConnectTimeout(20_000);
             c.setReadTimeout(60_000);
             c.setRequestProperty("Accept-Encoding", "identity");
-            if (!TextUtils.isEmpty(ua)) c.setRequestProperty("User-Agent", ua);
-            if (!TextUtils.isEmpty(referer) && (referer.startsWith("http://") || referer.startsWith("https://"))) {
+            if (ua != null && !ua.isEmpty()) c.setRequestProperty("User-Agent", ua);
+            if (referer != null && !referer.isEmpty() && (referer.startsWith("http://") || referer.startsWith("https://"))) {
                 c.setRequestProperty("Referer", referer);
+                if (WITH_ORIGIN.equals(way)) c.setRequestProperty("Origin", originOf(referer));
             }
-            if (!TextUtils.isEmpty(curCookie)) c.setRequestProperty("Cookie", curCookie);
+            if (FROM_ZERO.equals(way)) c.setRequestProperty("Range", "bytes=0-");
+            if (curCookie != null && !curCookie.isEmpty()) c.setRequestProperty("Cookie", curCookie);
             int code = c.getResponseCode();
             if (code >= 300 && code < 400 && code != 304) {
                 String loc = c.getHeaderField("Location");
                 c.disconnect();
-                if (TextUtils.isEmpty(loc)) {
-                    throw new HttpError(code);
+                if (loc == null || loc.isEmpty()) {
+                    throw new VeloNetRetry.HttpError(code);
                 }
                 cur = new URL(new URL(cur), loc).toString();
                 curCookie = cookieFor(cur);
@@ -471,7 +657,7 @@ public final class VeloFileDownloader {
             }
             if (code < 200 || code >= 300) {
                 c.disconnect();
-                throw new HttpError(code);
+                throw new VeloNetRetry.HttpError(code);
             }
             return c;
         }
@@ -516,7 +702,7 @@ public final class VeloFileDownloader {
         return n.length() > 150 ? n.substring(n.length() - 150) : n;
     }
 
-    private static File uniqueFile(File dir, String name) {
+    static File uniqueFile(File dir, String name) {
         File f = new File(dir, name);
         if (!f.exists()) return f;
         int dot = name.lastIndexOf('.');

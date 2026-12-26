@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- 1.3.9: downloads go on after leaving Velo; the update check comes back after a restart of the phone -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <!-- 1.2.4: a site may use the camera / location only after the user allowed that site (video calls,
@@ -324,6 +327,22 @@
             android:name="com.velo.browser.VeloMediaService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
+
+        <service
+            android:name="com.velo.browser.VeloDownloadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+
+        <service
+            android:name="com.velo.browser.VeloIncognitoDownloadService"
+            android:process=":incognito"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
+
+        <service
+            android:name="com.velo.browser.VeloUpdateJob"
+            android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE"/>
 
         <service
             android:name="com.velo.browser.VeloDnsVpnService"

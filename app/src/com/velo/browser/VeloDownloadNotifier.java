@@ -116,7 +116,8 @@ public final class VeloDownloadNotifier {
         if (dt < 400L) {
             return false;
         }
-        return newPct != prevPct || dt >= 1000L;
+        // (1.3.9) a file of several GB stays on one number for a long time: every 2 s is enough for its speed
+        return newPct != prevPct || dt >= 2000L;
     }
 
     public static String formatSpeedBytesPerSec(long bytesDelta, long elapsedMs) {
@@ -215,10 +216,43 @@ public final class VeloDownloadNotifier {
                     .setOngoing(true)
                     .setOnlyAlertOnce(true)
                     .setContentIntent(buildDownloadsIntent(ctx.getApplicationContext(), notifId, incognito));
-            nm.notify(notifId, b.build());
+            Context app = ctx.getApplicationContext();
+            boolean own = !isSystemTask(notifId);
+            if (own) {
+                Intent stop = new Intent(app, VeloDownloadService.classFor(incognito));
+                stop.setAction(VeloDownloadService.ACTION_CANCEL);
+                stop.putExtra(VeloDownloadService.EXTRA_ID, notifId);
+                b.addAction(new Notification.Action.Builder(null, "Hủy", PendingIntent.getService(app, notifId, stop,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+            }
+            Notification n = b.build();
+            nm.notify(notifId, n);
+            if (own) {
+                VeloDownloadService.onProgress(app, notifId, n, incognito);
+            }
         } catch (RuntimeException e) {
             VeloLog.w(TAG, "Progress notification skipped", e);
         }
+    }
+
+    static final int PLACEHOLDER_ID = 199_999;
+
+    /** For a service that Android started after its download had already ended; removed at once. */
+    static Notification placeholder(Context ctx) {
+        ensureManagerAndChannels(ctx);
+        Notification.Builder b = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(ctx, CHANNEL_PROGRESS) : new Notification.Builder(ctx);
+        return b.setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Velo").build();
+    }
+
+    /** Android's own DownloadManager keeps those running by itself. */
+    private static boolean isSystemTask(int notifId) {
+        for (MonitoredDmTask t : ACTIVE_DM_TASKS.values()) {
+            if (t.notifId == notifId) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** (1.3.5) Work after the last byte (merging, saving): a named stage with a moving bar, never a frozen number. */
@@ -235,11 +269,13 @@ public final class VeloDownloadNotifier {
      * app posts more than 5 a second, so "Đã tải xong" could get lost and the progress bar stayed for good.
      */
     private static void postResult(NotificationManager nm, int notifId, Notification n) {
+        VeloDownloadService.onEnded(notifId);
         nm.cancel(notifId);
         nm.notify(TAG_RESULT, notifId, n);
     }
 
     static void cancelProgress(Context ctx, int notifId) {
+        VeloDownloadService.onEnded(notifId);
         NotificationManager nm = ensureManagerAndChannels(ctx);
         if (nm != null) {
             forgetRing(notifId);

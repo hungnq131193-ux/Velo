@@ -334,10 +334,10 @@ public class Velo118FeaturesTest {
                 "https://cdn.x/manifest.mpd", "https://ads.x/ad.mp4", "blob:https://x/1");
         List<Integer> prios = Arrays.asList(4, 3, 3, 4, 3);
         List<String> ordered = VeloVideoSniffer.orderCandidates(urls, prios, "https://cdn.x/film/index.m3u8");
-        assert ordered.size() == 2 : "duplicates, DASH and blob: removed: " + ordered;
+        assert ordered.size() == 3 : "duplicates and blob: removed, DASH kept since 1.3.9: " + ordered;
         assert ordered.get(0).endsWith("index.m3u8") : "the stream the player is using comes first";
         List<String> none = VeloVideoSniffer.orderCandidates(new ArrayList<String>(), null, "https://cdn.x/m.mpd");
-        assert none.isEmpty();
+        assert none.size() == 1;
         String label = VeloVideoSniffer.candidateLabel("https://cdn.x/film/index.m3u8?tok=1", true);
         assert label.startsWith("HLS") && label.contains("index.m3u8") && label.contains("cdn.x") : label;
         assert VeloVideoSniffer.candidateLabel("https://a.b/c/clip.mp4", false).startsWith("MP4");

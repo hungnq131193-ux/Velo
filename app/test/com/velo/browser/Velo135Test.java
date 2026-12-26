@@ -83,10 +83,12 @@ public class Velo135Test {
     }
 
     static void disguisedPlaylist() throws Exception {
-        String yt = Velo113FeaturesTest.src("VeloYoutubeExtractor.java");
-        int at = yt.indexOf("catch (DisguisedHlsException");
-        String c = yt.substring(at, yt.indexOf("catch (IOException", at));
-        assert c.contains("cancelProgress(") && c.contains("deleteDownloadItem(");
+        String f = Velo113FeaturesTest.src("VeloFileDownloader.java");
+        int at = f.indexOf("catch (PlaylistException");
+        String c = f.substring(at, f.indexOf("catch (IOException", at));
+        String forget = Velo113FeaturesTest.src("VeloHlsDownloader.java");
+        forget = Velo113FeaturesTest.body(forget, forget.indexOf("static void forget("));
+        assert c.contains("forget(") && forget.contains("cancelProgress(") && forget.contains("deleteDownloadItem(");
         assert c.indexOf("ui.post(") > 0 && c.indexOf("ui.post(") < c.indexOf("startDownload(")
                 : "startDownload shows a toast: main thread only";
     }

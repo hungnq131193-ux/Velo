@@ -79,6 +79,8 @@ public class Velo107ParallelDownloadTest {
             assert rangeRequests.get() >= 5 : "cut parts must have been re-requested";
 
             mode = "broken";
+            VeloNetRetry.patienceMs = 1500L;
+            VeloNetRetry.stepMs = 50L;
             boolean threw = false;
             try {
                 check(url, "broken");

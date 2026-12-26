@@ -126,7 +126,7 @@ public class Velo126DownloadTypesTest {
         String yt = read("app/src/com/velo/browser/VeloYoutubeExtractor.java");
         int n = 0;
         for (int i = yt.indexOf("VeloFileType.fixNameForFile("); i >= 0; i = yt.indexOf("VeloFileType.fixNameForFile(", i + 1)) n++;
-        assert n == 2 : "direct + YouTube saves check the bytes, found " + n;
+        assert n == 1 : "YouTube saves check the bytes (page videos: finalName in VeloFileDownloader), found " + n;
         assert !yt.contains("lower.endsWith(\".webm\") ? \"video/webm\"");
         assert VeloVideoSniffer.suggestFileName("https://cdn.x/a/song.mp3?t=1", null).endsWith(".mp3");
         assert VeloVideoSniffer.suggestFileName("https://cdn.x/a/b.webp", "Anh dep").endsWith(".webp");
