@@ -96,7 +96,6 @@ public class Velo126DownloadTypesTest {
         assert "pic.jpg".equals(VeloFileDownloader.finalName("pic.bin", "https://x/pic", null, "image/jpeg", null));
         assert "pic.png".equals(VeloFileDownloader.finalName("pic.bin", "https://x/pic",
                 null, "application/octet-stream", b(0x89, 'P', 'N', 'G')));
-        assert "image/png".equals(VeloFileDownloader.pickMime("video/mp4", null, "pic.png")) : "name decides MIME";
         String src = read("app/src/com/velo/browser/VeloFileDownloader.java");
         assert src.contains("peek(body, 1024)") && src.contains("Content-Disposition");
         assert src.contains("updateDownloadCompletion(ts, guessedName, r.name,");

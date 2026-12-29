@@ -9,7 +9,6 @@ import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.URLUtil;
 import android.webkit.WebView;
 import android.widget.Toast;
 
@@ -50,9 +49,8 @@ final class PageDownloads {
         if (TextUtils.isEmpty(url)) {
             return;
         }
-        String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
         if (url.regionMatches(true, 0, "data:", 0, 5)) {
-            saveDataUri(ctx, url, fileName, incognito);
+            saveDataUri(ctx, url, VeloFileType.nameFor(null, contentDisposition), incognito);
             return;
         }
         if (url.regionMatches(true, 0, "blob:", 0, 5)) {
@@ -60,7 +58,7 @@ final class PageDownloads {
                 return;
             }
             String oneShot = JsBridgeGuard.newSessionToken();
-            pendingBlobTokens.put(oneShot, fileName);
+            pendingBlobTokens.put(oneShot, VeloFileDownloader.guessName(url, contentDisposition, mimeType));
             wv.evaluateJavascript(buildBlobFetchJs(oneShot, url), null);
             return;
         }
@@ -145,10 +143,8 @@ final class PageDownloads {
         String base = (suggestedName != null && !suggestedName.trim().isEmpty())
                 ? suggestedName.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "_")
                 : ("velo_download_" + (System.currentTimeMillis() % 100000));
-        // 1.2.6: the bytes and the declared type decide the extension (blobs are often typed
-        // application/octet-stream, and a "file.bin" guess must not stay .bin or become "file.bin.png")
         base = dataFileName(base, decoded.mimeType, decoded.bytes);
-        String mime = VeloFileType.mimeOr(base, decoded.mimeType);
+        String mime = VeloFileDownloader.storeMime(base);
         try {
             String savedUriStr;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -190,14 +186,8 @@ final class PageDownloads {
 
     /** Final name of a data:/blob: save: type from the first bytes, then the declared MIME type. */
     static String dataFileName(String base, String declaredMime, byte[] bytes) {
-        String declared = "text/plain".equals(declaredMime) ? null : declaredMime;
-        String name = VeloFileType.fixName(base, declared,
+        return VeloFileType.fixName(base, declaredMime,
                 VeloFileType.sniff(bytes, bytes != null ? bytes.length : 0));
-        if (VeloFileType.extOf(name) == null) {
-            String ext = VeloFileType.extForMime(declaredMime);
-            name = name + (ext != null ? ext : ".bin");
-        }
-        return name;
     }
 
     private static File writeAppDownloadFile(Context ctx, String fileName, byte[] bytes) throws IOException {

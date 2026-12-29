@@ -12,7 +12,6 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.text.TextUtils;
 import android.webkit.MimeTypeMap;
-import android.webkit.URLUtil;
 import android.widget.Toast;
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -51,7 +50,7 @@ public final class VeloFileDownloader {
             return;
         }
         begin(ctx, url, ua, referer, cookie, mimeType, contentLength, incognito,
-                sanitizeName(URLUtil.guessFileName(url, contentDisposition, mimeType)), null);
+                guessName(url, contentDisposition, mimeType), null);
     }
 
     /**
@@ -180,19 +179,23 @@ public final class VeloFileDownloader {
         return out;
     }
 
+    /** Name shown before the download starts; {@link #finalName} settles it once the server has answered. */
+    static String guessName(String url, String contentDisposition, String mimeType) {
+        return sanitizeName(VeloFileType.fixName(VeloFileType.nameFor(url, contentDisposition), mimeType, null));
+    }
+
     /**
      * 1.2.6: the saved name follows what the server really sent: the response's own Content-Disposition
      * (after redirects), then the type proven by the first bytes, then the Content-Type header.
      */
     static String finalName(String guessed, String finalUrl, String headerDisposition, String headerType,
                             byte[] head) {
-        String name = guessed;
-        if (headerDisposition != null && headerDisposition.toLowerCase(Locale.ROOT).contains("filename")) {
-            try {
-                name = sanitizeName(URLUtil.guessFileName(finalUrl, headerDisposition,
-                        VeloFileType.cleanMime(headerType)));
-            } catch (RuntimeException e) {
-                name = guessed;
+        String name = VeloFileType.nameFor(null, headerDisposition);
+        if (name == null) {
+            name = guessed;
+            String behind = VeloFileType.nameFor(finalUrl, null); // "/latest" that leads to ".../app.apk"
+            if (VeloFileType.extOf(guessed) == null && VeloFileType.mimeForName(behind) != null) {
+                name = behind;
             }
         }
         return sanitizeName(VeloFileType.fixName(name, headerType,
@@ -259,8 +262,7 @@ public final class VeloFileDownloader {
             }
             requireSpace(exactTotal, freeSpace(appCtx));
             fileName = finalName(fileName, finalUrl, video ? null : conn.getHeaderField("Content-Disposition"),
-                    headerType != null ? headerType : mimeHint, head);
-            String mime = pickMime(headerType, mimeHint, fileName);
+                    VeloFileType.cleanMime(headerType) != null ? headerType : mimeHint, head);
             int parts = exactTotal > 0L ? VeloParallelFetch.planParts(exactTotal,
                     conn.getHeaderField("Accept-Ranges"), conn.getHeaderField("Content-Encoding")) : 1;
             OutputStream out;
@@ -269,7 +271,7 @@ public final class VeloFileDownloader {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
-                cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+                cv.put(MediaStore.Downloads.MIME_TYPE, storeMime(fileName));
                 cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
                 cv.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(1));
                 pendingUri = appCtx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
@@ -672,26 +674,14 @@ public final class VeloFileDownloader {
         }
     }
 
-    static String pickMime(String header, String hint, String fileName) {
-        String byName = VeloFileType.mimeForName(fileName);
-        if (byName != null) {
-            return byName;
-        }
-        String m = header;
-        if (m != null) {
-            int semi = m.indexOf(';');
-            if (semi >= 0) m = m.substring(0, semi);
-            m = m.trim().toLowerCase(Locale.ROOT);
-        }
-        if (TextUtils.isEmpty(m) || "application/octet-stream".equals(m) || "binary/octet-stream".equals(m)) {
-            String ext = MimeTypeMap.getFileExtensionFromUrl(fileName.replace(' ', '_'));
-            String byExt = TextUtils.isEmpty(ext) ? null
-                    : MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.toLowerCase(Locale.ROOT));
-            if (!TextUtils.isEmpty(byExt)) return byExt;
-            if (!TextUtils.isEmpty(hint) && hint.indexOf('/') > 0) return hint;
-            return "application/octet-stream";
-        }
-        return m;
+    /**
+     * (1.4.0) The type to give MediaStore: the one Android itself links to the extension. With any other type it
+     * adds an extension of its own ("game.apkm" declared as zip was saved as "game.apkm.zip").
+     */
+    static String storeMime(String fileName) {
+        String ext = fileName.substring(fileName.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        return TextUtils.isEmpty(mime) ? "application/octet-stream" : mime;
     }
 
     static String sanitizeName(String name) {

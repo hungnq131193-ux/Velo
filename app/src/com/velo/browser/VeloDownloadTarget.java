@@ -26,11 +26,11 @@ final class VeloDownloadTarget {
         this.file = file;
     }
 
-    static VeloDownloadTarget create(Context ctx, String name, String mime) throws IOException {
+    static VeloDownloadTarget create(Context ctx, String name) throws IOException {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
-            cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+            cv.put(MediaStore.Downloads.MIME_TYPE, VeloFileDownloader.storeMime(name));
             cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             cv.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(1));
             Uri u = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);

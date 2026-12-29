@@ -3,11 +3,13 @@ package com.velo.browser;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * 1.2.6: the real type of a downloaded file. A name guessed from the URL alone is often wrong (image CDNs
- * without an extension, "velo_image" titles, blobs typed application/octet-stream), so every download path
- * checks the response Content-Type and the first bytes of the file and fixes the extension before saving.
+ * The name and type of a downloaded file. The name comes from the server or the address ({@link #nameFor}) and
+ * keeps its own extension; the Content-Type and the first bytes only fill in a missing one or correct a picture,
+ * sound or video saved under another media type ({@link #fixName}).
  * Pure Java (no Android calls) so the JVM tests can run it.
  */
 final class VeloFileType {
@@ -17,6 +19,8 @@ final class VeloFileType {
 
     private static final Map<String, String> EXT_BY_MIME = new HashMap<String, String>();
     private static final Map<String, String> MIME_BY_EXT = new HashMap<String, String>();
+
+    static final String APK = "application/vnd.android.package-archive";
 
     private static void put(String mime, String ext, String... more) {
         EXT_BY_MIME.put(mime, ext);
@@ -33,35 +37,35 @@ final class VeloFileType {
     }
 
     static {
-        put("image/jpeg", ".jpg", ".jpeg", ".jpe", ".jfif", "image/jpg", "image/pjpeg");
-        put("image/png", ".png", "image/apng", "image/x-png");
+        put("image/jpeg", ".jpg", ".jpeg", ".jpe", ".jfif", ".mpo", "image/jpg", "image/pjpeg");
+        put("image/png", ".png", ".apng", "image/apng", "image/x-png");
         put("image/gif", ".gif");
         put("image/webp", ".webp");
         put("image/avif", ".avif");
-        put("image/heic", ".heic", "image/heif", ".heif");
+        put("image/heic", ".heic", "image/heif", ".heif", ".cr3");
         put("image/bmp", ".bmp", "image/x-ms-bmp");
         put("image/svg+xml", ".svg");
         put("image/x-icon", ".ico", "image/vnd.microsoft.icon");
-        put("image/tiff", ".tiff", ".tif");
-        put("video/mp4", ".mp4", ".m4v");
+        put("image/tiff", ".tiff", ".tif", ".dng", ".cr2", ".nef", ".arw");
+        put("video/mp4", ".mp4", ".m4v", ".f4v");
         put("video/webm", ".webm");
-        put("video/x-matroska", ".mkv");
+        put("video/x-matroska", ".mkv", ".mka", ".mk3d");
         put("video/quicktime", ".mov");
-        put("video/3gpp", ".3gp");
-        put("video/mp2t", ".ts");
+        put("video/3gpp", ".3gp", ".3gpp", ".3g2");
+        put("video/mp2t", ".ts", ".mts", ".m2ts");
         put("video/x-msvideo", ".avi");
         put("video/x-flv", ".flv");
-        put("audio/mpeg", ".mp3", "audio/mp3");
-        put("audio/mp4", ".m4a", "audio/x-m4a", "audio/aac-mp4");
+        put("audio/mpeg", ".mp3", ".mp2", ".mpga", "audio/mp3");
+        put("audio/mp4", ".m4a", ".m4b", ".m4r", "audio/x-m4a", "audio/aac-mp4");
         put("audio/aac", ".aac");
-        put("audio/ogg", ".ogg", ".oga");
+        put("audio/ogg", ".ogg", ".oga", ".ogv", ".spx");
         put("audio/opus", ".opus");
         put("audio/flac", ".flac", "audio/x-flac");
         put("audio/wav", ".wav", "audio/x-wav", "audio/wave", "audio/vnd.wave");
         put("audio/webm", ".weba");
-        put("application/pdf", ".pdf");
+        put("application/pdf", ".pdf", ".ai");
         put("application/zip", ".zip", "application/x-zip-compressed");
-        put("application/vnd.android.package-archive", ".apk");
+        put(APK, ".apk");
         put("application/x-rar-compressed", ".rar", "application/vnd.rar");
         put("application/x-7z-compressed", ".7z");
         put("application/gzip", ".gz", "application/x-gzip");
@@ -109,22 +113,25 @@ final class VeloFileType {
         return e == null ? null : MIME_BY_EXT.get(e);
     }
 
-    /** Lower-case extension with the dot (".jpg"), or null. */
+    /** Lower-case extension with the dot (".jpg", ".mobileconfig"), or null; ".1" of "app-1.1" is a version number. */
     static String extOf(String name) {
         if (name == null) {
             return null;
         }
         int slash = Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'));
         int dot = name.lastIndexOf('.');
-        if (dot <= slash + 1 || dot == name.length() - 1 || name.length() - dot > 8) {
+        if (dot <= slash + 1 || dot == name.length() - 1 || name.length() - dot > 14) {
             return null;
         }
         String e = name.substring(dot).toLowerCase(Locale.ROOT);
+        boolean letter = false;
         for (int i = 1; i < e.length(); i++) {
             char c = e.charAt(i);
-            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))) return null;
+            boolean az = c >= 'a' && c <= 'z';
+            if (!az && !(c >= '0' && c <= '9')) return null;
+            letter |= az;
         }
-        return e;
+        return letter ? e : null;
     }
 
     /** The type the first bytes prove; null when they do not say. */
@@ -164,7 +171,11 @@ final class VeloFileType {
         if (is(b, len, 0, "fLaC")) return "audio/flac";
         if (is(b, len, 0, "FLV")) return "video/x-flv";
         if (u(b, 0) == 0x47 && len >= 189 && u(b, 188) == 0x47) return "video/mp2t";
-        if (is(b, len, 0, "PK") && u(b, 2) == 3 && u(b, 3) == 4) return "application/zip";
+        if (is(b, len, 0, "PK") && u(b, 2) == 3 && u(b, 3) == 4) {
+            // the entry an APK starts with; the name of the first entry is at offset 30
+            return is(b, len, 30, "AndroidManifest.xml") || is(b, len, 30, "META-INF/com/android/build/gradle/app-metadata")
+                    ? APK : "application/zip";
+        }
         if (is(b, len, 0, "Rar!")) return "application/x-rar-compressed";
         if (u(b, 0) == '7' && u(b, 1) == 'z' && u(b, 2) == 0xBC && u(b, 3) == 0xAF) return "application/x-7z-compressed";
         if (u(b, 0) == 0x1F && u(b, 1) == 0x8B) return "application/gzip";
@@ -179,7 +190,8 @@ final class VeloFileType {
     private static String ftyp(String brand) {
         String br = brand.toLowerCase(Locale.ROOT).trim();
         if (br.startsWith("avif") || br.startsWith("avis")) return "image/avif";
-        if (br.startsWith("hei") || br.startsWith("mif1") || br.startsWith("msf1") || br.startsWith("hev")) {
+        if (br.startsWith("hei") || br.startsWith("mif1") || br.startsWith("msf1") || br.startsWith("hev")
+                || br.startsWith("crx")) {
             return "image/heic";
         }
         if (br.startsWith("m4a") || br.startsWith("m4b") || br.startsWith("f4a")) return "audio/mp4";
@@ -198,13 +210,12 @@ final class VeloFileType {
         return a.equals(b) || (ea != null && ea.equals(eb));
     }
 
-    /** Extensions that say nothing about the content: always replaced when the real type is known. */
-    static boolean isPlaceholderExt(String ext) {
-        return ext == null || ".bin".equals(ext) || ".tmp".equals(ext) || ".dat".equals(ext)
-                || ".php".equals(ext) || ".asp".equals(ext) || ".aspx".equals(ext) || ".jsp".equals(ext)
+    /** The address of a script or a made-up ending: says nothing about the file it sends. */
+    private static boolean isScriptExt(String ext) {
+        return ".php".equals(ext) || ".asp".equals(ext) || ".aspx".equals(ext) || ".jsp".equals(ext)
                 || ".cgi".equals(ext) || ".do".equals(ext) || ".action".equals(ext) || ".htm".equals(ext)
                 || ".html".equals(ext) || ".download".equals(ext) || ".file".equals(ext) || ".image".equals(ext)
-                || ".img".equals(ext) || ".media".equals(ext) || ".m3u8".equals(ext);
+                || ".media".equals(ext) || ".m3u8".equals(ext);
     }
 
     static boolean isMedia(String mime) {
@@ -213,44 +224,133 @@ final class VeloFileType {
     }
 
     /**
-     * The name with the extension the content really has. A type proven by the first bytes ({@code sniffed})
-     * wins over the server's {@code headerMime}; zip-based formats (.apk, .docx, .epub…) keep their extension
-     * when only "zip" is known; a server type alone replaces only a placeholder / unknown extension or a media
-     * extension of another media type. Returns {@code name} unchanged when nothing is known.
+     * (1.4.0) The file name the server gives (Content-Disposition, RFC 6266), else the last part of the address; null
+     * when there is none. The extension is never touched: Android's URLUtil.guessFileName turns "app-1.14.apk" sent
+     * as application/octet-stream into "app-1.bin".
+     */
+    static String nameFor(String url, String disposition) {
+        String n = lastPart(dispositionName(disposition));
+        if (n != null || url == null || url.regionMatches(true, 0, "data:", 0, 5)) {
+            return n;
+        }
+        String path = url;
+        for (char end : new char[]{'#', '?'}) {
+            int i = path.indexOf(end);
+            if (i >= 0) path = path.substring(0, i);
+        }
+        int host = path.indexOf("://");
+        int slash = path.indexOf('/', host < 0 ? 0 : host + 3);
+        return slash < 0 ? null : lastPart(percentDecode(path.substring(slash)));
+    }
+
+    private static final Pattern FILE_NAME = Pattern.compile(
+            "(?:^|[;\\s])filename(\\*?)\\s*=\\s*(?:\"([^\"\\\\]*(?:\\\\.[^\"\\\\]*)*)\"|([^;]*))", Pattern.CASE_INSENSITIVE);
+
+    /** {@code filename*=UTF-8''…} wins over {@code filename=…}, whatever their order. */
+    private static String dispositionName(String header) {
+        String plain = null;
+        // the pattern recurses per escaped character: a hostile header must not overflow the stack
+        Matcher m = FILE_NAME.matcher(header == null ? "" : header.substring(0, Math.min(header.length(), 2048)));
+        while (m.find()) {
+            String v = m.group(2) != null ? m.group(2).replaceAll("\\\\(.)", "$1") : m.group(3).trim();
+            if (!m.group(1).isEmpty()) {
+                int lang = v.indexOf('\'');
+                int text = lang < 0 ? -1 : v.indexOf('\'', lang + 1);
+                v = percentDecode(v.substring(text + 1), text < 0 ? "UTF-8" : v.substring(0, lang));
+                if (!v.trim().isEmpty()) return v;
+            } else if (plain == null) {
+                plain = percentDecode(v);
+            }
+        }
+        return plain;
+    }
+
+    /** Text after the last slash; null when nothing is left. */
+    private static String lastPart(String path) {
+        if (path == null) {
+            return null;
+        }
+        String n = path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1).trim();
+        return n.isEmpty() ? null : n;
+    }
+
+    private static String percentDecode(String s) {
+        return percentDecode(s, "UTF-8");
+    }
+
+    /** "%20" → " "; the text itself when it is not percent-encoded in that charset ("100%.pdf"). */
+    private static String percentDecode(String s, String charset) {
+        try {
+            String d = java.net.URLDecoder.decode(s.replace("+", "%2B"), charset);
+            return d.indexOf('\uFFFD') >= 0 ? s : d;
+        } catch (java.io.UnsupportedEncodingException | IllegalArgumentException e) {
+            return s;
+        }
+    }
+
+    /**
+     * The name with an extension that fits the content. A name that has one keeps it (.apkm, .xapk, .jar and .docx are
+     * all "zip" by their bytes), except where the content is a picture, sound, video or PDF of another type, or the
+     * ending is only a script address (download.php). A type proven by the first bytes ({@code sniffed}) wins over
+     * the server's {@code headerMime}. Returns {@code name} unchanged when nothing is known.
      */
     static String fixName(String name, String headerMime, String sniffed) {
         if (name == null || name.trim().isEmpty()) {
             name = "velo_download";
         }
-        String cur = extOf(name);
-        String curMime = cur != null ? MIME_BY_EXT.get(cur) : null;
+        String header = cleanMime(headerMime);
         boolean proven = sniffed != null && !"text/html".equals(sniffed);
-        String want = proven ? sniffed : cleanMime(headerMime);
+        String want = proven ? sniffed : header;
+        if ("application/zip".equals(sniffed) && isZipBased(header)) {
+            want = header;
+        }
         if (want == null) {
             want = sniffed; // an HTML page (error / login page)
         }
-        if (want == null || EXT_BY_MIME.get(want) == null) {
+        String ext = EXT_BY_MIME.get(want);
+        if (ext == null) {
             return name;
         }
-        if (curMime != null && sameFormat(curMime, want)) {
-            return name;
+        String cur = extOf(name);
+        if (cur == null) {
+            return isSplitPart(name) ? name : name + ext;
         }
-        boolean curKnown = curMime != null && !isPlaceholderExt(cur);
-        if (proven) {
-            if (curKnown && "application/zip".equals(want) && !isMedia(curMime)) {
-                return name; // .apk / .docx / .xlsx / .epub / .jar are zip files too
-            }
-        } else if (curKnown && !(isMedia(want) && isMedia(curMime))) {
-            return name;
-        } else if (cur != null && curMime == null && !isMedia(want)) {
-            return name; // "subs.srt" served as text/plain stays .srt
+        String curMime = MIME_BY_EXT.get(cur);
+        if (sameFormat(curMime, want) || isSubtype(curMime, want) || "text/plain".equals(want)) {
+            return name; // servers send every kind of source and subtitle file as text/plain
         }
-        String base = cur != null && (curMime != null || isPlaceholderExt(cur))
-                ? name.substring(0, name.length() - cur.length()) : name;
-        if (base.trim().isEmpty()) {
-            base = "velo_download";
+        boolean replace;
+        if (isScriptExt(cur)) {
+            replace = true;
+        } else if (".bin".equals(cur) || ".tmp".equals(cur) || ".dat".equals(cur) || ".img".equals(cur)) {
+            replace = isMedia(want); // firmware.bin may well be a zip
+        } else if (curMime == null) {
+            // "photo.large" gets its .jpg, "com.example.app" its .apk; "game.apkm" and "disk.vhdx" stay
+            return isMedia(want) || (APK.equals(want) && !cur.contains("apk")) ? name + ext : name;
+        } else {
+            replace = proven ? isMedia(want) || isMedia(curMime) : isMedia(want) && isMedia(curMime);
         }
-        return base + EXT_BY_MIME.get(want);
+        return replace ? name.substring(0, name.length() - cur.length()) + ext : name;
+    }
+
+    /** An .m4a, .mov or .3gp often carries the general MP4 brand, and .ogg is a valid name for Opus sound. */
+    private static boolean isSubtype(String cur, String want) {
+        return "video/mp4".equals(want)
+                ? "audio/mp4".equals(cur) || "video/quicktime".equals(cur) || "video/3gpp".equals(cur)
+                : "audio/opus".equals(want) && "audio/ogg".equals(cur);
+    }
+
+    /** "backup.7z.001": one piece of an archive that was cut up. */
+    private static boolean isSplitPart(String name) {
+        int dot = name.lastIndexOf('.');
+        return name.length() - dot == 4 && dot > 0 && MIME_BY_EXT.containsKey(String.valueOf(extOf(name.substring(0, dot))))
+                && name.substring(dot + 1).matches("[0-9]+");
+    }
+
+    /** Formats whose files are zip archives, so that the first bytes alone cannot name them. */
+    private static boolean isZipBased(String mime) {
+        return mime != null && (APK.equals(mime) || "application/epub+zip".equals(mime)
+                || mime.startsWith("application/vnd.openxmlformats-"));
     }
 
     /** First {@code n} bytes of a file (fewer when it is shorter; empty on error). */
@@ -273,12 +373,6 @@ final class VeloFileType {
     static String fixNameForFile(String name, java.io.File f) {
         byte[] h = head(f, 1024);
         return fixName(name, null, sniff(h, h.length));
-    }
-
-    /** MIME type for a final name, {@code fallback} when the extension is unknown. */
-    static String mimeOr(String name, String fallback) {
-        String m = mimeForName(name);
-        return m != null ? m : fallback;
     }
 
     private static int u(byte[] b, int i) {

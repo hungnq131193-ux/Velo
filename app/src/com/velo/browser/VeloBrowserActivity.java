@@ -21,7 +21,6 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
-import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -2083,7 +2082,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             enqueueStandardDownload(wv, url, ua, contentDisposition, mimeType, contentLength, referer);
             return;
         }
-        String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+        String fileName = VeloFileDownloader.guessName(url, contentDisposition, mimeType);
         String size = contentLength > 0 ? android.text.format.Formatter.formatShortFileSize(this, contentLength) : "";
         String host = UrlClassifier.formatDisplayHost(url);
         VeloSheet sheet = new VeloSheet(this, isIncognitoMode());

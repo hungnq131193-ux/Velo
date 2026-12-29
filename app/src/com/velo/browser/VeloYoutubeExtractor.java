@@ -1536,7 +1536,7 @@ public final class VeloYoutubeExtractor {
                 VeloFileDownloader.requireSpace(raw, VeloFileDownloader.freeSpace(appCtx));
                 VeloNetRetry.check(status);
                 // (1.3.9) merged straight into Download: a third copy of a long video needs no room
-                target = VeloDownloadTarget.create(appCtx, fileName, "video/mp4");
+                target = VeloDownloadTarget.create(appCtx, fileName);
                 muxMp4VideoAndAudio(tmpVideo, tmpAudio, target);
                 if (target.length() < raw / 100L * 60L) {
                     throw new IOException("Merged file is too short: " + target.length() + " of " + raw);
@@ -1548,12 +1548,8 @@ public final class VeloYoutubeExtractor {
             VeloDownloadNotifier.notifyStage(appCtx, notifId, fileName, status, "Đang lưu vào máy", incognito);
             // 1.2.6: an audio-only WebM/Opus stream is saved as .webm/.opus, not as .m4a
             final String savedName = target != null ? fileName : VeloFileType.fixNameForFile(fileName, readyFile);
-            String mime = VeloFileType.mimeOr(savedName, opt.audioOnly ? "audio/mp4" : "video/mp4");
-            if (opt.audioOnly && "video/webm".equals(mime)) {
-                mime = "audio/webm";
-            }
             String savedUri = target != null ? target.finish()
-                    : saveFileToDownloads(appCtx, readyFile, savedName, mime);
+                    : saveFileToDownloads(appCtx, readyFile, savedName);
             target = null;
             status.downloadedBytes = finalBytes;
             status.completedSegments = 100;
@@ -2030,12 +2026,12 @@ public final class VeloYoutubeExtractor {
         return true;
     }
 
-    static String saveFileToDownloads(Context appCtx, File srcFile, String finalName, String mime)
+    static String saveFileToDownloads(Context appCtx, File srcFile, String finalName)
             throws IOException {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.Downloads.DISPLAY_NAME, finalName);
-            cv.put(MediaStore.Downloads.MIME_TYPE, mime);
+            cv.put(MediaStore.Downloads.MIME_TYPE, VeloFileDownloader.storeMime(finalName));
             cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
             cv.put(MediaStore.Downloads.IS_PENDING, Integer.valueOf(1));
             Uri mediaUri = appCtx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);

@@ -517,7 +517,7 @@ public final class VeloHlsDownloader {
             long raw = tmpVideo.length() + tmpAudio.length();
             VeloDownloadTarget target = null;
             if (raw < MAX_MUX_BYTES && VeloFileDownloader.freeSpace(appCtx) > raw) {
-                target = VeloDownloadTarget.create(appCtx, base + ".mp4", "video/mp4");
+                target = VeloDownloadTarget.create(appCtx, base + ".mp4");
                 if (remuxToMp4(tmpVideo, audio != null ? tmpAudio : tmpVideo, target, status, raw)) {
                     finalName = base + ".mp4";
                 } else {
@@ -547,8 +547,7 @@ public final class VeloHlsDownloader {
                 bytes = tmpVideo.length();
                 VeloFileDownloader.requireSpace(bytes, VeloFileDownloader.freeSpace(appCtx));
                 VeloDownloadNotifier.notifyStage(appCtx, notifId, finalName, status, "Đang lưu vào máy", incognito);
-                savedUri = VeloYoutubeExtractor.saveFileToDownloads(appCtx, tmpVideo, finalName,
-                        fmp4 ? "video/mp4" : "video/mp2t");
+                savedUri = VeloYoutubeExtractor.saveFileToDownloads(appCtx, tmpVideo, finalName);
             }
             status.downloadedBytes = bytes;
             status.completedSegments = status.totalSegments;
