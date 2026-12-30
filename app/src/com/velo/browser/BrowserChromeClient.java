@@ -123,7 +123,8 @@ final class BrowserChromeClient extends WebChromeClient {
 
     @Override
     public boolean onCreateWindow(WebView view, boolean isDialog, final boolean isUserGesture, Message resultMsg) {
-        if (resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)) {
+        if (resultMsg == null || !(resultMsg.obj instanceof WebView.WebViewTransport)
+                || (ui.zapper != null && ui.zapper.webView() == view)) {
             return false;
         }
         final boolean hasRecentTouch = VeloVideoBridge.hasRecentRealTouch(view, 2200L);

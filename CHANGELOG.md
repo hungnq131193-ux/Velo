@@ -1,10 +1,12 @@
 # Changelog
 
-## v1.4.0 (2026-12-29)
+## v1.4.1 (2026-12-30)
 
-**Tệp tải về giữ đúng tên và đuôi**
-- **Hết cảnh sai đuôi:** `.apkm`, `.xapk`, `.apks` không còn thành `.zip`; `.apk` không còn thành `.bin` khi máy chủ không khai rõ loại tệp. Các đuôi khác như `.jar`, `.cbz`, `.tgz`, `.mobileconfig`, `.7z.001` cũng được giữ nguyên.
-- **Hết cảnh tên bị cụt:** `ung-dung-1.14.1-arm64.apk` không còn bị cắt thành `ung-dung-1`.
-- **Tên hiện trước khi tải khớp với tên máy chủ đặt**, kể cả tên tiếng Việt có dấu.
-- **Tệp không có đuôi vẫn được nhận diện:** link dạng `download.php` trả về APK, DOCX, ảnh hay PDF được lưu đúng loại; Velo không tự gắn `.bin` nữa.
-- **Video, âm thanh và tệp do trang tự tạo** dùng chung cách đặt tên này. Ảnh khai sai loại vẫn được sửa về đúng định dạng thật.
+**Vuốt về màn hình chính không còn bật nhầm cửa sổ video**
+- **Chỉ video bạn đang xem mới thu nhỏ:** video nền trang trí, quảng cáo chạy không tiếng và video đã bị trang gỡ đi không còn bật cửa sổ nổi. Video tắt tiếng vẫn thu nhỏ được nếu bạn đã chạm vào nó.
+- **Mở nhiều tab video vẫn thu nhỏ đúng:** tab phía sau không còn tắt mất cửa sổ nổi của tab đang xem.
+- **Hình đầy khung:** video trong cửa sổ nổi không còn co về một góc giữa nền đen, nút "Chỉnh âm" không còn đè lên hình.
+
+**Ẩn phần tử dùng được với quảng cáo**
+- **Chạm vào quảng cáo là chọn, không mở link:** trang không nhận được cú chạm trong lúc chọn, kể cả quảng cáo trong khung nhúng, quảng cáo dính đáy và lớp phủ trong suốt. Kéo để cuộn trang vẫn như thường.
+- **Thanh Rộng hơn / Hẹp hơn / Ẩn / Xong chuyển lên đầu trang**, không che quảng cáo dính đáy và nút "Hoàn tác".

@@ -16,6 +16,7 @@ final class PageBottomFit {
 
     private static final String JS = "(function(strip,full,wide){try{"
             + "var W=window,D=document,R=D.documentElement,L=W.__veloLift;"
+            + "if(!R)return 0;" // 1.4.1: asked before the page has any element: the next call sets it up
             + "if(!L){L=W.__veloLift={a:[],c:0,h:0,on:false,pads:[]};"
             + "L.set=function(on,ms){L.on=on;"
             + "L.a=L.a.filter(function(o){return o.e.isConnected;});"

@@ -2,20 +2,20 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XEQ Equalizer — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.4.0-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.4.1-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~3.68_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
 
-Toàn bộ ứng dụng chỉ gói gọn khoảng **3,68 MB** (đã bao gồm cả bộ lọc ~104.400 quy tắc chặn quảng cáo kèm chỉ mục nhị phân dựng sẵn `shields_index.bin` giúp bật khiên lọc tức thì ngay từ lần mở đầu tiên), được viết bằng **100% Java thuần** trên WebView hệ thống của Android — không dùng bất kỳ thư viện `.jar`/`.aar` bên ngoài nào, không quảng cáo, không thu thập dữ liệu sử dụng (Zero Telemetry).
+Toàn bộ ứng dụng chỉ gói gọn khoảng **3,71 MB** (đã bao gồm cả bộ lọc ~104.400 quy tắc chặn quảng cáo kèm chỉ mục nhị phân dựng sẵn `shields_index.bin` giúp bật khiên lọc tức thì ngay từ lần mở đầu tiên), được viết bằng **100% Java thuần** trên WebView hệ thống của Android — không dùng bất kỳ thư viện `.jar`/`.aar` bên ngoài nào, không quảng cáo, không thu thập dữ liệu sử dụng (Zero Telemetry).
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.4.0` (`versionCode = 10400`) |
+| **Phiên bản hiện tại** | `1.4.1` (`versionCode = 10401`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
-| **Dung lượng APK** | ~3,68 MB (169 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
-| **Kiểm định chất lượng** | 63 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
+| **Dung lượng APK** | ~3,71 MB (169 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
+| **Kiểm định chất lượng** | 66 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
 | **Ngôn ngữ giao diện** | Tiếng Việt |
 | **Giấy phép mã nguồn** | [GNU General Public License v3.0 (GPL-3.0)](LICENSE) • [Thông báo bên thứ ba](THIRD_PARTY_NOTICES.md) |
 
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.4.0](#điểm-mới-nổi-bật-trên-bản-v140)
+1. [Điểm mới nổi bật trên bản v1.4.1](#điểm-mới-nổi-bật-trên-bản-v141)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,8 +42,10 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.4.0
+## Điểm mới nổi bật trên bản v1.4.1
 
+- **Cửa sổ nổi chỉ bật cho video bạn đang xem:** vuốt về màn hình chính không còn thu nhỏ nhầm video nền, quảng cáo không tiếng hay video đã bị trang gỡ; hình lấp đầy cửa sổ và đúng cả khi mở nhiều tab video.
+- **Ẩn phần tử chọn được quảng cáo:** chạm vào quảng cáo là chọn chứ không mở link, kể cả quảng cáo trong khung nhúng, dính đáy hay có lớp phủ trong suốt.
 - **Tệp tải về giữ đúng tên và đuôi:** `.apkm`, `.xapk`, `.apks` không còn thành `.zip`, `.apk` không còn thành `.bin`, tên có nhiều dấu chấm không bị cắt cụt; áp dụng cho cả tệp thường, video, âm thanh và tệp do trang tự tạo.
 - **Tải video nặng hàng GB:** bỏ giới hạn 1,6 GB của video dạng luồng, ghi thẳng vào thư mục Tải xuống, tự tải tiếp khi đổi mạng hoặc mất sóng ngắn, tải tiếp khi rời Velo, có nút Hủy và báo sớm khi máy không đủ chỗ.
 - **Bắt link video chính xác hơn:** Reels và video Facebook, Instagram lấy đúng video đang xem; trang có nhiều luồng thì danh sách ghi rõ dung lượng, thời lượng, độ phân giải; tải được thêm luồng DASH (.mpd).
@@ -122,7 +124,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.4.0-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.4.1-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ (hoặc cập nhật ngay trong mục *Cài đặt › Kiểm tra cập nhật* có đối chiếu `SHA-256`) mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -139,14 +141,14 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### Lệnh biên dịch & kiểm định
 
 ```bash
-# 1. Chạy toàn bộ 63 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
+# 1. Chạy toàn bộ 66 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
 python3 -B build_velo_apk.py
 
 # 2. Chạy 8 cổng kiểm định chữ ký, bảo mật Manifest, biểu tượng, mã nguồn và dung lượng
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.4.0-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.4.1-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).
@@ -154,11 +156,11 @@ Tệp đầu ra nằm tại `out/Velo-1.4.0-vi.apk`.
 ### 8 Cổng kiểm định bắt buộc (`verify_velo_apk.py`)
 1. **Gate 1 — Chữ ký APK:** xác thực chữ ký APK Signature Scheme v2/v3 hợp lệ bằng `apksigner`.
 2. **Gate 2 — Đồng bộ định danh:** đối chiếu `com.velo.browser`, `versionName`, `versionCode` và `minSdkVersion = 24` khớp tuyệt đối với tệp `VERSION`.
-3. **Gate 3 — Giới hạn dung lượng:** đảm bảo APK thuần nhẹ dưới ngưỡng `5.00 MB` (thực tế ~3,68 MB đã kèm chỉ mục lọc nhị phân dựng sẵn).
+3. **Gate 3 — Giới hạn dung lượng:** đảm bảo APK thuần nhẹ dưới ngưỡng `5.00 MB` (thực tế ~3,71 MB đã kèm chỉ mục lọc nhị phân dựng sẵn).
 4. **Gate 4 — Kiểm toán AndroidManifest:** xác nhận `allowBackup=false`, cấu hình `networkSecurityConfig` chỉ tin cậy chứng chỉ hệ thống, cô lập tiến trình `:incognito` và không tồn tại quyền/thành phần theo dõi quảng cáo.
 5. **Gate 5 — Chuẩn biểu tượng đa mật độ:** kiểm tra đủ biểu tượng vuông, tròn riêng biệt ở cả 5 mật độ (`mdpi` → `xxxhdpi`) cùng Adaptive Icon `anydpi-v26`.
 6. **Gate 6 — Toàn vẹn Bytecode & Khiên lọc:** kiểm tra định dạng `classes.dex` chuẩn Android 7+ cùng tập quy tắc `shields_rules.txt` và các lớp bảo mật cốt lõi.
-7. **Gate 7 — Vệ sinh mã nguồn tĩnh:** quét toàn bộ 164 module Java đảm bảo không có khối `catch` rỗng hay nuốt lỗi im lặng, không ký tự emoji trong mã nguồn và không gán `.innerHTML` mất an toàn CSP.
+7. **Gate 7 — Vệ sinh mã nguồn tĩnh:** quét toàn bộ 178 module Java đảm bảo không có khối `catch` rỗng hay nuốt lỗi im lặng, không ký tự emoji trong mã nguồn và không gán `.innerHTML` mất an toàn CSP.
 8. **Gate 8 — Chống rò rỉ bí mật:** quét toàn bộ cây thư mục và chỉ mục Git đảm bảo không chứa tệp keystore (`.jks`, `.keystore`, `.p12`) hay mật khẩu cứng.
 
 ---
@@ -167,7 +169,7 @@ Tệp đầu ra nằm tại `out/Velo-1.4.0-vi.apk`.
 
 Quy trình GitHub Actions tại [`.github/workflows/android.yml`](.github/workflows/android.yml) tự động kích hoạt khi đẩy mã lên nhánh `main`, tạo thẻ `v*` hoặc mở Pull Request:
 - Cài đặt Temurin JDK 17 và Android SDK Platform 35;
-- Chạy trọn bộ `build_velo_apk.py` (63 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
+- Chạy trọn bộ `build_velo_apk.py` (66 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
 - Tự động tạo hoặc cập nhật **GitHub Release `v<VERSION>`** đính kèm tệp `Velo-<VERSION>-vi.apk` ký khóa phát hành cùng nội dung ghi chú từ [CHANGELOG.md](CHANGELOG.md) khi kho lưu trữ đã khai báo đủ 4 GitHub Actions Secrets (`VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD`).
 
 ---
@@ -178,9 +180,9 @@ Quy trình GitHub Actions tại [`.github/workflows/android.yml`](.github/workfl
 Velo/
 ├── app/
 │   ├── AndroidManifest.xml              # Khai báo thành phần, tiến trình :incognito & dịch vụ trợ lý gốc
-│   ├── src/com/velo/browser/            # 164 lớp Java thuần (mỗi tính năng tách thành module độc lập)
+│   ├── src/com/velo/browser/            # 178 lớp Java thuần (mỗi tính năng tách thành module độc lập)
 │   ├── src/org/chromium/...             # 5 giao diện cầu nối WebView tối giản (Client Hints, DocStart JS, Proxy)
-│   ├── test/com/velo/browser/           # 63 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
+│   ├── test/com/velo/browser/           # 66 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
 │   ├── res/                             # Tài nguyên giao diện, chủ đề sáng/tối, cấu hình VoiceInteraction
 │   └── assets/                          # Bộ lọc quảng cáo, biểu tượng thương hiệu, bộ giải ytsolver
 ├── docs/ARCHITECTURE.md                 # Tài liệu kiến trúc chi tiết & nguyên tắc thiết kế module

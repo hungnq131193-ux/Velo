@@ -44,6 +44,44 @@ public final class VeloVideoScriptBuilder {
             + "if(isHttpMedia(qs[k].src)&&!/\\.(webm|ogv|ogg)(\\?|$)/i.test(qs[k].src))o.q.push(qs[k].src);}"
             + "if(IS_META)o.m=metaUrls(o.n);if(!v)o.s=scanMetaSrc();}catch(e){}return JSON.stringify(o);};";
 
+    /**
+     * (1.4.1) Which video may follow the user to the Home screen: one that plays, is really on the page (in the
+     * document, not hidden, not a dot) and is heard, or was tapped by the user. Silent decoration and adverts that
+     * start by themselves, and players the page has thrown away, are not videos being watched. An embedded player
+     * says so itself every second; the top page checks that its frame is still there.
+     */
+    static final String PIP_READY_JS = "var pipV=null,pipFr=null,pipSent=false,pipIv=0,pipSet=[],pipFrames=[];"
+            + "function pipShown(el){try{if(!el||!el.isConnected)return false;"
+            + "if(el.checkVisibility&&!el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return false;"
+            + "var r=el.getBoundingClientRect();return r.width>=120&&r.height>=68;}catch(e){return false;}}"
+            + "function pipSilent(v){return v.muted||v.volume===0||(v.webkitVideoDecodedByteCount>0&&v.webkitAudioDecodedByteCount===0);}"
+            + "function pipWatched(v){return v===miniVid||(pipShown(v)&&(v.__veloUser===1||!pipSilent(v)));}"
+            + "function pipFrameOf(w){try{while(w&&w.parent&&w.parent!==window&&w.parent!==w)w=w.parent;"
+            + "var fs=document.getElementsByTagName('iframe');for(var i=0;w&&i<fs.length;i++)if(fs[i].contentWindow===w)return fs[i];}catch(e){}return null;}"
+            + "function pipFrameSays(w,on){var i,f=null;for(i=0;i<pipFrames.length;i++)if(pipFrames[i].w===w)f=pipFrames[i];"
+            + "if(!on){if(f)f.t=0;}else if(f)f.t=Date.now();else pipFrames.push({w:w,t:Date.now()});pipEval();}"
+            + "function pipEval(){try{if(isRealHidden()||pipHold||fsPipActive){"
+            + "for(var h=0;h<pipFrames.length;h++)if(pipFrames[h].t)pipFrames[h].t=Date.now();return;}"
+            + "var v=null,fr=null,live=false,gone=false,i;"
+            + "for(i=pipSet.length-1;i>=0;i--){var c=pipSet[i];if(!c.isConnected||c.paused||c.ended){if(!c.isConnected)gone=true;pipSet.splice(i,1);continue;}"
+            + "live=true;if((!v||c===miniVid)&&pipWatched(c))v=c;}"
+            + "for(i=pipFrames.length-1;i>=0;i--){var el=pipFrameOf(pipFrames[i].w);"
+            + "if(!el||Date.now()-pipFrames[i].t>4000){if(!el)gone=true;pipFrames.splice(i,1);continue;}if(!fr&&pipShown(el))fr=el;}"
+            + "if(v)fr=null;if(v&&v!==pipV)reportRect(v);pipV=v;pipFr=fr;var on=!!(v||fr);"
+            // the page took the playing video away: its pause is never heard in the document
+            + "if(gone&&!live&&!pipFrames.length)notifyPlay(false,null);"
+            + "if((on||pipSent)&&BRIDGE&&BRIDGE.onPipReady)BRIDGE.onPipReady(TOKEN,location.href,on);pipSent=on;"
+            + "if(live||pipFrames.length){if(!pipIv)pipIv=setInterval(pipEval,1000);}else if(pipIv){clearInterval(pipIv);pipIv=0;}}catch(e){}}"
+            + "function pipEvent(e){var t=e.target;if(!t||t.tagName!=='VIDEO')return;"
+            // the play button of the WebView's own controls keeps every touch event for itself
+            + "if(e.type==='play'&&t.controls&&navigator.userActivation&&navigator.userActivation.isActive)t.__veloUser=1;"
+            + "if(!t.paused&&!t.ended&&pipSet.indexOf(t)<0)pipSet.push(t);pipEval();}"
+            + "['play','playing','pause','ended','volumechange'].forEach(function(n){document.addEventListener(n,pipEvent,true);});"
+            // not click: the WebView's own controls keep it for themselves. A scroll ends in pointercancel
+            + "document.addEventListener('pointerup',function(e){if(!e.isTrusted||!vidKnown(window))return;"
+            + "var h=pickVideoAtPoint(e.clientX,e.clientY,e,0,0);if(h&&h.v){h.v.__veloUser=1;setTimeout(pipEval,60);}},true);"
+            + "function pipVid(){return miniVid||(pipV&&pipV.isConnected?pipV:null)||activeVid||findBestDomVideo();}";
+
     private VeloVideoScriptBuilder() {
     }
 
@@ -89,11 +127,13 @@ public final class VeloVideoScriptBuilder {
                 + "onHlsText:function(t,x){_rp('hlst',[String(x||'')]);},"
                 + "onAction:function(t,a,s){_rp('act',[String(a||''),absU(s)]);},"
                 + "onAudioState:function(t,u,p){_rp('audio',[p?'1':'0']);},"
+                + "onPipReady:function(t,u,on){_rp('pip',[on?'1':'0']);},"
                 + "setOrientation:function(t,u,m){_rp('orient',[String(m)]);},"
                 // 1.1.9: the app's own swipe-seek stays off while this frame's script seeks its video
                 + "onJsSeekClaimed:function(t,c){_rp('claim',[c?'1':'0']);}};"
                 + VeloPlayerGuard.FRAME_JS + "}"
                 + "else{window.addEventListener('message',function(e){var d=e.data;if(!d||d.__veloRelay!==1||e.source===window)return;"
+                + "if(d.m==='pip'){pipFrameSays(e.source,!!d.a&&d.a[0]==='1');return;}"
                 + "var B=window.__veloBridge;if(!B||!B.onFrameMedia)return;var a=d.a||[];"
                 + "try{B.onFrameMedia(TOKEN,String(d.m||''),String(a[1]!==undefined?a[1]:(a[0]||'')),String(a[0]||''),location.href,String(d.f||''),document.title||'');}catch(err){}},false);}"
                 + VeloPlayerGuard.TOP_JS // 1.2.9: ad catchers over the player
@@ -159,7 +199,7 @@ public final class VeloVideoScriptBuilder {
                 + "var a=r.width*r.height;if(a>bestA){bestA=a;bestR=r;}}"
                 + "if(bestR&&BRIDGE.onIframeRect){BRIDGE.onIframeRect(TOKEN,location.href,bestR.left,bestR.top,bestR.width,bestR.height);}"
                 + "}catch(e){}}"
-                + "function notifyPlay(p,v){try{if(BRIDGE){"
+                + "function notifyPlay(p,v){try{if(!p&&pipV&&pipV!==v&&pipV.isConnected&&!pipV.paused)return;if(BRIDGE){"
                 + "BRIDGE.onMediaState(TOKEN,!!p,v?bestSrc(v):'',location.href,document.title||'');"
                 + "if(p&&v)reportRect(v);}}catch(e){}}"
                 + "function notifyFound(v){try{if(BRIDGE){"
@@ -210,7 +250,7 @@ public final class VeloVideoScriptBuilder {
                 + "if(!inFs&&(fsPipActive||Date.now()<pipGuardUntil)){"
                 + "if(e&&e.stopImmediatePropagation)e.stopImmediatePropagation();"
                 + "fsForced=false;setTimeout(function(){if(window.__veloEnsurePipPlaying)window.__veloEnsurePipPlaying();},80);return;}"
-                + "if(inFs){if(miniVid)exitInAppMini();if(bar)bar.style.display='none';var v=activeVid||findBestDomVideo();"
+                + "if(inFs){if(miniVid)exitInAppMini();if(bar)bar.style.display='none';var v=activeVid||findBestDomVideo();if(v)v.__veloUser=1;"
                 + "if(v&&(!v.videoHeight||v.videoWidth>=v.videoHeight)){fsForced=true;try{if(BRIDGE)BRIDGE.setOrientation(TOKEN,location.href,1);}catch(e){}}}"
                 + "else if(fsForced){fsForced=false;try{if(BRIDGE)BRIDGE.setOrientation(TOKEN,location.href,0);}catch(e){}}}"
                 + "window.addEventListener('fullscreenchange',onFsChange,true);"
@@ -218,7 +258,7 @@ public final class VeloVideoScriptBuilder {
                 + PipIsolationController.buildFullscreenPipCleanJs()
                 + "window.__veloPreparePipTransition=function(){"
                 + "pipGuardUntil=Date.now()+4500;veloExplicitPause=false;"
-                + "var v=miniVid||activeVid||findBestDomVideo();"
+                + "var v=pipVid();"
                 + "if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}};"
                 // 1.2.1: immediate user pause or real finger touch after PiP clears pipGuardUntil at once
                 + "window.__veloUserPaused=function(){veloExplicitPause=true;pipGuardUntil=0;pipResumeLog=[];};"
@@ -230,7 +270,7 @@ public final class VeloVideoScriptBuilder {
                 + "document.addEventListener('keydown',disarmPipGuard,{capture:true,passive:true});"
                 + "window.__veloPipHold=function(on){pipHold=!!on;pipResumeLog=[];"
                 + "if(on){pipGuardUntil=9e15;if(bar)bar.style.display='none';}else{pipGuardUntil=0;}};"
-                + "function pipRect0(){try{var t=miniVid||activeVid||findBestDomVideo(),r=null,iw=0,ih=0;"
+                + "function pipRect0(){try{if(pipFr&&pipFr.isConnected)return pipFr.getBoundingClientRect();var t=pipVid(),r=null,iw=0,ih=0;"
                 + "if(t&&t.isConnected!==false){r=t.getBoundingClientRect();r={left:r.left,top:r.top,width:r.width,height:r.height};iw=t.videoWidth||0;ih=t.videoHeight||0;"
                 + "try{var fe=t.ownerDocument!==document&&t.ownerDocument.defaultView.frameElement;if(fe){var fr=fe.getBoundingClientRect();r.left+=fr.left;r.top+=fr.top;}}catch(e){}"
                 + "var of='';try{of=getComputedStyle(t).objectFit;}catch(e){}"
@@ -246,10 +286,10 @@ public final class VeloVideoScriptBuilder {
                 + "return [Math.round((r.left-ox)*d),Math.round((r.top-oy)*d),Math.round(r.width*d),Math.round(r.height*d)].join(',');}catch(e){return '';}};"
                 + "window.__veloEnsurePipPlaying=function(){"
                 + "if(veloExplicitPause)return;"
-                + "var v=miniVid||activeVid||findBestDomVideo();"
+                + "var v=pipVid();"
                 + "if(v&&v.paused){try{var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}};"
                 + "window.__veloPipControl=function(cmd){"
-                + "var v=miniVid||activeVid||findBestDomVideo();if(!v)return false;"
+                + "var v=pipVid();if(!v)return false;"
                 + "if(cmd==='toggle'){if(v.paused){veloExplicitPause=false;v.play();}else{window.__veloUserPaused();v.pause();}}"
                 + "else if(cmd==='pause'){window.__veloUserPaused();if(!v.paused)v.pause();}"
                 + "else if(cmd==='rw'){v.currentTime=Math.max(0,(v.currentTime||0)-10);}"
@@ -540,6 +580,7 @@ public final class VeloVideoScriptBuilder {
                 + "w.addEventListener('mouseup',eatPostSeekClick,true);"
                 + "w.addEventListener('pointerup',eatPostSeekClick,true);}"
                 + "attachSwipeToWindow(window,null,null);"
+                + PIP_READY_JS
                 + "window.__veloNativeIframeSeek=function(steps){"
                 + "if(BRIDGE&&BRIDGE.onIframeSwipeSeek)BRIDGE.onIframeSwipeSeek(TOKEN,location.href,steps);};"
                 + "var addQ=[],addAll=true;"

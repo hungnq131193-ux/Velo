@@ -2293,6 +2293,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 fullscreenVideoContainer.setVisibility(View.VISIBLE);
             } else {
                 mainBarsColumn.setVisibility(View.VISIBLE);
+                if (pipCropMode) {
+                    // 1.4.1: the page box had a fixed height (auto-hiding bars) and filled half of the PiP window
+                    barsHider().reset();
+                }
             }
             topToolbar.setVisibility(View.GONE);
             toolbarBottomDivider.setVisibility(View.GONE);

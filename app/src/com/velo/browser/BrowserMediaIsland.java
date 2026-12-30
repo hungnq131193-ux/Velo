@@ -34,6 +34,10 @@ final class BrowserMediaIsland {
     }
 
     void dropReadingIslandNow() {
+        if (dspAutoPill != null && dspAutoPill.getParent() == ui.rootStack) {
+            dspAutoPill.animate().cancel();
+            ui.rootStack.removeView(dspAutoPill); // 1.4.1: it lay over the video in the PiP window
+        }
         if (ui.rootStack != null) {
             ui.rootStack.removeCallbacks(ui.mediaIslandTick);
         }

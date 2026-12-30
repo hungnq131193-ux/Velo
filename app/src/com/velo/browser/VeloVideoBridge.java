@@ -86,7 +86,11 @@ public final class VeloVideoBridge {
         volatile boolean userPausedInPip = false;
         /** (1.1.6) Last media-session report said the playing element is muted (autoplay preview). */
         volatile boolean mediaMuted = false;
+        /** (1.4.1) A video the user is watching plays in the page (see VeloVideoScriptBuilder.PIP_READY_JS). */
+        volatile boolean pipReady = false;
         volatile boolean hasVideo = false;
+        /** (1.4.1) While set, gets every touch of the page first (the element picker). */
+        volatile View.OnTouchListener touchGate = null;
         volatile boolean hasAudio = false;
         volatile boolean audibleAudioPlaying = false;
         volatile boolean pipTransitionActive = false;
@@ -191,6 +195,10 @@ public final class VeloVideoBridge {
                 if (event == null) {
                     return false;
                 }
+                View.OnTouchListener gate = state.touchGate;
+                if (gate != null) {
+                    return gate.onTouch(v, event);
+                }
                 int a = event.getActionMasked();
                 if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_UP) {
                     state.lastTouchUptimeMs = SystemClock.uptimeMillis();
@@ -284,6 +292,14 @@ public final class VeloVideoBridge {
         webView.addJavascriptInterface(new JsApi(webView, state), BRIDGE_NAME);
     }
 
+    /** (1.4.1) Touches of this page go to {@code gate} instead of the page; null = back to normal. */
+    static void setTouchGate(WebView webView, View.OnTouchListener gate) {
+        TabMediaState st = webView != null ? STATES.get(webView) : null;
+        if (st != null) {
+            st.touchGate = gate;
+        }
+    }
+
     public static void onMainFrameNavigation(WebView webView, String newUrl) {
         if (newUrl == null || newUrl.startsWith("about:")) {
             VeloMediaService.clearFor(webView); // going Home / blank: controls go away now
@@ -298,6 +314,7 @@ public final class VeloVideoBridge {
             return;
         }
         if (newUrl != null && !newUrl.startsWith("javascript:")) {
+            st.pipReady = false; // a page that only changed its address says so again within a second
             String nextOrigin = UrlClassifier.extractNormalizedOrigin(newUrl);
             String nextNormPage = VeloVideoSniffer.normalizePageKey(newUrl);
             boolean sameCleanedPage = !st.normPageKey.isEmpty() && st.normPageKey.equals(nextNormPage);
@@ -1024,11 +1041,15 @@ public final class VeloVideoBridge {
     }
 
     /**
-     * OS PiP is allowed for fullscreen video, and for an inline video that is actually playing
-     * (the page is then isolated to the video only). A page without a playing video never shrinks into PiP.
+     * OS PiP is allowed for fullscreen video, and for an inline video the user is watching (the page is then
+     * isolated to the video only). Silent decoration and adverts never shrink the page into PiP.
      */
-    public static boolean shouldAllowOsPip(boolean hasFullscreenCustomView, boolean inlineVideoPlaying) {
-        return hasFullscreenCustomView || inlineVideoPlaying;
+    public static boolean shouldAllowOsPip(boolean hasFullscreenCustomView, boolean inlineVideoWatched) {
+        return hasFullscreenCustomView || inlineVideoWatched;
+    }
+
+    private static boolean isInlineVideoWatched(TabMediaState st) {
+        return st != null && st.pipReady;
     }
 
     private static boolean isInlineVideoPlaying(TabMediaState st) {
@@ -1046,7 +1067,7 @@ public final class VeloVideoBridge {
         if (act == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || act.isInPictureInPictureMode()) {
             return false;
         }
-        if (!shouldAllowOsPip(fullscreenCustomView != null, isInlineVideoPlaying(activeWebView))) {
+        if (!shouldAllowOsPip(fullscreenCustomView != null, isInlineVideoWatched(STATES.get(activeWebView)))) {
             return false;
         }
         enterVideoOnlyPip(act, activeWebView, fullscreenCustomView, true);
@@ -1308,7 +1329,7 @@ public final class VeloVideoBridge {
             return;
         }
         TabMediaState st = webView != null ? STATES.get(webView) : null;
-        boolean allowAuto = shouldAllowOsPip(fullscreenCustomView != null, isInlineVideoPlaying(st));
+        boolean allowAuto = shouldAllowOsPip(fullscreenCustomView != null, isInlineVideoWatched(st));
         Rect rect = (!act.isInPictureInPictureMode() && allowAuto)
                 ? resolvePipHintRect(act, fullscreenCustomView, st) : null;
         applyPipParamsIfChanged(act, st, allowAuto, rect);
@@ -1396,10 +1417,22 @@ public final class VeloVideoBridge {
             return;
         }
         boolean fs = st.callback != null && st.callback.isVideoFullscreen();
-        boolean allowAuto = shouldAllowOsPip(fs, isInlineVideoPlaying(st));
+        boolean allowAuto = shouldAllowOsPip(fs, isInlineVideoWatched(st));
         Rect rect = (!act.isInPictureInPictureMode() && allowAuto)
                 ? resolvePipHintRect(act, null, fs ? null : st) : null;
         applyPipParamsIfChanged(act, st, allowAuto, rect);
+    }
+
+    /** The tab shown in the PiP window. */
+    private static java.lang.ref.WeakReference<WebView> pipTab = new java.lang.ref.WeakReference<WebView>(null);
+
+    private static void releasePipPage(WebView webView) {
+        TabMediaState st = STATES.get(webView);
+        if (st != null) {
+            st.pipTransitionActive = false;
+        }
+        webView.evaluateJavascript("if(window.__veloPipHold)window.__veloPipHold(false);"
+                + "if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(false,false);", null);
     }
 
     public static void onPipModeChanged(Activity act, WebView webView, View fullscreenCustomView, boolean inPip) {
@@ -1427,9 +1460,17 @@ public final class VeloVideoBridge {
                 if (st != null) {
                     st.pipCropScreenRect = null;
                 }
-                webView.evaluateJavascript("if(window.__veloPipHold)window.__veloPipHold(false);"
-                        + "if(window.__veloSetFsPipClean)window.__veloSetFsPipClean(false,false);", null);
+                releasePipPage(webView);
             }
+        }
+        if (inPip) {
+            pipTab = new java.lang.ref.WeakReference<WebView>(webView);
+        } else {
+            WebView before = pipTab.get();
+            if (before != null && before != webView) {
+                releasePipPage(before); // PiP ended by opening another tab: the old page still held its video playing
+            }
+            pipTab.clear();
         }
         syncBrowserPipState(act, webView, fullscreenCustomView);
     }
@@ -1768,8 +1809,35 @@ public final class VeloVideoBridge {
                     }
                     if (!TextUtils.isEmpty(pageUrl)) state.pageUrl = pageUrl;
                     if (!TextUtils.isEmpty(title)) state.title = title;
-                    if (webView.getContext() instanceof Activity) {
-                        syncLivePipParams((Activity) webView.getContext(), state);
+                    syncShownTab();
+                }
+            });
+        }
+
+        /** (1.4.1) A tab behind the one on screen has no say in PiP: its pause used to switch PiP off for both. */
+        private void syncShownTab() {
+            if (webView.getVisibility() == View.VISIBLE && webView.getContext() instanceof Activity) {
+                syncLivePipParams((Activity) webView.getContext(), state);
+            }
+        }
+
+        /** (1.4.1) Whether the page has a video worth keeping on the Home screen; repeated while it plays. */
+        @JavascriptInterface
+        public void onPipReady(final String token, final String pageUrl, final boolean ready) {
+            mainHandler().post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!JsBridgeGuard.canNotify(state.bridgeToken, token, webView.getUrl(), pageUrl)) {
+                        return;
+                    }
+                    boolean change = state.pipReady != ready;
+                    state.pipReady = ready;
+                    if (ready && !state.playing) {
+                        setPlaying(webView, state, true);
+                        change = true;
+                    }
+                    if (change) {
+                        syncShownTab();
                     }
                 }
             });
@@ -1940,9 +2008,7 @@ public final class VeloVideoBridge {
                     if (r != null) {
                         state.lastScreenRect = new Rect(r[0], r[1], r[2], r[3]);
                     }
-                    if (webView.getContext() instanceof Activity) {
-                        syncLivePipParams((Activity) webView.getContext(), state);
-                    }
+                    syncShownTab();
                 }
             });
         }

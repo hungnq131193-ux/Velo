@@ -18,8 +18,9 @@ import android.widget.Toast;
  * Shields custom rules, so it is hidden from the first frame on later visits and can be edited or removed
  * under Chặn quảng cáo › Quy tắc riêng. In incognito the rule is not stored.
  *
- * The page side only draws a highlight and a transparent tap catcher (no innerHTML); the controls are
- * native views so the page cannot interfere with them.
+ * (1.4.1) While the picker is on, taps are taken by the app and never reach the page: an advert above a tap
+ * catcher inside the page, or a script listening on the whole window, used to get the tap and open its link.
+ * Drags still scroll the page. The page side only draws the highlight (no innerHTML); the controls are native.
  */
 public final class VeloZapper {
 
@@ -133,6 +134,9 @@ public final class VeloZapper {
             // cyan targeting frame with a red outer edge and four red corner marks
             + "hl.style.cssText='position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #22D3EE;background:rgba(34,211,238,0.10);"
             + "box-shadow:0 0 0 1px rgba(232,69,60,0.55),0 0 16px rgba(34,211,238,0.55),inset 0 0 14px rgba(34,211,238,0.22);border-radius:4px;display:none;box-sizing:border-box;';"
+            // the top layer: nothing the page adds later can cover the frame
+            + "hl.style.margin='0';hl.style.padding='0';hl.style.overflow='visible';hl.style.inset='auto';try{hl.setAttribute('popover','manual');}catch(e){}"
+            + "function raise(){try{if(hl.showPopover){if(hl.matches(':popover-open'))hl.hidePopover();hl.showPopover();}}catch(e){}}"
             + "function corner(t,l){var c=document.createElement('div');c.style.cssText='position:absolute;width:12px;height:12px;border:0 solid #E8453C;'"
             + "+(t?'top:-6px;border-top-width:3px;':'bottom:-6px;border-bottom-width:3px;')"
             + "+(l?'left:-6px;border-left-width:3px;':'right:-6px;border-right-width:3px;');hl.appendChild(c);}"
@@ -144,15 +148,17 @@ public final class VeloZapper {
             + "g.style.left=r.left+'px';g.style.top=r.top+'px';g.style.width=Math.max(4,r.width)+'px';g.style.height=Math.max(4,r.height)+'px';"
             + "root.appendChild(g);void g.offsetWidth;g.style.transform='scaleX(0.02) scaleY(0.6)';g.style.opacity='0';"
             + "setTimeout(function(){if(g.parentNode)g.parentNode.removeChild(g);},260);}"
-            + "var ov=document.createElement('div');ov.id='__velo_zap_ov';"
-            + "ov.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483646;background:transparent;touch-action:pan-x pan-y pinch-zoom;';"
-            + "root.appendChild(ov);root.appendChild(hl);"
+            + "root.appendChild(hl);"
             + "function show(el){Z.el=el;if(!el||!el.isConnected){Z.el=null;hl.style.display='none';return;}var r=el.getBoundingClientRect();"
             + "hl.style.display='block';hl.style.left=r.left+'px';hl.style.top=r.top+'px';hl.style.width=Math.max(4,r.width)+'px';hl.style.height=Math.max(4,r.height)+'px';}"
-            + "function bad(el){return !el||el===document.documentElement||el===document.body||el===ov||el===hl;}"
-            + "ov.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();ov.style.pointerEvents='none';hl.style.display='none';"
-            + "var el=null;try{el=document.elementFromPoint(e.clientX,e.clientY);}catch(er){}ov.style.pointerEvents='auto';"
-            + "if(!bad(el)){Z.stack=[];show(el);}else show(Z.el);},true);"
+            + "function bad(el){return !el||el===document.documentElement||el===document.body||el===hl||hl.contains(el);}"
+            + "function same(a,b){a=a.getBoundingClientRect();b=b.getBoundingClientRect();"
+            + "return Math.abs(a.left-b.left)<3&&Math.abs(a.top-b.top)<3&&Math.abs(a.width-b.width)<3&&Math.abs(a.height-b.height)<3;}"
+            // px, py: where the finger was, in pixels of the WebView. Boxes that only wrap the pick go with it.
+            + "Z.pick=function(px,py){var vv=window.visualViewport,d=(window.devicePixelRatio||1)*(vv?vv.scale:1),el=null;"
+            + "try{el=document.elementFromPoint(px/d+(vv?vv.offsetLeft:0),py/d+(vv?vv.offsetTop:0));}catch(e){}"
+            + "if(bad(el))return 0;Z.stack=[];while(!bad(el.parentElement)&&same(el,el.parentElement)){Z.stack.push(el);el=el.parentElement;}"
+            + "raise();show(el);return 1;};"
             + "function onScroll(){if(Z.el)show(Z.el);}window.addEventListener('scroll',onScroll,{passive:true});window.addEventListener('resize',onScroll,{passive:true});"
             + "function esc(s){try{if(window.CSS&&CSS.escape)return CSS.escape(s);}catch(e){}return s.replace(/([^a-zA-Z0-9_-])/g,'\\\\$1');}"
             + "function goodId(id){return !!id&&id.length<=40&&/^[A-Za-z][\\w-]*$/.test(id)&&!/\\d{4,}/.test(id);}"
@@ -182,13 +188,55 @@ public final class VeloZapper {
             + "el.style.setProperty('opacity','0','important');}catch(e){}setTimeout(gone,180);}else{gone();}"
             + "Z.stack=[];show(null);return s||'-';};"
             + "Z.exit=function(){try{window.removeEventListener('scroll',onScroll);window.removeEventListener('resize',onScroll);}catch(e){}"
-            + "if(ov.parentNode)ov.parentNode.removeChild(ov);if(hl.parentNode)hl.parentNode.removeChild(hl);window.__veloZap=null;};"
+            + "if(hl.parentNode)hl.parentNode.removeChild(hl);window.__veloZap=null;};"
             + "window.__veloZap=Z;return 'on';})();";
 
     // ---------------------------------------------------------------- native controls
 
+    /** Taps pick, drags and pinches go on to the page. The page never sees a tap, so no link can open. */
+    private final class Picker implements View.OnTouchListener {
+        private final int slop = android.view.ViewConfiguration.get(act).getScaledTouchSlop();
+        private android.view.MotionEvent down;
+
+        @Override
+        public boolean onTouch(View v, android.view.MotionEvent e) {
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) {
+                drop();
+                down = android.view.MotionEvent.obtain(e);
+                return true;
+            }
+            if (down != null) {
+                if (a == android.view.MotionEvent.ACTION_UP) {
+                    js("window.__veloZap&&window.__veloZap.pick(" + e.getX() + "," + e.getY() + ")", null);
+                    drop();
+                    return true;
+                }
+                if (a == android.view.MotionEvent.ACTION_CANCEL) {
+                    drop();
+                    return true;
+                }
+                if (e.getPointerCount() < 2 && Math.hypot(e.getX() - down.getX(), e.getY() - down.getY()) <= slop) {
+                    return true;
+                }
+                webView.onTouchEvent(down);
+                drop();
+            }
+            webView.onTouchEvent(e);
+            return true;
+        }
+
+        private void drop() {
+            if (down != null) {
+                down.recycle();
+                down = null;
+            }
+        }
+    }
+
     private void begin() {
         active = true;
+        VeloVideoBridge.setTouchGate(webView, new Picker());
         String fx = VeloActionLight.enabled(act) ? "window.__veloZapFx=1;" : "window.__veloZapFx=0;";
         webView.evaluateJavascript(fx + PICKER_JS, new ValueCallback<String>() {
             @Override
@@ -238,12 +286,13 @@ public final class VeloZapper {
             }
         }));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        int bottom = VeloTheme.dp(act, 24);
-        if (android.os.Build.VERSION.SDK_INT >= 23 && host.getRootWindowInsets() != null) {
-            bottom += host.getRootWindowInsets().getSystemWindowInsetBottom();
-        }
-        lp.bottomMargin = bottom + VeloTheme.dp(act, 56);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        // 1.4.1: at the top of the page: at the bottom it lay over sticky adverts and "Đã ẩn … Hoàn tác"
+        int[] page = new int[2];
+        int[] box = new int[2];
+        webView.getLocationInWindow(page);
+        host.getLocationInWindow(box);
+        lp.topMargin = Math.max(0, page[1] - box[1]) + VeloTheme.dp(act, 12);
         host.addView(bar, lp);
         VeloMotion.show(bar, VeloMotion.SMALL_MS, 0.94f, 0f, null);
     }
@@ -381,6 +430,7 @@ public final class VeloZapper {
             return;
         }
         active = false;
+        VeloVideoBridge.setTouchGate(webView, null);
         js("window.__veloZap&&window.__veloZap.exit()", null);
         if (bar != null && bar.getParent() == host) {
             host.removeView(bar);

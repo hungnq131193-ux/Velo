@@ -84,6 +84,10 @@ final class BrowserPageClient extends WebViewClient {
         if (tab.popupPending && request.isForMainFrame() && ui.jumps.resolvePendingPopup(tab, target)) {
             return true;
         }
+        if (request.isForMainFrame() && !request.isRedirect()
+                && ui.zapper != null && ui.zapper.webView() == view) {
+            return true; // 1.4.1: picking an element to hide: an advert script may not take the page away
+        }
         if (target.startsWith("velo://")) {
             ui.openUrlInCurrentTab(target);
             return true;
