@@ -372,7 +372,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                         if (isFinishing()) {
                             return;
                         }
-                        new android.app.AlertDialog.Builder(VeloBrowserActivity.this)
+                        new android.app.AlertDialog.Builder(VeloBrowserActivity.this, VeloTheme.dialogTheme(VeloBrowserActivity.this))
                                 .setTitle("Velo vừa gặp sự cố")
                                 .setMessage("Lần dùng trước Velo bị dừng đột ngột. Gửi báo cáo lỗi (chỉ gồm thông tin "
                                         + "kỹ thuật, không có lịch sử duyệt web) để lỗi được sửa nhanh hơn?")
@@ -672,6 +672,10 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             int fromIdx = tabs.indexOf(leaving);
             slipDir = VeloMotionSpec.slipDirection(fromIdx < 0 ? target - 1 : fromIdx, target);
             tabMotion.slipOut(leaving, slipDir);
+        } else if (next.webView == null && !next.isNtp()) {
+            tabMotion.coverViewportWith(next); // its page was released, it has to load again
+        } else {
+            tabMotion.dropCover();
         }
         activeTabIndex = target;
         BrowserTab cur = tabs.get(activeTabIndex);
@@ -1799,8 +1803,12 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
                 cur.webView.loadUrl("about:blank");
                 cur.webView.onPause();
                 cur.webView.setVisibility(View.GONE);
+                cur.bare = true; // the empty page behind the home page: not white when the next one opens
+                cur.webView.setBackgroundColor(VeloTheme.bg(this, isIncognitoMode()));
             }
-            ntpView.rebuild();
+            tabMotion.dropCover();
+            ntpView.refreshIfStale();
+            ntpView.scrollTo(0, 0);
             showBars(false);
             ntpView.setVisibility(View.VISIBLE);
             persistNormalTabs();
@@ -1828,6 +1836,7 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
             cur.url = url;
         }
         ntpView.setVisibility(View.GONE);
+        tabMotion.dropCover();
         WebView wv = webViews.ensureWebView(cur);
         if (wv.getParent() == null) {
             viewportContainer.addView(wv, new FrameLayout.LayoutParams(
@@ -2341,9 +2350,13 @@ public class VeloBrowserActivity extends Activity implements VeloVideoBridge.Vid
         lastUiNightMode = newConfig.uiMode & Configuration.UI_MODE_NIGHT_MASK;
         // "Theo hệ thống" theme: follow the system dark-mode switch without restarting the activity.
         if (oldNight != lastUiNightMode && activeCustomVideoView == null && !pip.isInPipCompat()) {
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(VeloTheme.bg(this, isIncognitoMode())));
             barColors.applyThemeColorsToBars();
             for (BrowserTab t : tabs) {
                 if (t.webView != null) {
+                    if (t.bare) {
+                        t.webView.setBackgroundColor(VeloTheme.bg(this, isIncognitoMode()));
+                    }
                     pageScripts.applyWebDarkSettings(t.webView, t.url);
                     if (!t.isNtp()) {
                         pageScripts.applyWebDarkCss(t.webView, t.url);

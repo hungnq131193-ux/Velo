@@ -54,6 +54,8 @@ final class BrowserWebViews {
             }
         };
         tab.webView = wv;
+        tab.bare = true;
+        wv.setBackgroundColor(VeloTheme.bg(ui, inc)); // 1.4.2: no white flash before the first page in dark mode
         if (!ui.activityStopped) {
             ui.tabSleep.resumeWebViewTimersIfFrozen();
         }
@@ -247,18 +249,18 @@ final class BrowserWebViews {
         box.setOrientation(LinearLayout.VERTICAL);
         int pad = ui.dp(20);
         box.setPadding(pad, ui.dp(8), pad, 0);
-        final EditText user = new EditText(ui);
+        final EditText user = VeloTheme.dialogField(ui);
         user.setHint("Tên đăng nhập");
         user.setSingleLine(true);
         user.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        final EditText pass = new EditText(ui);
+        final EditText pass = VeloTheme.dialogField(ui);
         pass.setHint("Mật khẩu");
         pass.setSingleLine(true);
         pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(user, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(pass, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final boolean[] answered = {false};
-        AlertDialog dlg = new AlertDialog.Builder(ui)
+        AlertDialog dlg = new AlertDialog.Builder(ui, VeloTheme.dialogTheme(ui))
                 .setTitle("Đăng nhập")
                 .setMessage(httpAuthMessage(host, realm, cleartext))
                 .setView(box)

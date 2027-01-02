@@ -586,7 +586,7 @@ public class VeloGoogleSyncActivity extends Activity {
         VeloGoogleSyncManager.setSignInMode(this, VeloGoogleSyncManager.SIGNIN_MODE_CHROMIUM);
         closeEmbeddedSignIn();
         refusalHandled = false;
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Google chưa cho đăng nhập")
                 .setMessage("Google đã chặn đăng nhập trong trình duyệt này ở cả hai chế độ.\n\n"
                         + "Sao lưu & khôi phục lịch sử duyệt web, tìm kiếm và dấu trang KHÔNG cần đăng nhập: "
@@ -656,7 +656,7 @@ public class VeloGoogleSyncActivity extends Activity {
     }
 
     private void offerDriveSyncSetup() {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Bật đồng bộ qua Google Drive?")
                 .setMessage("Velo lưu lịch sử, dấu trang và lối tắt vào một tệp trong Google Drive của bạn để "
                         + "mang sang máy khác.\n\n• Máy đầu tiên: chọn \"Tạo tệp mới\".\n"
@@ -832,7 +832,7 @@ public class VeloGoogleSyncActivity extends Activity {
     }
 
     private void confirmSignOut() {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Đăng xuất tài khoản Google?")
                 .setMessage("Phiên đăng nhập Google hiện tại sẽ được đăng xuất hoàn toàn khỏi trình duyệt. Lịch sử và dấu trang đã lưu trên máy vẫn được giữ nguyên.")
                 .setPositiveButton("Đăng xuất", new DialogInterface.OnClickListener() {

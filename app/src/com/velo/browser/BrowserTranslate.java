@@ -214,7 +214,7 @@ final class BrowserTranslate {
                 checked = i;
             }
         }
-        new AlertDialog.Builder(ui)
+        new AlertDialog.Builder(ui, VeloTheme.dialogTheme(ui))
                 .setTitle("Dịch trang sang")
                 .setSingleChoiceItems(VeloTranslator.TARGET_LABELS, checked, new DialogInterface.OnClickListener() {
                     @Override

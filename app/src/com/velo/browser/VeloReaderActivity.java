@@ -535,7 +535,7 @@ public class VeloReaderActivity extends Activity {
 
     private void chooseVoice() {
         final int cur = VeloConfig.getSpeechVoice(this);
-        new android.app.AlertDialog.Builder(this)
+        new android.app.AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Giọng đọc")
                 .setSingleChoiceItems(VeloConfig.SPEECH_VOICE_LABELS, cur,
                         new android.content.DialogInterface.OnClickListener() {

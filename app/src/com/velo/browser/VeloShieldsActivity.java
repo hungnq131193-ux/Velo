@@ -345,7 +345,7 @@ public class VeloShieldsActivity extends Activity {
     private void showModeSelectorDialog() {
         String[] items = {"Nghiêm ngặt (chặn tối đa)", "Tiêu chuẩn (chặn bên thứ ba)"};
         int cur = VeloConfig.isShieldsAggressive(this) ? 0 : 1;
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Chế độ lọc quảng cáo")
                 .setSingleChoiceItems(items, cur, new DialogInterface.OnClickListener() {
                     @Override
@@ -380,7 +380,7 @@ public class VeloShieldsActivity extends Activity {
     }
 
     private void showCustomRulesDialog() {
-        final EditText input = new EditText(this);
+        final EditText input = VeloTheme.dialogField(this);
         input.setHint("||ads.example.com^\nexample.com##.ad-box");
         input.setMinLines(6);
         input.setGravity(Gravity.TOP | Gravity.START);
@@ -389,7 +389,7 @@ public class VeloShieldsActivity extends Activity {
         int p = dp(14);
         input.setPadding(p, p, p, p);
 
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Quy tắc lọc tùy chỉnh")
                 .setView(input)
                 .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
@@ -411,7 +411,7 @@ public class VeloShieldsActivity extends Activity {
             return;
         }
         final String[] arr = set.toArray(new String[0]);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Chạm để bật lại chặn quảng cáo")
                 .setItems(arr, new DialogInterface.OnClickListener() {
                     @Override

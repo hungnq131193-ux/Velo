@@ -37,14 +37,14 @@ public class VeloVoiceSearchActivity extends Activity {
     }
 
     private void showFallbackDialog() {
-        final EditText input = new EditText(this);
+        final EditText input = VeloTheme.dialogField(this);
         input.setHint("Nhập từ khóa hoặc địa chỉ web");
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         int p = VeloTheme.dp(this, 16);
         input.setPadding(p, p, p, p);
 
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Tìm kiếm nhanh")
                 .setView(input)
                 .setPositiveButton("Tìm", new DialogInterface.OnClickListener() {

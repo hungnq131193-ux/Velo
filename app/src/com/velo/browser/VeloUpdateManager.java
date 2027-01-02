@@ -929,7 +929,7 @@ public final class VeloUpdateManager {
         blp.topMargin = VeloTheme.dp(act, 14);
         box.addView(bar, blp);
 
-        final AlertDialog progressDlg = new AlertDialog.Builder(act)
+        final AlertDialog progressDlg = new AlertDialog.Builder(act, VeloTheme.dialogTheme(act))
                 .setTitle("Đang tải bản cập nhật OTA")
                 .setView(box)
                 .setCancelable(false)
@@ -1078,7 +1078,7 @@ public final class VeloUpdateManager {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && !act.getPackageManager().canRequestPackageInstalls()) {
             pendingInstallApk = apkFile;
-            new AlertDialog.Builder(act)
+            new AlertDialog.Builder(act, VeloTheme.dialogTheme(act))
                     .setTitle("Cấp quyền cài đặt cập nhật")
                     .setMessage("Android yêu cầu cho phép Velo cài đặt gói cập nhật từ nguồn này một lần duy nhất. Bật công tắc rồi quay lại để cài đặt tự động.")
                     .setPositiveButton("Mở cài đặt quyền", new DialogInterface.OnClickListener() {

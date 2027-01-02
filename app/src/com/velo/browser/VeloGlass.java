@@ -103,8 +103,7 @@ final class VeloGlass {
         if (a == null) {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inScaled = false;
-            int id = res.getIdentifier(mode == DARK ? "velo_glass_dark" : mode == LIGHT ? "velo_glass_light"
-                    : "velo_glass_incognito", "drawable", "com.velo.browser");
+            int id = res.getIdentifier("velo_glass_" + (mode == DARK ? "dark" : mode == LIGHT ? "light" : "incognito"), "drawable", "com.velo.browser");
             a = new Art();
             try {
                 a.sharp = id != 0 ? BitmapFactory.decodeResource(res, id, o) : null;
@@ -214,35 +213,28 @@ final class VeloGlass {
             + "  float d = edge(p);"
             + "  float cover = clamp(0.5 - d, 0.0, 1.0);"
             + "  if (cover <= 0.0) return half4(0.0);"
-            + "  float t = clamp(1.0 + d / uEdge, 0.0, 1.0);"
-            // the body of the pane is a weak magnifier, so lines behind it break at the edge
-            + "  float2 q = p - (p - (uBox.xy + uBox.zw) * 0.5) * 0.10 + uAt;"
-            // toolbar only: a smaller picture, so that folds pass through every button
-            + "  q = wavy(q * uZoom);"
-            + "  float3 c;"
-            + "  float shine = 0.0;"
-            + "  float dim = 0.0;"
-            + "  if (t > 0.0) {"
-            + "    float2 n = float2(edge(p + float2(1.0, 0.0)) - d, edge(p + float2(0.0, 1.0)) - d);"
-            + "    n /= max(length(n), 0.001);"
-            // a lens turns the picture round near its rim, a little differently for each colour
-            + "    float k = (1.0 - sqrt(max(1.0 - t * t, 0.0))) * uBend;"
-            + "    c = float3(art.eval(q - n * k * 1.14).r, art.eval(q - n * k).g, art.eval(q - n * k * 0.86).b);"
-            + "    c = mix(c, float3(soft.eval(q - n * k).rgb), uHaze * (1.0 - smoothstep(0.0, 0.45, t)));"
-            + "    float facing = dot(n, float2(-0.6, -0.8));"
-            + "    float line = (d + 0.7 * uDp) / (0.55 * uDp);"
-            + "    line = exp(-line * line);"
-            + "    shine = line * mix(0.25, 1.0, facing * facing) + 0.20 * t * t * t * t * abs(facing);"
-            // the side away from the light, so that clear glass still has an edge on a pale picture
-            + "    dim = uShade * (t * t * t * t * (0.55 - 0.45 * facing));"
-            + "  } else {"
-            + "    c = mix(float3(art.eval(q).rgb), float3(soft.eval(q).rgb), uHaze);"
-            + "  }"
+            + "  float2 n = float2(edge(p + float2(1.0, 0.0)) - edge(p - float2(1.0, 0.0)),"
+            + "    edge(p + float2(0.0, 1.0)) - edge(p - float2(0.0, 1.0)));"
+            + "  n /= max(length(n), 0.001);"
+            + "  float k = pow(smoothstep(-uEdge, 0.0, d), 1.55);"
+            + "  float2 split = n * k * 1.5 * uDp;"
+            + "  float2 q = p + uAt - n * k * uBend;"
+            + "  float2 m = wavy(q * uZoom);"
+            + "  float3 c = float3(art.eval(wavy((q + split) * uZoom)).r, art.eval(m).g, art.eval(wavy((q - split) * uZoom)).b);"
+            + "  c = mix(c, float3(soft.eval(m).rgb), uHaze * (1.0 - k));"
             + "  c = toned(c);"
-            + "  c = mix(c, uTint.rgb, uTint.a * (1.0 - 0.70 * t * t));"
-            + "  c *= 1.0 - dim;"
-            + "  c = mix(c, float3(1.0), clamp(shine * uRim, 0.0, 1.0));"
-            + "  return half4(half3(c * cover), half(cover));"
+            + "  c = mix(float3((c.r + c.g + c.b) / 3.0), c, 1.22);"
+            + "  c = mix(c, uTint.rgb, uTint.a * (1.0 - 0.55 * k));"
+            // light from the upper left: bright rim there, a bounce opposite, and a shaded foot that gives the edge
+            + "  float facing = dot(n, float2(-0.552, -0.834));"
+            + "  float lit = max(facing, 0.0);"
+            + "  float away = max(-facing, 0.0);"
+            + "  float rim = smoothstep(-0.30 * uEdge, 0.0, d);"
+            + "  float line = (d + 0.7 * uDp) / (0.55 * uDp);"
+            + "  line = exp(-line * line);"
+            + "  c *= 1.0 - (0.06 + uShade) * rim * (0.35 + 0.65 * away);"
+            + "  c += uRim * (0.17 * rim * (0.08 + 0.92 * lit) + line * (0.16 + 0.62 * lit * lit + 0.34 * away * away));"
+            + "  return half4(half3(clamp(c, 0.0, 1.0) * cover), half(cover));"
             + "}";
 
     private static Object newShader(String src) {
@@ -784,7 +776,7 @@ final class VeloGlass {
         private float strokePx;
         /** Glass floating over a web page: no room below, its picture flows by itself. */
         private Drift own;
-        private float haze = 0.75f;
+        private float haze = 0.45f;
         private float discDp;
         private int alpha = 255;
 
@@ -817,7 +809,7 @@ final class VeloGlass {
 
         /** A small control without text: all lens, nothing out of focus. */
         Pane clear() {
-            haze = 0.12f;
+            haze = 0f;
             return this;
         }
 
@@ -985,8 +977,8 @@ final class VeloGlass {
             s.setFloatUniform("uBox", box.left, box.top, box.right, box.bottom);
             s.setFloatUniform("uCorner", corner);
             s.setFloatUniform("uDp", dp);
-            s.setFloatUniform("uBend", Math.min(46f * dp, small * 0.9f));
-            s.setFloatUniform("uEdge", Math.min(24f * dp, small * 0.5f));
+            s.setFloatUniform("uBend", Math.min(20f * dp, small * 0.24f));
+            s.setFloatUniform("uEdge", Math.min(24f * dp, small * 0.36f));
             s.setFloatUniform("uRim", m == LIGHT ? 1f : 0.78f);
             s.setFloatUniform("uShade", m == LIGHT ? 0.16f : 0f);
             s.setFloatUniform("uHaze", haze);
@@ -999,8 +991,8 @@ final class VeloGlass {
         /** Before Android 13, or into a plain bitmap, there are no such shaders: the picture enlarged and out of focus. */
         private void drawStill(Canvas canvas, Art a, int m, float corner) {
             if (a != null) {
-                Bitmap b = haze > 0.5f ? a.soft : a.sharp;
-                float k = (haze > 0.5f ? a.softScale : a.scale) * 1.25f;
+                Bitmap b = haze > 0.3f ? a.soft : a.sharp;
+                float k = (haze > 0.3f ? a.softScale : a.scale) * 1.25f;
                 if (stillOf != b) { // first use, or the bar went from the dark picture to the pale one
                     stillOf = b;
                     still = new BitmapShader(b, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR);

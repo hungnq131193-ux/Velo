@@ -12,6 +12,10 @@ final class BrowserTab {
     boolean desktopMode;
     boolean loading;
     volatile String pendingHttpUpgradeHost;
+    /** 1.4.2: host of the document being opened in this tab (not of what the page loads by itself). */
+    volatile String mainHost;
+    /** 1.4.2: the WebView has drawn nothing of its own yet: it shows Velo's background, not Android's white. */
+    boolean bare;
     /** 1.2.1: requests / popups / jumps blocked for the page now shown in this tab (reset on each load). */
     final java.util.concurrent.atomic.AtomicInteger blockedThisPage = new java.util.concurrent.atomic.AtomicInteger();
     /** 1.2.1 app links: time and page host of the last tapped main-frame link (redirect chain). */

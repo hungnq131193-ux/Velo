@@ -467,7 +467,7 @@ public final class VeloVideoBridge {
         for (int i = 0; i < labels.length; i++) {
             labels[i] = VeloMediaProbe.label(found.get(i));
         }
-        new android.app.AlertDialog.Builder(act)
+        new android.app.AlertDialog.Builder(act, VeloTheme.dialogTheme(act))
                 .setTitle("Chọn video để tải")
                 .setItems(labels, new android.content.DialogInterface.OnClickListener() {
                     @Override

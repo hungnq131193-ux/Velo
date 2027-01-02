@@ -2,7 +2,7 @@
 
 **Trình duyệt Android siêu nhẹ, mượt 60/120fps, tích hợp Trợ lý ảo cá nhân Velo AI & Phòng chỉnh âm XEQ Equalizer — không theo dõi, không thư viện ngoài.**
 
-[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.4.1-2F5BEA)](../../releases/latest)
+[![Version](https://img.shields.io/badge/phi%C3%AAn_b%E1%BA%A3n-1.4.2-2F5BEA)](../../releases/latest)
 [![Android](https://img.shields.io/badge/Android-7.0%2B_(API_24--35)-0FAFA4)](#cài-đặt-và-cập-nhật)
 [![Size](https://img.shields.io/badge/APK-~3.68_MB_Pure_Java-7B4DF5)](#kiến-trúc-mã-nguồn)
 [![License: GPL v3](https://img.shields.io/badge/Gi%E1%BA%A5y_ph%C3%A9p-GPL--3.0-F59E0B)](LICENSE)
@@ -11,11 +11,11 @@ Toàn bộ ứng dụng chỉ gói gọn khoảng **3,71 MB** (đã bao gồm c�
 
 | Thông số | Chi tiết |
 |---|---|
-| **Phiên bản hiện tại** | `1.4.1` (`versionCode = 10401`) |
+| **Phiên bản hiện tại** | `1.4.2` (`versionCode = 10402`) |
 | **Định danh gói** | `com.velo.browser` |
 | **Hệ điều hành hỗ trợ** | Android 7.0 trở lên (`minSdk 24`, `targetSdk 35` — sẵn sàng cho Android 15/16 tràn viền) |
 | **Dung lượng APK** | ~3,71 MB (169 module Java thuần + 5 giao diện cầu nối WebView tối ưu R8 + ~104.400 quy tắc lọc & chỉ mục nhị phân dựng sẵn) |
-| **Kiểm định chất lượng** | 66 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
+| **Kiểm định chất lượng** | 67 bộ kiểm thử tự động TDD trên JVM + 8 cổng kiểm định bảo mật & đóng gói |
 | **Ngôn ngữ giao diện** | Tiếng Việt |
 | **Giấy phép mã nguồn** | [GNU General Public License v3.0 (GPL-3.0)](LICENSE) • [Thông báo bên thứ ba](THIRD_PARTY_NOTICES.md) |
 
@@ -25,7 +25,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Mục lục
 
-1. [Điểm mới nổi bật trên bản v1.4.1](#điểm-mới-nổi-bật-trên-bản-v141)
+1. [Điểm mới nổi bật trên bản v1.4.2](#điểm-mới-nổi-bật-trên-bản-v142)
 2. [Tính năng chi tiết](#tính-năng-chi-tiết)
    - [Trợ lý Velo AI, Hỏi về trang & Đọc to Karaoke](#1-trợ-lý-velo-ai-hỏi-về-trang--đọc-to-karaoke)
    - [Giao diện, Cử chỉ & Hiệu ứng động](#2-giao-diện-cử-chỉ--hiệu-ứng-động)
@@ -42,8 +42,13 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ---
 
-## Điểm mới nổi bật trên bản v1.4.1
+## Điểm mới nổi bật trên bản v1.4.2
 
+- **Liquid làm mới hoàn toàn:** kính trong như giọt nước, viền cong khúc xạ và bắt sáng, trên nền dải kính 3D xanh da trời; một nền sáng duy nhất cho cả chủ đề Sáng và Tối.
+- **Xóa trong mục Tải xuống là xóa luôn tệp trong máy**, có hỏi lại trước khi xóa.
+- **Sửa lối tắt ngay trên trang chính:** nút *Sửa* mở chế độ đổi tên, đổi địa chỉ hoặc xóa từng ô; mọi lối tắt đã thêm đều hiện ra.
+- **Chuyển trang không nháy trắng** khi mở Velo, đổi tab, mở lại tab đã ngủ hay dùng chủ đề tối.
+- **Lỗi chứng chỉ của máy chủ phụ không còn chặn cả trang:** Velo chỉ hỏi khi chính trang đang mở có chứng chỉ lỗi.
 - **Cửa sổ nổi chỉ bật cho video bạn đang xem:** vuốt về màn hình chính không còn thu nhỏ nhầm video nền, quảng cáo không tiếng hay video đã bị trang gỡ; hình lấp đầy cửa sổ và đúng cả khi mở nhiều tab video.
 - **Ẩn phần tử chọn được quảng cáo:** chạm vào quảng cáo là chọn chứ không mở link, kể cả quảng cáo trong khung nhúng, dính đáy hay có lớp phủ trong suốt.
 - **Tệp tải về giữ đúng tên và đuôi:** `.apkm`, `.xapk`, `.apks` không còn thành `.zip`, `.apk` không còn thành `.bin`, tên có nhiều dấu chấm không bị cắt cụt; áp dụng cho cả tệp thường, video, âm thanh và tệp do trang tự tạo.
@@ -51,7 +56,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 - **Bắt link video chính xác hơn:** Reels và video Facebook, Instagram lấy đúng video đang xem; trang có nhiều luồng thì danh sách ghi rõ dung lượng, thời lượng, độ phân giải; tải được thêm luồng DASH (.mpd).
 - **Báo bản mới trên thanh thông báo**, kể cả khi Velo đang đóng: kiểm tra khoảng 12 giờ một lần, mỗi phiên bản báo đúng một lần.
 - **Ẩn hẳn thanh công cụ khi xem trang** (Cài đặt → Thanh địa chỉ & cử chỉ): trang chiếm trọn màn hình; tay nắm nhỏ ở mép gọi thanh lại bằng một chạm, chạm vào trang hoặc cuộn là cất đi, kéo lên xuống để đổi chỗ.
-- **Hai kiểu giao diện, *Mặc định* và *Liquid*** (Cài đặt → Giao diện): Liquid phủ kính lỏng lên toàn bộ Velo với nền dải lụa một tông dịu mắt, có sóng trôi nhẹ, ở cả sáng, tối và ẩn danh; ô địa chỉ, từng nút, công tắc và từng lựa chọn là một miếng kính riêng, bẻ cong nền ở viền và trôi theo khi cuộn (Android 13 trở lên; máy cũ hơn dùng kính mờ).
+- **Hai kiểu giao diện, *Mặc định* và *Liquid*** (Cài đặt → Giao diện): Liquid phủ kính lỏng lên toàn bộ Velo; ô địa chỉ, từng nút, công tắc và từng lựa chọn là một miếng kính riêng, bẻ cong nền ở viền và trôi theo khi cuộn (Android 13 trở lên; máy cũ hơn dùng kính mờ).
 - **Thanh công cụ ở dưới không che nội dung:** ô nhập tin nhắn, thanh menu, nút mua hàng ghim ở đáy trang, trang ngắn và đoạn cuối trang dài đều nằm trọn phía trên thanh công cụ.
 - **Vuốt xem trang đỡ giật trên máy yếu:** số trang giữ sẵn theo RAM thật của máy, Velo tự nhường bộ nhớ khi máy sắp hết RAM (cả trên Android 14 trở lên), khung trang không đổi kích thước giữa lúc cuộn, "Làm tối trang web" dùng cách làm tối của WebView trên Android 10–12 và trang nhiều khung nhúng không bị quét lại toàn bộ.
 - **Tải xuống báo đúng đến cuối:** phần trăm chạy theo dữ liệu thật, bước ghép và lưu tệp có tên riêng, thông báo "Đã tải xong" không còn bị Android bỏ qua; video dài không bị cắt cụt, trang Tải xuống của tab ẩn danh hiện đúng danh sách.
@@ -124,7 +129,7 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 
 ## Cài đặt và cập nhật
 
-1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.4.1-vi.apk`.
+1. Truy cập trang **[Releases](../../releases/latest)** và tải tệp `Velo-1.4.2-vi.apk`.
 2. Mở tệp APK trên điện thoại Android (7.0 trở lên) và cấp quyền cài đặt nếu hệ thống hỏi lần đầu.
 3. Các bản cập nhật mới cài đè trực tiếp lên bản cũ (hoặc cập nhật ngay trong mục *Cài đặt › Kiểm tra cập nhật* có đối chiếu `SHA-256`) mà không mất dấu trang, lịch sử, mật khẩu hay khóa kết nối Gemini.
 
@@ -141,14 +146,14 @@ Tải bản cài đặt chính thức mới nhất tại mục **[Releases](../.
 ### Lệnh biên dịch & kiểm định
 
 ```bash
-# 1. Chạy toàn bộ 66 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
+# 1. Chạy toàn bộ 67 bộ kiểm thử TDD trên JVM, dựng chỉ mục shields_index.bin, tối ưu R8, đóng gói và ký APK
 python3 -B build_velo_apk.py
 
 # 2. Chạy 8 cổng kiểm định chữ ký, bảo mật Manifest, biểu tượng, mã nguồn và dung lượng
 python3 -B verify_velo_apk.py
 ```
 
-Tệp đầu ra nằm tại `out/Velo-1.4.1-vi.apk`.
+Tệp đầu ra nằm tại `out/Velo-1.4.2-vi.apk`.
 
 - **Ký khóa phát hành chính thức:** thiết lập 4 biến môi trường `VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD` trước khi chạy `build_velo_apk.py`.
 - **Biên dịch thử nghiệm cục bộ:** nếu không đặt biến môi trường khóa ký, trình build tự sinh khóa tạm thời để ký thử nghiệm (không dùng để cài đè lên bản phát hành chính thức).
@@ -169,7 +174,7 @@ Tệp đầu ra nằm tại `out/Velo-1.4.1-vi.apk`.
 
 Quy trình GitHub Actions tại [`.github/workflows/android.yml`](.github/workflows/android.yml) tự động kích hoạt khi đẩy mã lên nhánh `main`, tạo thẻ `v*` hoặc mở Pull Request:
 - Cài đặt Temurin JDK 17 và Android SDK Platform 35;
-- Chạy trọn bộ `build_velo_apk.py` (66 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
+- Chạy trọn bộ `build_velo_apk.py` (67 bộ kiểm thử tự động TDD, dựng `shields_index.bin`, tối ưu R8) và `verify_velo_apk.py` (8 cổng kiểm định);
 - Tự động tạo hoặc cập nhật **GitHub Release `v<VERSION>`** đính kèm tệp `Velo-<VERSION>-vi.apk` ký khóa phát hành cùng nội dung ghi chú từ [CHANGELOG.md](CHANGELOG.md) khi kho lưu trữ đã khai báo đủ 4 GitHub Actions Secrets (`VELO_KEYSTORE_BASE64`, `VELO_KEYSTORE_PASSWORD`, `VELO_KEY_ALIAS`, `VELO_KEY_PASSWORD`).
 
 ---
@@ -182,7 +187,7 @@ Velo/
 │   ├── AndroidManifest.xml              # Khai báo thành phần, tiến trình :incognito & dịch vụ trợ lý gốc
 │   ├── src/com/velo/browser/            # 178 lớp Java thuần (mỗi tính năng tách thành module độc lập)
 │   ├── src/org/chromium/...             # 5 giao diện cầu nối WebView tối giản (Client Hints, DocStart JS, Proxy)
-│   ├── test/com/velo/browser/           # 66 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
+│   ├── test/com/velo/browser/           # 67 bộ kiểm thử TDD chạy trực tiếp trên JVM (java -ea)
 │   ├── res/                             # Tài nguyên giao diện, chủ đề sáng/tối, cấu hình VoiceInteraction
 │   └── assets/                          # Bộ lọc quảng cáo, biểu tượng thương hiệu, bộ giải ytsolver
 ├── docs/ARCHITECTURE.md                 # Tài liệu kiến trúc chi tiết & nguyên tắc thiết kế module

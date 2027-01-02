@@ -155,7 +155,7 @@ final class VeloQuality {
     }
 
     static void ask(Activity act, String[] labels, DialogInterface.OnClickListener chosen) {
-        new AlertDialog.Builder(act)
+        new AlertDialog.Builder(act, VeloTheme.dialogTheme(act))
                 .setTitle("Chọn độ phân giải")
                 .setItems(labels, chosen)
                 .setNegativeButton("Hủy", null)

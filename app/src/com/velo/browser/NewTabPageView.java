@@ -141,6 +141,11 @@ public final class NewTabPageView extends ScrollView {
 
     /** Rebuilds only when something shown on the page changed; otherwise just refreshes the counter. */
     public void refreshIfStale() {
+        if (editing) {
+            editing = false; // the page is opened again: its tiles open pages
+            rebuild();
+            return;
+        }
         if (builtSignature == null || !builtSignature.equals(signature())) {
             rebuild();
             return;
@@ -169,7 +174,6 @@ public final class NewTabPageView extends ScrollView {
         tiltNear = null;
         tiltFar = null;
         wordmarkDrawable = null;
-        tileViews.clear();
         if (incognito && photon) {
             // Stealth violet aura: still the incognito background colour, only a quiet light on top.
             backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true).on(ctx);
@@ -188,7 +192,7 @@ public final class NewTabPageView extends ScrollView {
             backdrop = new VeloWarpBackdrop(getResources().getDisplayMetrics().density, dark).on(ctx);
             VeloGlass.room(this, incognito).from(0f, VeloConfig.isBottomToolbar(ctx) ? 36f : 92f).over(backdrop).restWhile(covered);
             if (android.os.Build.VERSION.SDK_INT >= 23) {
-                setForeground(backdrop.meteorLayer());
+                setForeground(null);
             }
         }
         container.removeAllViews();
@@ -335,12 +339,12 @@ public final class NewTabPageView extends ScrollView {
             container.addView(cw, cwlp);
         }
 
-        // Shortcuts card: 4x2 squircle tiles
+        // Shortcuts card: squircle tiles, as many rows as there are shortcuts
         List<BrowserStorage.ShortcutItem> items = storage != null
                 ? storage.loadShortcuts() : new ArrayList<BrowserStorage.ShortcutItem>();
         LinearLayout gridWrap = new LinearLayout(ctx);
         gridWrap.setOrientation(LinearLayout.VERTICAL);
-        gridWrap.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 14));
+        gridWrap.setPadding(VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 6), VeloTheme.dp(ctx, 14));
         gridWrap.setBackground(VeloTheme.panel(ctx, VeloTheme.surface(ctx, false), 24f, 0, 0));
         if (dark) {
             gridWrap.setForeground(VeloActionLight.rim(ctx, 24f, true));
@@ -349,8 +353,9 @@ public final class NewTabPageView extends ScrollView {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         gwlp.topMargin = VeloTheme.dp(ctx, 22);
 
+        gridWrap.addView(buildShortcutsHeader(ctx, dark));
         int cols = shortcutColumns(effectiveWidthDp());
-        int maxShortcuts = Math.min(cols * 2 - 1, items.size());
+        int maxShortcuts = items.size(); // 1.4.2: those after the seventh were saved but never shown
         int activeCells = maxShortcuts + 1;
         int totalCells = ((activeCells + cols - 1) / cols) * cols;
         LinearLayout currentRow = null;
@@ -570,7 +575,19 @@ public final class NewTabPageView extends ScrollView {
         TextView title = VeloTheme.text(ctx, "Bạn đã chuyển sang chế độ ẩn danh", 19f,
                 VeloTheme.DARK_TEXT, true);
         title.setGravity(Gravity.CENTER);
-        container.addView(title);
+        LinearLayout intro = container;
+        if (VeloGlass.on(ctx)) { // small text does not read on the bare picture: it gets a pane of its own
+            intro = new LinearLayout(ctx);
+            intro.setOrientation(LinearLayout.VERTICAL);
+            intro.setGravity(Gravity.CENTER_HORIZONTAL);
+            intro.setPadding(VeloTheme.dp(ctx, 12), VeloTheme.dp(ctx, 16), VeloTheme.dp(ctx, 12), 0);
+            intro.setBackground(VeloGlass.pane(ctx, 24f, VeloGlass.bodyTint(VeloGlass.INCOGNITO)).floating(VeloGlass.INCOGNITO));
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ilp.bottomMargin = VeloTheme.dp(ctx, 18);
+            container.addView(intro, ilp);
+        }
+        intro.addView(title);
 
         TextView desc = VeloTheme.text(ctx,
                 "Tab ẩn danh chạy trên vùng dữ liệu tách biệt. Lịch sử, cookie và dữ liệu trang sẽ bị xóa sạch ngay khi bạn đóng tất cả tab ẩn danh.",
@@ -578,8 +595,8 @@ public final class NewTabPageView extends ScrollView {
         desc.setGravity(Gravity.CENTER);
         desc.setLineSpacing(VeloTheme.dp(ctx, 3), 1f);
         desc.setPadding(VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 10),
-                VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, 26));
-        container.addView(desc);
+                VeloTheme.dp(ctx, 8), VeloTheme.dp(ctx, intro == container ? 26 : 16));
+        intro.addView(desc);
 
         container.addView(buildSearchCapsule(ctx, dark));
         container.addView(buildBackToNormalChip(ctx, dark));
@@ -691,6 +708,34 @@ public final class NewTabPageView extends ScrollView {
         return pill;
     }
 
+    /** (1.4.2) Tiles open their page; after "Sửa" they open their own name and address instead. */
+    private boolean editing = false;
+
+    private View buildShortcutsHeader(Context ctx, boolean dark) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(VeloTheme.dp(ctx, 12), 0, VeloTheme.dp(ctx, 4), VeloTheme.dp(ctx, 4));
+        TextView head = VeloTheme.text(ctx, editing ? "Chạm vào ô để sửa" : "Lối tắt", 13.5f,
+                VeloTheme.textSecondary(ctx, false), true);
+        row.addView(head, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView edit = VeloTheme.text(ctx, editing ? "Xong" : "Sửa", 13.5f, VeloTheme.accent(ctx, false), true);
+        edit.setTag("ntp_edit_shortcuts");
+        edit.setGravity(Gravity.CENTER);
+        edit.setMinHeight(VeloTheme.dp(ctx, 40));
+        edit.setPadding(VeloTheme.dp(ctx, 14), 0, VeloTheme.dp(ctx, 14), 0);
+        edit.setBackground(VeloTheme.ripple(ctx, 0, 20f, dark));
+        edit.setContentDescription(editing ? "Xong, ngừng sửa lối tắt" : "Sửa lối tắt");
+        edit.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                editing = !editing;
+                rebuild();
+            }
+        });
+        row.addView(edit);
+        return row;
+    }
+
     private View buildShortcutTile(final Context ctx, boolean dark,
                                    final BrowserStorage.ShortcutItem item, final int index) {
         LinearLayout col = new LinearLayout(ctx);
@@ -707,9 +752,14 @@ public final class NewTabPageView extends ScrollView {
         TextView badge = VeloTheme.text(ctx, monogram(item.title, item.url), 19f, fg, true);
         badge.setGravity(Gravity.CENTER);
         badge.setBackground(VeloTheme.ripple(ctx, circleBg, 17f, dark));
+        if (editing && android.os.Build.VERSION.SDK_INT >= 23) {
+            android.graphics.drawable.Drawable pen = VeloIcons.chipLayer(ctx, VeloIcons.EDIT, 20, 4, 0xFFFFFFFF, 0xFF3557E8);
+            int in = VeloTheme.dp(ctx, 32);
+            badge.setForeground(new android.graphics.drawable.InsetDrawable(pen, in, 0, 0, in));
+            badge.setContentDescription("Sửa " + item.title);
+        }
         int sz = VeloTheme.dp(ctx, 52);
         col.addView(badge, new LinearLayout.LayoutParams(sz, sz));
-        tileViews.add(badge);
 
         String lblText = item.title.isEmpty() ? UrlClassifier.formatDisplayHost(item.url) : item.title;
         TextView lbl = VeloTheme.text(ctx, lblText, 12f, VeloTheme.textPrimary(ctx, false), false);
@@ -723,7 +773,11 @@ public final class NewTabPageView extends ScrollView {
         OnClickListener openClick = new OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (listener != null) listener.onOpenUrl(item.url);
+                if (editing) {
+                    showEditShortcutDialog(ctx, index, item);
+                } else if (listener != null) {
+                    listener.onOpenUrl(item.url);
+                }
             }
         };
         OnLongClickListener editLong = new OnLongClickListener() {
@@ -784,27 +838,34 @@ public final class NewTabPageView extends ScrollView {
         int p = VeloTheme.dp(ctx, 18);
         box.setPadding(p, VeloTheme.dp(ctx, 12), p, VeloTheme.dp(ctx, 6));
 
-        final EditText nameIn = new EditText(ctx);
+        final EditText nameIn = VeloTheme.dialogField(ctx);
         nameIn.setHint("Tên trang (ví dụ: Báo mới)");
         nameIn.setSingleLine(true);
         if (existing != null) nameIn.setText(existing.title);
         box.addView(nameIn);
 
-        final EditText urlIn = new EditText(ctx);
+        final EditText urlIn = VeloTheme.dialogField(ctx);
         urlIn.setHint("Địa chỉ URL (ví dụ: baomoi.com)");
         urlIn.setSingleLine(true);
         urlIn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         if (existing != null) urlIn.setText(existing.url);
         box.addView(urlIn);
 
-        AlertDialog.Builder b = new AlertDialog.Builder(ctx)
+        AlertDialog.Builder b = new AlertDialog.Builder(ctx, VeloTheme.dialogTheme(ctx))
                 .setTitle(index >= 0 ? "Sửa lối tắt" : "Thêm lối tắt")
                 .setView(box)
-                .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
+                .setPositiveButton("Lưu", null)
+                .setNegativeButton("Hủy", null);
+        final Runnable[] close = new Runnable[1];
+        final OnClickListener save = new OnClickListener() {
                     @Override
-                    public void onClick(DialogInterface d, int w) {
+                    public void onClick(View v) {
                         String rawU = urlIn.getText() != null ? urlIn.getText().toString().trim() : "";
-                        if (rawU.isEmpty()) return;
+                        if (rawU.isEmpty()) {
+                            urlIn.setError("Nhập địa chỉ trang web");
+                            urlIn.requestFocus();
+                            return;
+                        }
                         String resolved = UrlClassifier.resolveInput(rawU, UrlClassifier.DEFAULT_SEARCH_TEMPLATE);
                         String title = nameIn.getText() != null ? nameIn.getText().toString().trim() : "";
                         if (title.isEmpty()) title = UrlClassifier.formatDisplayHost(resolved);
@@ -816,10 +877,10 @@ public final class NewTabPageView extends ScrollView {
                             list.add(item);
                         }
                         storage.saveShortcuts(list);
+                        close[0].run();
                         rebuild();
                     }
-                })
-                .setNegativeButton("Hủy", null);
+                };
         if (index >= 0) {
             b.setNeutralButton("Xóa", new DialogInterface.OnClickListener() {
                 @Override
@@ -833,7 +894,15 @@ public final class NewTabPageView extends ScrollView {
                 }
             });
         }
-        b.show();
+        final AlertDialog dialog = b.create();
+        close[0] = new Runnable() {
+            @Override
+            public void run() {
+                dialog.dismiss();
+            }
+        };
+        dialog.show();
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(save); // stays open without an address
     }
 
     // ------------------------------------------------------------------ Velo Warp layers
@@ -848,7 +917,6 @@ public final class NewTabPageView extends ScrollView {
     private android.graphics.drawable.Drawable wordmarkDrawable;
     private boolean shimmerPending = false;
     private long lastShimmerAt = 0L;
-    private final List<View> tileViews = new ArrayList<View>();
     private boolean fingerDown = false;
     private float fingerX;
     private float fingerY;
@@ -884,14 +952,13 @@ public final class NewTabPageView extends ScrollView {
     @Override
     public boolean dispatchTouchEvent(android.view.MotionEvent ev) {
         noteInteraction();
-        if (photon && backdrop != null) {
+        if (photon && backdrop != null && !backdrop.isBare()) {
             int a = ev.getActionMasked();
             if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_MOVE) {
                 fingerX = ev.getX();
                 fingerY = ev.getY();
                 if (a == android.view.MotionEvent.ACTION_DOWN) {
                     fingerDown = true;
-                    meteorToTile(ev);
                     startTouchTick();
                 }
             } else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL
@@ -901,44 +968,6 @@ public final class NewTabPageView extends ScrollView {
             }
         }
         return super.dispatchTouchEvent(ev);
-    }
-
-    private void meteorToTile(android.view.MotionEvent ev) {
-        if (backdrop == null || backdrop.isStealth()) {
-            return;
-        }
-        float cx = ev.getX();
-        float cy = ev.getY() + getScrollY();
-        for (int i = 0; i < tileViews.size(); i++) {
-            View t = tileViews.get(i);
-            float[] c = contentCentre(t);
-            if (c == null) {
-                continue;
-            }
-            float r = t.getWidth() * 0.6f;
-            if (Math.abs(cx - c[0]) < r && Math.abs(cy - c[1]) < r) {
-                // the meteor layer is this view's foreground, drawn in content coordinates
-                backdrop.spawnTargetedMeteor(c[0], c[1], android.os.SystemClock.uptimeMillis());
-                updateBreathing();
-                return;
-            }
-        }
-    }
-
-    private float[] contentCentre(View v) {
-        if (v == null || v.getWidth() == 0) {
-            return null;
-        }
-        float x = v.getWidth() / 2f;
-        float y = v.getHeight() / 2f;
-        View cur = v;
-        while (cur != null && cur != this) {
-            x += cur.getLeft() + cur.getTranslationX();
-            y += cur.getTop() + cur.getTranslationY();
-            Object p = cur.getParent();
-            cur = p instanceof View ? (View) p : null;
-        }
-        return cur == this ? new float[]{x, y} : null;
     }
 
     private void startTouchTick() {
@@ -1113,7 +1142,7 @@ public final class NewTabPageView extends ScrollView {
         removeCallbacks(warpWatch);
     }
 
-    // breathing: ~30 fps (vsync while a shooting star flies), only while visible, focused and full motion
+    // breathing: ~30 fps, only while visible, focused and full motion
     private final Runnable breathTick = new Runnable() {
         @Override
         public void run() {
@@ -1131,17 +1160,12 @@ public final class NewTabPageView extends ScrollView {
                 tilt.start(); // no-op while already running
             }
             VeloWarpBackdrop bd = backdrop;
-            boolean meteor = false;
-            if (bd != null && bd.getWarp() < 1f) {
+            if (bd != null && !bd.isBare() && bd.getWarp() < 1f) {
                 long now = android.os.SystemClock.uptimeMillis();
                 bd.setBreath(VeloMotionSpec.breathPhase(now - breathEpoch, VeloMotionSpec.BREATH_MS));
-                meteor = bd.step(now);
+                bd.step(now);
             }
-            if (meteor) {
-                postOnAnimation(this); // every vsync while a shooting star is in flight
-            } else {
-                postDelayed(this, bd != null && bd.isStealth() ? 50 : 33); // midnight stars: 20 fps is plenty
-            }
+            postDelayed(this, bd != null && bd.isStealth() ? 50 : 33); // midnight stars: 20 fps is plenty
         }
     };
 

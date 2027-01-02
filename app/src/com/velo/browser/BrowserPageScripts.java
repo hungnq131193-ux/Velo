@@ -138,7 +138,7 @@ final class BrowserPageScripts {
         if (wv == null) {
             return;
         }
-        boolean appDark = VeloTheme.isDark(ui, ui.isIncognitoMode());
+        boolean appDark = VeloTheme.isThemeDark(ui, ui.isIncognitoMode());
         boolean allowDark = appDark && webDarkFor(url)
                 && !"accounts.google.com".equals(UrlClassifier.extractHost(url));
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -160,7 +160,7 @@ final class BrowserPageScripts {
         if (!webDarkFor(url)) {
             return false;
         }
-        boolean appDark = VeloTheme.isDark(ui, ui.isIncognitoMode());
+        boolean appDark = VeloTheme.isThemeDark(ui, ui.isIncognitoMode());
         return !appDark || !VeloWebViewCompat.canDarken();
     }
 

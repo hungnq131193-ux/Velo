@@ -92,7 +92,8 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         int bg = VeloTheme.bg(this, incognito);
         w.setStatusBarColor(bg);
         w.setNavigationBarColor(bg);
-        VeloTheme.applySystemBars(w, bg, bg, VeloTheme.isDark(this, incognito));
+        builtDark = VeloTheme.isDark(this, incognito);
+        VeloTheme.applySystemBars(w, bg, bg, builtDark);
 
         View content = buildContent();
         setContentView(content);
@@ -377,6 +378,9 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         VeloGlass.room(stack, incognito).meets(VeloTheme.bg(this, incognito));
         aurora = new SettingsFx.Aurora(this, VeloTheme.accent(this, incognito),
                 VeloTheme.isDark(this, incognito));
+        if (VeloGlass.on(this)) {
+            aurora.setVisibility(View.INVISIBLE); // its glow muddied the picture
+        }
         stack.addView(aurora, new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         stack.addView(root, new android.widget.FrameLayout.LayoutParams(
@@ -727,7 +731,15 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
         return st;
     }
 
+    private boolean builtDark;
+    /** The screen is about to be made again in other colours. */
+    private boolean swapping;
+
     private boolean systemDark() {
+        if (VeloConfig.getThemeMode(this) != 0) { // the phone's own setting, not the one chosen in Velo
+            return ((android.app.UiModeManager) getSystemService(UI_MODE_SERVICE)).getNightMode()
+                    == android.app.UiModeManager.MODE_NIGHT_YES;
+        }
         return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
@@ -974,6 +986,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                         scroll.postDelayed(new Runnable() {
                             @Override
                             public void run() {
+                                swapping = true;
                                 VeloConfig.setThemeMode(a, i);
                                 VeloMotion.recreateWithFade(a, themePicker[0]); // 1.1.7: ink spreads from here
                             }
@@ -981,7 +994,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                     }
                 }));
         final View[] lookPicker = new View[1];
-        choice(gLook, "Kiểu giao diện", "Liquid: nút và lựa chọn là từng miếng kính trên nền dải lụa, có sóng trôi nhẹ.", LOOK_SHORT,
+        choice(gLook, "Kiểu giao diện", "Liquid: kính trong như giọt nước trên một nền luôn sáng. Khi đó chủ đề Tối chỉ áp dụng cho trang web.", LOOK_SHORT,
                 lookPicker[0] = new SettingsKit.Segmented(this, incognito, LOOK_SHORT, VeloConfig.isLiquidLook(this) ? 1 : 0,
                         new SettingsKit.OnPick() {
                             @Override
@@ -1003,7 +1016,7 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
                     }
                 });
         toggle(gLook, "Làm tối trang web", "Tự làm tối cả trang không có giao diện tối. Tắt để trang giữ màu gốc."
-                        + (VeloWebViewCompat.canDarken() && VeloTheme.isDark(this, incognito) ? ""
+                        + (VeloWebViewCompat.canDarken() && VeloTheme.isThemeDark(this, incognito) ? ""
                         : " Trên máy này, trang nặng có thể cuộn chậm hơn khi bật."),
                 VeloConfig.isWebDarkForced(this), new CompoundButton.OnCheckedChangeListener() {
                     @Override
@@ -1709,6 +1722,11 @@ public class VeloSettingsActivity extends Activity implements SettingsKit.Drawer
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (!swapping && builtDark != VeloTheme.isDark(this, incognito)) {
+            swapping = true;
+            VeloMotion.recreateWithFade(this); // 1.4.2: "Theo máy" and the phone changed
+            return;
+        }
         // 1.3.0: fold / unfold / rotate without a restart: re-flow the columns and the readable width
         if (bodyRef != null && bodyRef.getLayoutParams() != null) {
             ViewGroup.LayoutParams lp = bodyRef.getLayoutParams();

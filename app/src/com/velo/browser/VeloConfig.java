@@ -138,6 +138,26 @@ public final class VeloConfig {
     public static void setThemeMode(Context ctx, int mode) {
         prefs(ctx).edit().putInt(KEY_THEME_MODE, mode).apply();
         VeloTheme.setThemeMode(mode);
+        syncNightMode(ctx);
+    }
+
+    /** (1.4.2) Tells Android 12+ the theme chosen in Velo, so the start window has its colour too. */
+    static void syncNightMode(Context ctx) {
+        if (android.os.Build.VERSION.SDK_INT < 31) {
+            return;
+        }
+        int mode = getThemeMode(ctx);
+        if (mode == 2 && isLiquidLook(ctx)) {
+            mode = 1; // Liquid is always bright; the browser window keeps "Tối" for the web pages in it
+        }
+        try {
+            ((android.app.UiModeManager) ctx.getSystemService(Context.UI_MODE_SERVICE)).setApplicationNightMode(
+                    mode == 2 ? android.app.UiModeManager.MODE_NIGHT_YES
+                            : mode == 1 ? android.app.UiModeManager.MODE_NIGHT_NO
+                            : android.app.UiModeManager.MODE_NIGHT_AUTO); // auto = as the phone
+        } catch (RuntimeException e) {
+            VeloLog.w("VeloConfig", "night mode", e);
+        }
     }
 
     /** 1.3.7: "Kiểu giao diện". Off = Velo's own flat look (the default), on = liquid glass. */
@@ -148,6 +168,7 @@ public final class VeloConfig {
     public static void setLiquidLook(Context ctx, boolean liquid) {
         prefs(ctx).edit().putBoolean("velo_liquid_look", liquid).apply();
         VeloGlass.setOn(liquid);
+        syncNightMode(ctx);
     }
 
     public static final String[] MOTION_LABELS = {"Đầy đủ", "Giảm", "Tắt"};

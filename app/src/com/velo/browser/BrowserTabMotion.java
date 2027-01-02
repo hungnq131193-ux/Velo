@@ -187,9 +187,26 @@ final class BrowserTabMotion {
     }
 
     private long switchCoverSeq = 0;
+    private static final long BARE_COVER_MS = 4000L;
+
+    /** True while the preview of a tab lies over its page. */
+    boolean covering() {
+        return ui.switchCover != null && ui.switchCover.getVisibility() == View.VISIBLE;
+    }
+
+    /** Takes the preview away at once: another page is coming. */
+    void dropCover() {
+        if (covering()) {
+            switchCoverSeq++;
+            ui.switchCover.animate().cancel();
+            ui.switchCover.setVisibility(View.GONE);
+            ui.switchCover.setImageDrawable(null);
+        }
+    }
 
     /** Covers the viewport with the target tab's last preview until its WebView has drawn a frame. */
     void coverViewportWith(BrowserTab next) {
+        dropCover();
         if (!VeloMotion.enabled(ui) || next == null || next.thumbnail == null || next.thumbnail.isRecycled()
                 || ui.viewportContainer == null || ui.viewportContainer.getWidth() == 0) {
             return;
@@ -257,6 +274,13 @@ final class BrowserTabMotion {
                         }).start();
             }
         };
+        BrowserTab cur = ui.activeTab();
+        if (wv != null && cur != null && cur.webView == wv && cur.bare) {
+            // 1.4.2: a tab woken from sleep has nothing to show yet, its "first frame" is an empty one. The preview
+            // stays until the page is there (BrowserPageClient.pageShown), at most this long
+            ui.viewportContainer.postDelayed(fade, BARE_COVER_MS);
+            return;
+        }
         if (wv != null && Build.VERSION.SDK_INT >= 23) {
             try {
                 wv.postVisualStateCallback(seq, new WebView.VisualStateCallback() {

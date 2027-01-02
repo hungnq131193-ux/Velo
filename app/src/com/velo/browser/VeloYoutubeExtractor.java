@@ -346,7 +346,7 @@ public final class VeloYoutubeExtractor {
                             String why = lastFailureReason;
                             if (SIGN_IN_HINT.equals(why) && ctx instanceof Activity && !((Activity) ctx).isFinishing()) {
                                 final android.webkit.WebView liveWv = wvRef.get();
-                                new AlertDialog.Builder(ctx)
+                                new AlertDialog.Builder(ctx, VeloTheme.dialogTheme(ctx))
                                         .setTitle("Cần đăng nhập YouTube")
                                         .setMessage(SIGN_IN_HINT)
                                         .setPositiveButton("Đăng nhập ngay", new DialogInterface.OnClickListener() {
@@ -374,7 +374,7 @@ public final class VeloYoutubeExtractor {
                             for (int i = 0; i < res.options.size(); i++) {
                                 labels[i] = res.options.get(i).label;
                             }
-                            new AlertDialog.Builder(ctx)
+                            new AlertDialog.Builder(ctx, VeloTheme.dialogTheme(ctx))
                                     .setTitle("Chọn chất lượng tải về")
                                     .setItems(labels, new DialogInterface.OnClickListener() {
                                         @Override

@@ -46,6 +46,7 @@ final class BrowserPageClient extends WebViewClient {
         if (request.isForMainFrame()) {
             // a new document (link, reload, back/forward): its ad count starts from zero
             tab.blockedThisPage.set(0);
+            tab.mainHost = UrlClassifier.extractHost(request.getUrl().toString());
         }
         if (ShieldsEngine.shouldBlockRequest(request, pageUrl)) {
             tab.blockedThisPage.incrementAndGet();
@@ -81,6 +82,9 @@ final class BrowserPageClient extends WebViewClient {
             return false;
         }
         String target = request.getUrl().toString();
+        if (request.isForMainFrame() && request.isRedirect()) {
+            tab.mainHost = UrlClassifier.extractHost(target); // redirects never reach shouldInterceptRequest
+        }
         if (tab.popupPending && request.isForMainFrame() && ui.jumps.resolvePendingPopup(tab, target)) {
             return true;
         }
@@ -261,6 +265,7 @@ final class BrowserPageClient extends WebViewClient {
         if (!TextUtils.isEmpty(url) && !url.startsWith("data:") && !url.startsWith("about:")) {
             VeloBrowserActivity.notePreSignInUrl(tab, url);
             tab.url = url;
+            tab.mainHost = UrlClassifier.extractHost(url);
             ShieldsEngine.setLastActivePageUrl(url);
             VeloVideoBridge.onMainFrameNavigation(view, url);
         }
@@ -310,6 +315,7 @@ final class BrowserPageClient extends WebViewClient {
     @Override
     public void onPageCommitVisible(WebView view, String url) {
         super.onPageCommitVisible(view, url);
+        pageShown(view);
         if (!TextUtils.isEmpty(url) && !url.startsWith("about:") && !url.startsWith("data:")) {
             ui.pageScripts.applyDesktopViewport(view, tab);
             if ("accounts.google.com".equals(UrlClassifier.extractHost(url))) {
@@ -320,9 +326,34 @@ final class BrowserPageClient extends WebViewClient {
             if (tab == ui.activeTab()) {
                 ui.barsHider().pageArrived();
             }
-            ui.barColors.probePageTint(tab, view, 0L);
+            if (PageTint.recall(UrlClassifier.extractHost(url)) == null) {
+                // 1.4.2: a known site already has its colour on the bars; asked before its header is there it
+                // answers white, and the bars went colour, white, colour
+                ui.barColors.probePageTint(tab, view, 0L);
+            }
             ui.barColors.probePageTint(tab, view, 350L);
         }
+    }
+
+    /** (1.4.2) The page is there: white again behind pages that name no background, and the preview over it goes. */
+    private void pageShown(WebView view) {
+        if (tab.bare && !tab.isNtp()) {
+            tab.bare = false;
+            view.setBackgroundColor(android.graphics.Color.WHITE);
+            if (tab == ui.activeTab()) {
+                ui.tabMotion.uncoverViewportAfterFrame(view);
+            }
+        }
+    }
+
+    /**
+     * Pure rule (unit-tested): is the address with the bad certificate the page itself? A counter, an advert or a
+     * picture on another host must never stop a page that is fine (1.4.2).
+     */
+    static boolean isPageItself(String failingUrl, String mainHost, String pageUrl) {
+        String host = UrlClassifier.extractHost(failingUrl);
+        String page = mainHost == null || mainHost.isEmpty() ? UrlClassifier.extractHost(pageUrl) : mainHost;
+        return !host.isEmpty() && host.equalsIgnoreCase(page);
     }
 
     @Override
@@ -367,6 +398,7 @@ final class BrowserPageClient extends WebViewClient {
     @Override
     public void onPageFinished(WebView view, String url) {
         tab.loading = false;
+        pageShown(view);
         ui.endCacheFirst(tab);
         if (tab == ui.activeTab()) {
             ui.barsHider().pageSettled(); // 1.2.5: page box sized while the page is still
@@ -483,6 +515,10 @@ final class BrowserPageClient extends WebViewClient {
     @Override
     public void onReceivedSslError(final WebView view, final SslErrorHandler handler, final SslError error) {
         String failing = (error != null && !TextUtils.isEmpty(error.getUrl())) ? error.getUrl() : tab.url;
+        if (handler != null && !isPageItself(failing, tab.mainHost, tab.url)) {
+            handler.cancel(); // only this request is refused, the page goes on
+            return;
+        }
         if (UrlClassifier.shouldFallbackToHttpsNotice(tab.pendingHttpUpgradeHost, failing)) {
             if (handler != null) {
                 handler.cancel();
@@ -498,8 +534,7 @@ final class BrowserPageClient extends WebViewClient {
             return;
         }
         String sslHost = UrlClassifier.extractHost(failing);
-        String pageHost = UrlClassifier.extractHost(tab.url);
-        if (!sslHost.isEmpty() && sslHost.equals(pageHost)) {
+        if (!sslHost.isEmpty()) {
             // a blocked site answered by the operator's warning server has the wrong certificate
             if (VeloUnblock.canRoute(sslHost)) {
                 handler.cancel(); // no certificate question: try the real site through the proxy first
@@ -508,11 +543,11 @@ final class BrowserPageClient extends WebViewClient {
             }
             ui.jumps.maybeOfferSecureDnsFor(tab, failing);
         }
-        if (ui.isFinishing() || (!sslHost.isEmpty() && !pageHost.isEmpty() && !ShieldsMatcher.isSameSite(sslHost, pageHost))) {
+        if (ui.isFinishing()) {
             handler.cancel();
             return;
         }
-        new AlertDialog.Builder(ui)
+        new AlertDialog.Builder(ui, VeloTheme.dialogTheme(ui))
                 .setTitle("Chứng chỉ bảo mật chưa xác thực")
                 .setMessage("Chứng chỉ HTTPS của " + UrlClassifier.formatDisplayHost(failing)
                         + " không hợp lệ hoặc tự ký. Bạn có muốn quay lại an toàn?")

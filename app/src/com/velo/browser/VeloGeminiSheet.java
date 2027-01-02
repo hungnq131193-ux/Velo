@@ -170,7 +170,7 @@ public final class VeloGeminiSheet {
     }
 
     private static void askConsent(final Activity act, final Page page, final Host host) {
-        new AlertDialog.Builder(act)
+        new AlertDialog.Builder(act, VeloTheme.dialogTheme(act))
                 .setTitle("Gửi trang tới Gemini?")
                 .setMessage("Nội dung trang đang xem sẽ được gửi tới Google Gemini để tóm tắt và trả lời câu hỏi. "
                         + "Với key miễn phí, Google có thể dùng dữ liệu này để cải thiện sản phẩm.\n\n"
@@ -240,7 +240,7 @@ public final class VeloGeminiSheet {
 
     /** 1.2.3: {@code onConnected} runs on the main thread once the key is verified and saved. */
     public static void promptPasteKey(final Activity act, final Runnable onConnected) {
-        final EditText et = new EditText(act);
+        final EditText et = VeloTheme.dialogField(act);
         et.setSingleLine(true);
         et.setHint("AQ.… (hoặc AIza…)");
         String clip = readClipboard(act);
@@ -252,7 +252,7 @@ public final class VeloGeminiSheet {
         int p = VeloTheme.dp(act, 20);
         box.setPadding(p, VeloTheme.dp(act, 8), p, 0);
         box.addView(et);
-        new AlertDialog.Builder(act)
+        new AlertDialog.Builder(act, VeloTheme.dialogTheme(act))
                 .setTitle("Key Gemini API")
                 .setView(box)
                 .setPositiveButton("Lưu", new DialogInterface.OnClickListener() {
@@ -275,7 +275,7 @@ public final class VeloGeminiSheet {
             return;
         }
         VeloGemini.clearConnectPending(act);
-        new AlertDialog.Builder(act)
+        new AlertDialog.Builder(act, VeloTheme.dialogTheme(act))
                 .setTitle("Dùng key Gemini vừa sao chép?")
                 .setMessage("Key: " + key.substring(0, 8) + "…" + key.substring(key.length() - 4))
                 .setPositiveButton("Kết nối", new DialogInterface.OnClickListener() {

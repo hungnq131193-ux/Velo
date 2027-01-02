@@ -178,7 +178,6 @@ public class Velo113FeaturesTest {
     static void noAllocationPerFrame() throws Exception {
         assertNoNewIn("VeloActionLight.java", "public void draw(Canvas canvas)");
         assertNoNewIn("VeloWarpBackdrop.java", "public void draw(Canvas canvas)");
-        assertNoNewIn("VeloWarpBackdrop.java", "private void drawMeteors(");
         assertNoNewIn("VeloWarpBackdrop.java", "private void buildRays(");
         assertNoNewIn("PullToRefreshLayout.java", "private void drawPhotonCore(");
         assertNoNewIn("VeloWordmark.java", "public void draw(Canvas canvas)");
@@ -229,7 +228,7 @@ public class Velo113FeaturesTest {
         String ptr = src("PullToRefreshLayout.java");
         assert ptr.contains("fireShockwave(finalOffset)") && ptr.contains("armedAt = SystemClock.uptimeMillis()");
         String ntp = src("NewTabPageView.java");
-        assert ntp.contains("spawnTargetedMeteor(") && ntp.contains("VeloWordmark.shimmer(wordmarkDrawable)");
+        assert ntp.contains("VeloWordmark.shimmer(wordmarkDrawable)");
         assert ntp.contains("new VeloWarpBackdrop(getResources().getDisplayMetrics().density, true, true)") : "stealth aura";
         String tabs = src("TabSwitcherView.java");
         assert !tabs.contains("removeAllViews()") && !tabs.contains("thumbnail.recycle()") && !tabs.contains("Bmp.recycle()") : "card reuse contract";

@@ -135,6 +135,7 @@ public final class VeloApp extends Application implements Application.ActivityLi
                 @Override
                 public void run() {
                     VeloDownloadNotifier.clearInterrupted(mainAppContext);
+                    VeloConfig.syncNightMode(mainAppContext);
                 }
             });
             if (VeloConfig.migrateDnsToOptIn(this)) {

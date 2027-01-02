@@ -435,7 +435,7 @@ final class BrowserJumpGuard {
         if (ui.isFinishing()) {
             return;
         }
-        new AlertDialog.Builder(ui)
+        new AlertDialog.Builder(ui, VeloTheme.dialogTheme(ui))
                 .setTitle("Mở ứng dụng bên ngoài?")
                 .setMessage("Trang web muốn chuyển sang một ứng dụng khác ngoài trình duyệt. Bạn có cho phép mở không?")
                 .setPositiveButton("Mở ứng dụng", new DialogInterface.OnClickListener() {

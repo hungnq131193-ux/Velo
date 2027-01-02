@@ -15,7 +15,7 @@ public final class Velo137GlassTest {
 
     public static void main(String[] args) throws Exception {
         // typical bright and dark parts of the three pictures, softened as they are behind text
-        int[][] parts = {{0xFF05060F, 0xFF23348F}, {0xFFB9C6EE, 0xFFF7F1F5}, {0xFF0B0911, 0xFF4B3C79}};
+        int[][] parts = {{0xFF060F20, 0xFF3F6CA8}, {0xFF66B9FD, 0xFFFFFFFF}, {0xFF0D0A16, 0xFF564A85}};
         for (int mode = VeloGlass.DARK; mode <= VeloGlass.INCOGNITO; mode++) {
             boolean light = mode == VeloGlass.LIGHT;
             int text = light ? VeloTheme.LIGHT_TEXT : VeloTheme.DARK_TEXT;

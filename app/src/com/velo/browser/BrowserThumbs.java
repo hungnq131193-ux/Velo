@@ -148,7 +148,7 @@ final class BrowserThumbs {
     /** {@code done} (may be null) runs on the main thread once the copy finished or was skipped. */
     void captureThumbnailAsync(final BrowserTab tab, boolean allowSoftware, final Runnable done) {
         if (tab == null || ui.isFinishing() || tab != ui.activeTab() || ui.pip.isInPipCompat() || ui.activeCustomVideoView != null
-                || overlayCoversPage()) {
+                || overlayCoversPage() || ui.tabMotion.covering()) {
             if (done != null) done.run();
             return;
         }

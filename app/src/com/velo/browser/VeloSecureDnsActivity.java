@@ -288,7 +288,7 @@ public class VeloSecureDnsActivity extends Activity {
 
     private void showProviderDialog() {
         int cur = VeloConfig.getDnsProviderIndex(this);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Nhà cung cấp DNS bảo mật")
                 .setSingleChoiceItems(SecureDnsConfig.DROPDOWN_LABELS, cur, new DialogInterface.OnClickListener() {
                     @Override

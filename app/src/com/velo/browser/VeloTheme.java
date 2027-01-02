@@ -77,11 +77,32 @@ public final class VeloTheme {
         w.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
         w.setStatusBarColor(statusColor);
         w.setNavigationBarColor(navColor);
+        // 1.4.2: with a theme chosen in Velo the window itself kept the phone's colour and showed through
+        // while the keyboard opened or closed
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(navColor));
         w.getDecorView().setSystemUiVisibility(
                 BrowserBarColors.computeBrowserSystemUiFlags(darkTheme, android.os.Build.VERSION.SDK_INT));
     }
 
+    /** Velo's own surfaces. Liquid is one bright look in both themes (1.4.2). */
     public static boolean isDark(Context ctx, boolean incognito) {
+        return incognito || !VeloGlass.on(ctx) && isThemeDark(ctx, false);
+    }
+
+    /** System dialogs follow the phone's theme: bright ones on the bright look. 0 = as usual. */
+    static int dialogTheme(Context ctx) {
+        return VeloGlass.on(ctx) && !(ctx instanceof VeloIncognitoActivity) && !(ctx instanceof VeloIncognitoDownloadsActivity)
+                && !(ctx instanceof VeloIncognitoReaderActivity) ? android.R.style.Theme_DeviceDefault_Light_Dialog_Alert : 0;
+    }
+
+    /** A text field inside such a dialog: made from the same theme, or it writes white on white. */
+    static android.widget.EditText dialogField(Context ctx) {
+        int theme = dialogTheme(ctx);
+        return new android.widget.EditText(theme == 0 ? ctx : new android.view.ContextThemeWrapper(ctx, theme));
+    }
+
+    /** The theme itself, which web pages follow in every look. */
+    static boolean isThemeDark(Context ctx, boolean incognito) {
         if (incognito || forcedThemeMode == 2) {
             return true;
         }

@@ -249,7 +249,7 @@ public class VeloDownloadsActivity extends Activity {
         title.setEllipsize(TextUtils.TruncateAt.END);
         appBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        clearAllBtn = VeloTheme.text(this, "Xóa DS", 13f, VeloTheme.textSecondary(this, incognito), true);
+        clearAllBtn = VeloTheme.text(this, "Xóa hết", 13f, VeloTheme.textSecondary(this, incognito), true);
         clearAllBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
         clearAllBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 16f, dark));
         clearAllBtn.setOnClickListener(new View.OnClickListener() {
@@ -312,7 +312,7 @@ public class VeloDownloadsActivity extends Activity {
         return it.timestampMs + "|" + it.fileName;
     }
 
-    /** (1.3.9) Every 1.5 s only the rows that move are made again, not a list of a hundred finished files. */
+    /** (1.3.9) Every 1.5 s only the rows that move are brought up to date, not a list of a hundred finished files. */
     private boolean refreshRunningRows() {
         List<BrowserStorage.DownloadItem> items = storage.loadDownloads(incognito);
         if (items.size() != shownKeys.size() || listContainer.getChildCount() != items.size()) {
@@ -331,17 +331,36 @@ public class VeloDownloadsActivity extends Activity {
             if (!meta.activelyRunning) {
                 return renderDownloadsList();
             }
-            listContainer.removeViewAt(i);
-            listContainer.addView(rowFor(it, meta, i), i);
+            updateRow(listContainer.getChildAt(i), it, meta);
         }
         return !runningRows.isEmpty();
     }
 
     private View rowFor(BrowserStorage.DownloadItem it, ResolvedRowMeta meta, int index) {
+        return buildDownloadCard(it, meta, subtitle(it, meta), VeloTheme.isDark(this, incognito), index > 0);
+    }
+
+    private static String subtitle(BrowserStorage.DownloadItem it, ResolvedRowMeta meta) {
         String date = it.timestampMs > 0L
                 ? new SimpleDateFormat("HH:mm dd/MM", Locale.ROOT).format(new Date(it.timestampMs)) : "";
-        return buildDownloadCard(it, meta, buildItemSubtitle(meta.sizeBytes, meta.statusText, it.sourceUrl, date),
-                VeloTheme.isDark(this, incognito), index > 0);
+        return buildItemSubtitle(meta.sizeBytes, meta.statusText, it.sourceUrl, date);
+    }
+
+    /** (1.4.2) In place: a row made anew each time blinked, and its bar started over. */
+    private static void updateRow(View card, BrowserStorage.DownloadItem it, ResolvedRowMeta meta) {
+        ((TextView) card.findViewWithTag("sub")).setText(subtitle(it, meta));
+        showProgress((ProgressBar) card.findViewWithTag("bar"), meta);
+    }
+
+    private static void showProgress(ProgressBar bar, ResolvedRowMeta meta) {
+        boolean unknown = meta.progressPercent < 0;
+        if (bar.isIndeterminate() != unknown) {
+            bar.setIndeterminate(unknown);
+        }
+        if (!unknown) {
+            bar.setMax(100);
+            bar.setProgress(Math.max(4, meta.progressPercent));
+        }
     }
 
     private boolean renderDownloadsList() {
@@ -423,6 +442,7 @@ public class VeloDownloadsActivity extends Activity {
 
         TextView subTv = VeloTheme.text(this, subtitle, 12f,
                 VeloTheme.textSecondary(this, incognito), false);
+        subTv.setTag("sub");
         subTv.setMaxLines(2);
         subTv.setEllipsize(TextUtils.TruncateAt.END);
         subTv.setPadding(0, dp(3), 0, 0);
@@ -435,7 +455,7 @@ public class VeloDownloadsActivity extends Activity {
                 VeloTheme.textSecondary(this, incognito)));
         int p = dp(9);
         delBtn.setPadding(p, p, p, p);
-        delBtn.setContentDescription(meta.activelyRunning ? "Hủy tải" : "Xóa khỏi danh sách");
+        delBtn.setContentDescription(meta.activelyRunning ? "Hủy tải" : "Xóa tệp");
         delBtn.setBackground(VeloTheme.ripple(this, VeloTheme.lit(this, VeloTheme.omniboxBg(this, incognito)), 18f, dark));
         delBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -444,8 +464,7 @@ public class VeloDownloadsActivity extends Activity {
                     confirmCancel(it);
                     return;
                 }
-                storage.deleteDownloadItem(it.timestampMs, it.fileName, incognito);
-                renderDownloadsList();
+                confirmDelete(it, meta.activelyRunning);
             }
         });
         row.addView(delBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
@@ -453,13 +472,8 @@ public class VeloDownloadsActivity extends Activity {
 
         if (meta.activelyRunning) {
             ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-            if (meta.progressPercent >= 0) {
-                bar.setIndeterminate(false);
-                bar.setMax(100);
-                bar.setProgress(Math.max(4, meta.progressPercent));
-            } else {
-                bar.setIndeterminate(true);
-            }
+            bar.setTag("bar");
+            showProgress(bar, meta);
             int acc = VeloTheme.accent(this, incognito);
             if (bar.getProgressDrawable() != null) {
                 bar.getProgressDrawable().setColorFilter(acc, PorterDuff.Mode.SRC_IN);
@@ -492,7 +506,7 @@ public class VeloDownloadsActivity extends Activity {
 
     /** (1.3.9) The cross used to remove only the row: the download went on unseen. */
     private void confirmCancel(final BrowserStorage.DownloadItem it) {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
                 .setTitle("Hủy tải tệp này?")
                 .setMessage(it.fileName)
                 .setPositiveButton("Hủy tải", new DialogInterface.OnClickListener() {
@@ -505,6 +519,139 @@ public class VeloDownloadsActivity extends Activity {
                 })
                 .setNegativeButton("Tải tiếp", null)
                 .show();
+    }
+
+    private void confirmDelete(final BrowserStorage.DownloadItem it, boolean running) {
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
+                .setTitle(running ? "Hủy tải tệp này?" : "Xóa tệp này?")
+                .setMessage(running ? it.fileName : it.fileName + "\n\nTệp sẽ bị xóa khỏi máy, không khôi phục được.")
+                .setPositiveButton(running ? "Hủy tải" : "Xóa", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int w) {
+                        deleteWithFiles(java.util.Collections.singletonList(it));
+                    }
+                })
+                .setNegativeButton(running ? "Tải tiếp" : "Hủy", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------ 1.4.2: the file goes with its row
+
+    private static final int REQ_DELETE = 4102;
+    /** Files Android wants the user to confirm (saved by an earlier installation of Velo). */
+    private final List<BrowserStorage.DownloadItem> awaiting = new ArrayList<BrowserStorage.DownloadItem>();
+
+    private void deleteWithFiles(final List<BrowserStorage.DownloadItem> items) {
+        final Context app = getApplicationContext();
+        VeloExecutors.io(new Runnable() {
+            @Override
+            public void run() {
+                final List<BrowserStorage.DownloadItem> refused = new ArrayList<BrowserStorage.DownloadItem>();
+                for (BrowserStorage.DownloadItem it : items) {
+                    if (VeloHlsDownloader.isHlsTaskId(it.systemDownloadId) && VeloHlsDownloader.cancelByNotification(
+                            VeloDownloadNotifier.notifIdForTask(it.systemDownloadId))) {
+                        continue; // still downloading: the worker takes its pieces and its row away itself
+                    }
+                    if (deleteFile(app, it)) {
+                        storage.deleteDownloadItem(it.timestampMs, it.fileName, incognito);
+                    } else {
+                        refused.add(it);
+                    }
+                }
+                uiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing() || isDestroyed()) {
+                            return;
+                        }
+                        if (renderDownloadsList()) {
+                            uiHandler.removeCallbacks(liveProgressPoll);
+                            uiHandler.postDelayed(liveProgressPoll, 600L);
+                        }
+                        if (!refused.isEmpty()) {
+                            askAndroidToDelete(refused);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private static String savedAt(BrowserStorage.DownloadItem it) {
+        if (it.localUri.isEmpty() && VeloHlsDownloader.isHlsTaskId(it.systemDownloadId)) {
+            VeloHlsDownloader.TaskStatus st = VeloHlsDownloader.getTaskStatus(it.systemDownloadId);
+            return st != null && st.localUri != null ? st.localUri : "";
+        }
+        return it.localUri;
+    }
+
+    /** True when the file is gone (or was already); false when it is still there. */
+    private static boolean deleteFile(Context ctx, BrowserStorage.DownloadItem it) {
+        String at = savedAt(it);
+        try {
+            if (it.systemDownloadId > 0L) {
+                DownloadManager dm = (DownloadManager) ctx.getSystemService(DOWNLOAD_SERVICE);
+                if (dm != null) {
+                    dm.remove(it.systemDownloadId); // stops it when running, and deletes its file
+                }
+            }
+            if (at.startsWith("content://")) {
+                Uri uri = Uri.parse(at);
+                return ctx.getContentResolver().delete(uri, null, null) > 0 || !exists(ctx, uri);
+            }
+            if (!at.isEmpty()) {
+                File f = new File(at);
+                return f.delete() || !f.exists();
+            }
+            return true; // never finished: there is no file
+        } catch (RuntimeException e) { // SecurityException: not Velo's file any more
+            VeloLog.w("VeloDownloads", "delete refused", e);
+            return false;
+        }
+    }
+
+    private static boolean exists(Context ctx, Uri uri) {
+        try (Cursor c = ctx.getContentResolver().query(uri, new String[]{"_id"}, null, null, null)) {
+            return c != null && c.moveToFirst();
+        }
+    }
+
+    private void askAndroidToDelete(List<BrowserStorage.DownloadItem> items) {
+        List<Uri> uris = new ArrayList<Uri>();
+        awaiting.clear();
+        for (BrowserStorage.DownloadItem it : items) {
+            String at = savedAt(it);
+            if (at.startsWith("content://")) {
+                uris.add(Uri.parse(at));
+                awaiting.add(it);
+            }
+        }
+        if (!uris.isEmpty() && android.os.Build.VERSION.SDK_INT >= 30) {
+            try {
+                startIntentSenderForResult(android.provider.MediaStore.createDeleteRequest(getContentResolver(), uris)
+                        .getIntentSender(), REQ_DELETE, null, 0, 0, 0);
+                return;
+            } catch (android.content.IntentSender.SendIntentException | RuntimeException e) {
+                VeloLog.w("VeloDownloads", "delete request", e);
+            }
+        }
+        awaiting.clear();
+        Toast.makeText(this, "Không xóa được " + items.size() + " tệp. Hãy xóa trong ứng dụng Tệp của máy.",
+                Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_DELETE) {
+            if (resultCode == RESULT_OK) {
+                for (BrowserStorage.DownloadItem it : awaiting) {
+                    storage.deleteDownloadItem(it.timestampMs, it.fileName, incognito);
+                }
+            }
+            awaiting.clear();
+            renderDownloadsList();
+        }
     }
 
     private ResolvedRowMeta resolveRowMetadata(DownloadManager dm, BrowserStorage.DownloadItem it) {
@@ -642,14 +789,13 @@ public class VeloDownloadsActivity extends Activity {
     }
 
     private void confirmClearDownloadList() {
-        new AlertDialog.Builder(this)
-                .setTitle("Xóa danh sách tải xuống")
-                .setMessage("Xóa lịch sử danh sách tải xuống trong trình duyệt? (Các tệp đã lưu trong máy vẫn được giữ nguyên).")
-                .setPositiveButton("Xóa danh sách", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this, VeloTheme.dialogTheme(this))
+                .setTitle("Xóa tất cả tệp đã tải?")
+                .setMessage("Mọi tệp trong danh sách này sẽ bị xóa khỏi máy, không khôi phục được. Tệp đang tải sẽ bị hủy.")
+                .setPositiveButton("Xóa tất cả", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface d, int w) {
-                        storage.clearDownloads(incognito);
-                        renderDownloadsList();
+                        deleteWithFiles(storage.loadDownloads(incognito));
                     }
                 })
                 .setNegativeButton("Hủy", null)

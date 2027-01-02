@@ -351,7 +351,7 @@ final class BrowserChromeClient extends WebChromeClient {
             callback.invoke(origin, false, false);
             return;
         }
-        new AlertDialog.Builder(ui)
+        new AlertDialog.Builder(ui, VeloTheme.dialogTheme(ui))
                 .setTitle("Quyền truy cập vị trí")
                 .setMessage("Cho phép " + UrlClassifier.formatDisplayHost(origin) + " truy cập vị trí của bạn?")
                 .setPositiveButton("Cho phép", new DialogInterface.OnClickListener() {
@@ -472,7 +472,7 @@ final class BrowserChromeClient extends WebChromeClient {
         }
         String host = request.getOrigin() != null ? UrlClassifier.formatDisplayHost(request.getOrigin().toString()) : "";
         String what = BrowserSitePermissions.sitePermissionLabel(mic, cam);
-        new AlertDialog.Builder(ui)
+        new AlertDialog.Builder(ui, VeloTheme.dialogTheme(ui))
                 .setTitle("Quyền sử dụng " + what)
                 .setMessage("Cho phép " + host + " sử dụng " + what + "?")
                 .setPositiveButton("Cho phép", new DialogInterface.OnClickListener() {

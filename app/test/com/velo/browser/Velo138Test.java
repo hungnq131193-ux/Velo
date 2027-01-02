@@ -17,7 +17,7 @@ public final class Velo138Test {
         String cfg = Velo113FeaturesTest.src("VeloConfig.java");
         assert cfg.contains("getBoolean(KEY_HIDE_BARS_FULLY, false)") : "a choice, off by default";
         String glass = Velo113FeaturesTest.src("VeloGlass.java");
-        assert glass.split("wavy\\(", -1).length - 1 == 3 : "floor and lens bend the picture with the same waves";
+        assert glass.split("wavy\\(", -1).length - 1 == 5 : "floor and lens bend the picture with the same waves";
         assert glass.contains("v.hasWindowFocus()") && BarWaves.CALM_FRAME_MS > BarWaves.FRAME_MS : "gentle waves only in front";
         System.out.println("Velo138Test OK");
     }

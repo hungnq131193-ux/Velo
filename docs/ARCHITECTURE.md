@@ -249,4 +249,5 @@ Mỗi lớp nhận một `Host` (interface) để đọc trạng thái / view c�
 - Trước mỗi khung hình nền chỉ vẽ lại miếng kính đã đổi chỗ, mỗi chỗ một lần. Kính không đọc nội dung trang web.
 - Thanh công cụ: `Backdrop.plain` tô phẳng thanh đúng màu thanh trạng thái, tranh chỉ hiện trong nút và ô địa chỉ; `BrowserBarColors.barTone` nhuộm tranh đó theo màu trang.
 - `BarWaves` làm tranh trong kính của thanh trôi và gợn sóng (`Backdrop.flow`, khoảng 30 hình/giây); nghỉ sau 20 giây không chạm, khi cuộn trang, khi Velo không ở trước hoặc khi tắt / giảm chuyển động.
-- Tranh nền: `scripts/brand/render_glass_art.py`. Test: `Velo137GlassTest` (độ tương phản chữ ≥ 4,5).
+- Liquid luôn sáng (1.4.2): `VeloTheme.isDark` là giao diện của Velo, `VeloTheme.isThemeDark` là chủ đề mà trang web theo; hộp thoại hệ thống dùng `VeloTheme.dialogTheme`. Tranh `velo_glass_dark` chỉ nằm trong nút thanh công cụ khi trang web có màu tối.
+- Tranh nền: dựng 3D bằng Blender, `scripts/brand/render_glass_art.py`. Test: `Velo137GlassTest` (độ tương phản chữ ≥ 4,5).
